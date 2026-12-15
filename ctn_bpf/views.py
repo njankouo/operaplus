@@ -1,77 +1,143 @@
 # -*- coding: utf-8 -*-
-from asgiref.sync import sync_to_async
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.core.paginator import Paginator
-from django.contrib.auth import authenticate, login, logout
-from openpyxl import load_workbook
-from django.core.mail import send_mail, send_mass_mail
-from django.conf import settings
-from django.core.mail import EmailMessage, EmailMultiAlternatives
-from django.utils.crypto import get_random_string
-from django.views.decorators.cache import cache_page
-from django.core.cache import cache
-from django.db import OperationalError, transaction
-from django.core.exceptions import ValidationError
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.db.models import ProtectedError
-from django.contrib.auth.decorators import login_required
-from django.db import transaction as db_transaction
-from django.utils.dateparse import parse_time
-from .models import *
-import re
-from django.db.models import Sum
-from django.db.models import Avg
-from .utilities import get_period_values, set_pv_tp, subperiods_value, transform_to_plannify
-from ctn_bpf.tasks import import_data_to_database, send_expert_registration_email, send_operation_mail, trigger_analytics_calculation, async_register_sources_financement, send_notifications
-import logging
-import os
-import datetime
-from .services.ai import suggerer_commentaire_tache
+# Imports « * » en PREMIER : models.py exporte aussi « datetime » (la classe) ; les imports nommés
+# qui suivent doivent garder le dernier mot, comme dans le fichier d'origine (datetime = le module).
 from .serializers import *
-from . import views_iso
+from .models import *
+from django.utils.dateparse import parse_time
+from ctn_bpf.tasks import (
+    import_data_to_database,
+    send_expert_registration_email,
+    send_operation_mail,
+    trigger_analytics_calculation,
+    async_register_sources_financement,
+    send_notifications,
+)
+from .services.ai import suggerer_commentaire_tache
 import pycountry
-from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from dateutil.relativedelta import relativedelta
-from . import forms_views
-from . import utils
-@login_required(login_url='/log_account')
-def contact(request):
-    template = "contact.html"
-    context = {
-        'edit': 0
-    }
-    return render(request, template, context)
-
-
-def edit_institution(request, institution_id):
-    template = "institution_admin.html"
-    context = {
-        'edit': 1,
-        'institution': Institution.objects.get(id=int(institution_id))
-    }
-    return render(request, template, context)
-
-
-def save_edit_institution(request):
-    nom = request.POST["nom"]
-    code = request.POST["code"]
-    try:
-        file = request.FILES["file"]
-    except:
-        file = None
-
-    insti_id = int(request.POST['insti_id'])
-    institution = Institution.objects.get(id=insti_id)
-    institution.sigle = code
-    institution.nom = nom
-    if file != None:
-        institution.img = file
-    institution.save()
-    return redirect('/')
+from . import views_iso, forms_views, utils
+import decimal
+import unicodedata
+from asgiref.sync import sync_to_async
+from django.contrib.auth import authenticate, login, logout
+from django.core.cache import cache
+from django.contrib.auth.decorators import login_required
+from .utilities import get_period_values, set_pv_tp, subperiods_value, transform_to_plannify
+from django.utils.html import strip_tags
+import hashlib
+from django.core.mail import send_mail, send_mass_mail, EmailMessage, EmailMultiAlternatives
+import imaplib
+import email
+from django.contrib.auth.hashers import make_password, PBKDF2PasswordHasher
+from requests.auth import HTTPBasicAuth
+import mimetypes
+from io import BytesIO
+from django.template import loader, TemplateDoesNotExist
+import re
+from openpyxl import load_workbook
+from .valeurs import normaliser, ValeurInvalide
+from django.views import View
+from django.middleware.csrf import get_token
+from collections import defaultdict
+from itertools import groupby
+from operator import attrgetter
+from rest_framework.viewsets import ModelViewSet
+from rest_framework.views import APIView
+from rest_framework.permissions import IsAuthenticated
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.views import TokenRefreshView, TokenObtainPairView
+from rest_framework import status
+from django.db.models import F
+from rest_framework.response import Response
+from django.urls import reverse
+from django.http import HttpResponseForbidden, HttpResponseNotAllowed
+from .serializers import PersonnelEmailTokenObtainPairSerializer
+from rest_framework.exceptions import PermissionDenied
+from django.template.loader import render_to_string, get_template
+from xhtml2pdf import pisa
+import datetime
+from django_countries import countries
+import random
+from django.contrib.auth.models import User
+from django.utils.crypto import get_random_string
+import requests
+from django.views.decorators.csrf import csrf_exempt
+from django.conf import settings
+import secrets
+import string
+from django.core.validators import validate_email
+from asteval import Interpreter
+import csv
+import io
+import pandas as pd
+import calendar as calendrier
+import os
+from django.core.files.storage import FileSystemStorage, default_storage
+from django.core.files.base import ContentFile
+from celery.result import AsyncResult
+from .models import (
+    HistoricRACI,
+    OperationRapport,
+    Operation,
+    IndicateurValeur,
+    PeriodeOk,
+    DSet_DElt,
+    DataElement,
+    Structure,
+    GroupeElement,
+    Faq,
+    Personnel,
+    Etape,
+    Periode,
+    Structure_Hierachy,
+)
+import anthropic
+import jwt
+import time
+from django.core.exceptions import ValidationError, ObjectDoesNotExist, FieldDoesNotExist
+from urllib.parse import urlencode
+from datetime import timedelta, date
+from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
+from django.db.models.functions import Coalesce, TruncMonth
+from django.http import (
+    FileResponse,
+    HttpResponse,
+    HttpResponseRedirect,
+    JsonResponse,
+    HttpResponseBadRequest,
+    StreamingHttpResponse,
+    QueryDict,
+    Http404,
+)
+from django.db import OperationalError, transaction as db_transaction, IntegrityError, models
+from django.utils import timezone
+from django.contrib import messages as dj_messages
+from django.db.models import (
+    ProtectedError,
+    Sum,
+    Avg,
+    Q,
+    Count,
+    F,
+    Prefetch,
+    Max,
+    Min,
+    Exists,
+    OuterRef,
+    Case,
+    CharField,
+    IntegerField,
+    Value,
+    When,
+)
+from django.shortcuts import render, redirect, get_object_or_404
+from django.utils.text import slugify
+from django.views.decorators.http import require_POST, require_http_methods
+import json
+from decimal import Decimal, InvalidOperation, getcontext, ROUND_HALF_UP
+import logging
+from django.views.decorators.cache import cache_page, cache_control, never_cache
+import re as _re
 
 
 def save_institution(request):
@@ -186,445 +252,6 @@ def save_institution(request):
     return response
 
 
-def set_default_period(request, period=0, sub_period="#"):
-    # r_institution = request.COOKIES['institution']
-    r_institution = request.user.personnel.actual_institution
-    if int(period) != 0:
-        r_periode = Periode.objects.get(id=int(period))
-        r_institution.default_period = r_periode
-        r_institution.default_subperiod = r_periode.sub_periods().last()
-    if sub_period != "#":
-        r_sub_period = SubPeriode.objects.get(id=int(sub_period))
-        r_institution.default_subperiod = r_sub_period
-    r_institution.save()
-    return redirect('/configurations/')
-
-
-def authorized_institutions(request):
-    if request.user.is_staff:
-        institutions = Institution.objects.filter()
-    else:
-        institutions = [request.user.personnel.get_institution]
-    return institutions
-
-
-def agenda(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def log_account(request):
-    template = "login.html"
-    context = dict()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-            request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['new_user'] == 1:
-            # request.session['new_user'] = 0
-            animate = 1
-            context['new_user'] = animate
-            request.session['new_user'] = 0
-    except:
-        pass
-    try:
-        context['bad_log'] = (request.session['bad_log'] != None and request.session['try_log'] != None)
-        request.session['try_log'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-
-
-def index(request, nature=-1):
-    if request.user.is_authenticated:
-
-        return index_log(request, nature)
-    else:
-        context = dict()
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-
-        template = "presentation.html"
-
-        # context['temoignages'] = Temoignage.objects.filter()[:3]
-        context['institution_count'] = Institution.objects.count()
-        context['projet_count'] = 0
-        tmp1 = InsitutionEntities.objects.filter(m_hierachie=1)
-        for t in tmp1:
-            context['projet_count'] += t.m_entity_type.lines().count()
-        context['operations_count'] = Operation.objects.count()
-        context['personnel_count'] = Personnel.objects.count()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-        # request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['assistance'] == 1:
-            context['assist_send'] = True
-            request.session['assistance'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-def bad_auth(request):
-    template = "bad_auth.html"
-    context = {
-        'error': "Erreur au niveau de l'Adresse/Mot de Passe"
-    }
-    return render(request, template, context)
-
-
-def main(request, menu_main=0):
-    template = "main.html"
-    if menu_main == 1:
-        template = "presentation_framework.html"
-    elif menu_main == 2:
-        template = "presentation_documentation.html"
-    docus = OperaFile.objects.filter(m_category="DOC")
-    apps = OperaApp.objects.filter()
-    context = {
-        "docus": docus,
-        "apps": apps
-    }
-    return render(request, template, context)
-
-
-def gestionnaire_search(request):
-    generator = request.POST['generator']
-    name = request.POST['search']
-    if generator == '0':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = gestionnaire(request, hierachy, gest, name)
-    elif generator == 'o':
-        gest = int(request.POST['gest'])
-        response = ges_taches(request, gest, None, name)
-    elif generator == 's':
-        response = structures(request, name)
-    elif generator == 'r':
-        response = roles(request)
-    elif generator == 'p':
-        response = personnels(request, name)
-    elif generator == 'i2':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = evaluer(request, hierachy, gest, name)
-    elif generator == "ex":
-        response = extra(request, name)
-    elif generator == "dSV":
-        pass
-    return response
-
-
-# @cache_page(60 * 15)
-# @login_required(login_url='/log_account')
-# def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, periode=None, enums="#"):
-#     tmp_gest_val = gest_val
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     bool(actual_institution)
-
-#     context['base_img_val'] = context['actual_institution'].img.url
-
-#     if int(gest_val) == -1:
-#         gest_val = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_hierachie
-#         bool(gest_val)
-#         tmp_gest_val = gest_val
-#     try:
-#         entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,
-#                                                    m_institution=actual_institution).select_related(
-#             'm_institution').first().m_entity_type
-#     except:
-#         entity = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_entity_type
-
-#     is_tache = False
-#     context['is_sub_tache'] = False
-#     context['detail_g_v'] = False
-#     context['sup_hierachy'] = list()
-#     if gest_id != 0:
-#         # gest_val = str(int(gest_val) + 1)
-#         # entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,m_institution=context['actual_institution']).first().m_entity_type
-#         sup_entity = Entity.objects.filter(id=gest_id).first()
-#         if sup_entity != None:
-#             lines = sup_entity.sub_entities()
-#         else:
-#             lines = list()
-#         tmp_gest_val = str(int(gest_val) + 1)
-#         sub_type = InsitutionEntities.objects.filter(m_hierachie=tmp_gest_val,
-#                                                      m_institution=context['actual_institution']).select_related(
-#             'm_institution').first()
-
-#         if context["permissions"] <= 0 and sup_entity in context["my_entities"]:
-#             context["autoE"] = 1
-#         elif context["permissions"] <= 0:
-#             for t in sup_entity.sup_hierachie():
-#                 if t in context["my_entities"]:
-#                     context["autoE"] = 1
-#                     break
-#         if sub_type != None:  # Ce n'est pas une tache
-#             sub_type = sub_type.m_entity_type
-#             fields = sub_type.fields()
-#             context['is_sub_tache'] = sub_type.is_tache
-#             context['sub_entity'] = sub_type
-#             context['base_val'] = sup_entity
-#             context['sub_entities'] = sup_entity.sub_entities()
-#             context['gest_id'] = gest_id
-#             context['objects_field'] = sub_type.objects_field()
-#             context['calculates_field'] = sub_type.calculates_field()
-#             if sup_entity != None:
-#                 if sup_entity.m_type_entity.is_pic_represented == True and sup_entity.m_pic_represented != None:
-#                     try:
-#                         context['base_img_val'] = sup_entity.m_pic_represented.url
-#                     except:
-#                         pass
-#             actu_entity = sub_type
-#         else:
-#             is_tache = True
-#             fields = list()
-#             actu_entity = entity
-#         context['detail_g_v'] = True
-#     else:
-#         actu_entity = entity
-#         enmPT = actu_entity.enum_fields()['result']
-#         """
-# 		test_PT = dict()
-# 		for e in enmPT:
-# 			test_PT[e['name']] = e['lines']
-# 		"""
-#         lines = entity.lines()
-#         is_tache = entity.is_tache
-#         fields = entity.fields()
-#         context['objects_field'] = entity.objects_field()
-#         context['calculates_field'] = entity.calculates_field()
-
-#     if name != None:
-#         tmp = list()
-#         for l in lines:
-#             if name in l.get_name():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if structure != None:
-#         tmp = list()
-#         for l in lines:
-#             if l.structure == structure:
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if periode != None:
-#         tmp = list()
-#         for l in lines:
-#             if periode in l.plannification():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     context['is_tache'] = is_tache
-#     context['hierachy'] = int(tmp_gest_val)
-#     context['next_hierachy'] = int(tmp_gest_val) + 1
-#     context['gest_val'] = int(gest_val)
-#     context['entity'] = entity
-#     context['actu_entity'] = actu_entity
-#     context['sup_zone'] = entity.sup_entity(actual_institution.id)
-#     context['fields'] = fields
-#     # context['lines'] = lines
-#     context['menu'] = 'g'
-#     paginator_o = Paginator(list(lines), 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-
-#     if int(tmp_gest_val) > 0 and gest_id != 0:
-#         context['sup_hierachy'] = sup_entity.sup_hierachie()
-
-#     if (int(tmp_gest_val) - 1 > 0) and InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                          m_institution=context[
-#                                                                              'actual_institution']).select_related(
-#             'm_institution').first() == None:
-#         context['none_search'] = True
-#     else:
-#         context['first_sup_search'] = True
-
-#     if tmp_gest_val == '0' and entity.m_enum_values in ["", None]:
-#         context['none_search'] = True
-#     context['searches'] = list(InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                  m_institution=context[
-#                                                                      'actual_institution']).select_related(
-#         'm_institution'))
-#     """
-# 	if is_tache or context['is_sub_tache']:
-# 		context['searches'].append({'label':'Structure','code':'s','values':context['structures']})
-# 	"""
-#     try:
-#         if context['base_val'] != None:
-#             taches = list()  # context['base_val'].taches()
-#             struc = set()
-#             for t in taches:
-#                 struc.add(t.structure)
-
-#             context['structures_not_null'] = struc
-#     except:
-#         pass
-#     try:
-
-#         if context["entity_manage"] != None:
-#             context["not_add"] = 1
-#             entityd = Entity.objects.get(id=context['base_val'].id)
-#             if entityd in context["my_entities"]:
-
-#                 if context["role"].m_role.permissions >= 0:
-#                     context["permissions"] = 0
-#                 if context["permissions"] >= 0:
-#                     request.session["permissions_valider"] = True
-#             else:
-#                 if request.session["permissions_valider"] == True:
-#                     pass  # context["permissions"] = -100
-#     except:
-#         pass
-#     if context['permissions'] < 0:
-#         template = "entities_simple_user.html"
-#         try:
-#             if context['base_val'].id == context['entity_manage'].id:
-#                 context["auto_simple"] = 1
-#         except:
-#             pass
-#     else:
-#         if is_tache or context['is_sub_tache'] == True:
-#             template = "taches.html"
-#             context['structures'] = Structure.objects.filter(institution=context['actual_institution']).select_related(
-#                 'institution')
-#         else:
-#             template = "entities.html"
-
-#     if enums != "#":
-#         context['da_enums'] = enums
-#     if is_tache and gest_id != 0:
-#         response = redirect('/taches/' + str(gest_id) + '/')
-#     else:
-#         response = render(request, template, context)
-#     return response
-
-
-@login_required(login_url='/log_account')
-def messengers(request):
-    context = basis(request)
-    template = "messengers.html"
-    return render(request, template, context)
-
-
-# @cache_page(60 * 15)
-def ges_taches(request, tache_id, arg_period=None, search=None):
-    context = basis(request)
-    base_val = Tache.objects.get(id=int(tache_id))
-    lines = Operation.objects.filter(tache=base_val).select_related('tache')
-    lines_tache = lines
-    context['sup_hierachy'] = base_val.sup_hierachie()
-
-    if search != None:
-        tmp = lines
-        lines = list()
-        for l in tmp:
-            if search in str(l):
-                lines.append(l)
-    context['arg_period'] = arg_period
-    if arg_period != None:
-        periodes = base_val.plan_months()
-        prd = periodes[(arg_period - 1)]
-        context['periodes'] = prd
-        lines = lines.filter(m_tache_plannification=prd)
-        context['test'] = list()
-        actual_institution = context.get('actual_institution')
-        if not actual_institution:
-            return redirect('/no_institution/')
-        week = list()
-        for t in actual_institution.default_subperiod.decoup_desc_slip2():
-            week.append({'per': t, 'val': list()})
-        for l in lines:
-            ps = l.periodes()
-            t_ps = ps.desc_split()
-            i_p = 0
-            for t in t_ps:
-                if int(t) == 0:
-                    week[i_p]['val'].append(l)
-                    break
-                i_p += 1
-        context['test'] = week
-
-    context['none_search'] = True
-    context['entity'] = base_val.m_type_entity
-    context['base_val'] = base_val
-    context['sub_entity'] = context['actual_institution'].operations_name
-    tmp_perso = Personnel.objects.filter()
-    context['personnels'] = set()
-    for t in tmp_perso:
-        if context['actual_institution'] in t.all_institutions():
-            context['personnels'].add(t)
-    context['roles'] = Role.objects.filter(actual_institution=context['actual_institution']).select_related(
-        'actual_institution')
-    plan = base_val.plannification()
-    if plan != None:
-        context['searches'] = [{'label': '', 'values': base_val.plannification().table(), 'not_filter': True}]
-    else:
-        context['searches'] = [{'label': '', 'values': ["Aucune Valeur"], 'not_filter': True}]
-    context['g_v'] = 'o'
-    context['menu'] = 'go'
-    base_valE = Entity.objects.get(id=base_val.id)
-
-    if context["permissions"] <= 0 and base_valE in context["my_entities"]:
-        context["autoE"] = 1
-    elif context["permissions"] <= 0:
-        for t in base_val.sup_hierachie():
-            if t in context["my_entities"]:
-                context["autoE"] = 1
-                break
-
-    if context['permissions'] < 0:
-        template = "operations_simple_user.html"
-        if context['base_val'].id == context['entity_manage'].id:
-            context["auto_simple"] = 1
-            lines = lines_tache
-    else:
-        if arg_period is None:
-            template = "operations.html"
-        else:
-            template = "operations_periodes.html"
-
-    paginator_o = Paginator(lines, 100)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['lines'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    # context['roles_RACI'] =
-    try:
-        if request.session["permissions_valider"] == True:
-            context["permissions"] = 0
-            context["not_add"] = 1
-    except:
-        pass
-    return render(request, template, context)
-
-
-def structure_hie(request):
-    return structures(request, None, 1)
 def structures(request):
     template = "structure.html"
     context = basis(request)
@@ -652,32 +279,6 @@ def structures(request):
     return render(request, template, context)
 
 
-def structure_details(request, structure_id=0):
-    template = "structure_details.html"
-    context = basis(request)
-    structure = Structure.objects.get(id=int(structure_id))
-    entity = context['actual_institution'].last_entity()
-    lines = Tache.objects.filter(structure=structure).select_related('structure')
-
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    fields = entity.fields()
-
-    context['structure'] = structure
-    context['base_val'] = structure
-    # context['gest_id']=gest_id
-    context['entity'] = entity
-    context['sub_entity'] = entity
-    context['objects_field'] = entity.objects_field()
-    context['fields'] = fields
-    context['is_tache'] = True
-    return render(request, template, context)
-
-
 def users_simples(request, search=None):
     template = "roles.html"
     fields_personnel = ['', 'Nom', 'Prenom', 'Adresse Mail', 'Structure', 'Fonction', 'sexe']
@@ -698,7 +299,6 @@ def users_simples(request, search=None):
     context['g_vs'] = 'u2'
 
     return render(request, template, context)
-
 
 
 def personnel_id(request, perso_id):
@@ -728,231 +328,8 @@ def roles(request):
 """
 
 
-def filter_perso(request, structure_id=0, role_id=0):
-    if structure_id == 0:
-        structure = request.POST["Structure"]
-        tds = structure
-        if str(structure) != '0':
-            structure = Structure.objects.get(id=int(structure))
-    else:
-        structure = Structure.objects.get(id=structure_id)
-
-    if role_id == 0:
-        role = int(request.POST["Fonction"])
-        if str(role) != '0':
-            role = Role.objects.get(id=role)
-    else:
-        role = Role.objects.get(id=role_id)
-    personnel = Personnel.objects.filter()
-    context = basis(request)
-    result = list()
-    if structure != '0':
-        for p in personnel:
-            if p.get_structure() != None and p.get_structure().m_structure == structure:
-                result.append(p)
-    if role != '0':
-
-        if structure == '0':
-            tmp = personnel
-        else:
-            tmp = result
-        result = list()
-        for p in tmp:
-
-            if p.get_function() != None and p.get_function().m_role == role:
-                result.append(p)
-    return personnels(request, None, result)
-
-
-def gestionnaire_id(request, gest_val, gest_id):
-    pass
-
-
-# def log(request, out=False):
-#     if out == False:
-#         response = "/log_account/"
-#         result = False
-#         try:
-#             request.session['bad_log'] += 1
-#             if request.session['bad_log'] > 0:
-#                 response = "/bad_auth/"
-#         except:
-#             request.session['bad_log'] = 1
-#             request.session['try_log'] = True
-#         r_email = request.POST['email']
-#         r_password = request.POST['password']
-#         users = User.objects.filter(email=r_email)
-#         r_username = User.objects.filter(email=r_email).last()
-#         if r_username != None:
-#             r_username = r_username.username
-#             user = authenticate(username=r_username, password=r_password)
-#             if user:
-#                 login(request, user)
-#                 result = True
-#                 response = "/"
-#             else:
-#                 if users.count() > 2:
-#                     for u in users:
-#                         r_username = u.username
-#                         u_tmp = authenticate(username=r_username, password=r_password)
-#                         if u_tmp:
-#                             login(request, u_tmp)
-#                             result = True
-#                             response = "/"
-#             request.session['logged'] = 1
-#             request.session['bad_log'] = None
-#     else:
-#         logout(request)
-#         response = "/"
-#     return redirect(response)
-
-
-def specific_log(request, type_view=0):
-    template = "specific_log.html"
-    context = {
-
-    }
-    if type_view == 2:
-        context['specific'] = 0  # Not Code
-    return render(request, template, context)
-
-
-
-
-
-# def save_entity_value(request):
-#     institution = int(request.POST['institution'])
-#     hierachie = int(request.POST['hierachie'])
-#     if hierachie != -1:
-#         type_entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution__id=institution).first()
-#     else:
-#         type_entity = InsitutionEntities.objects.filter(m_institution__id=institution).last()
-#     type_entity = type_entity.m_entity_type
-#     fields_value = request.POST['fields']
-#     edit_or_create = request.POST['edit_or_create']
-
-#     is_tache = request.POST['is_tache']
-#     if is_tache == 'True':
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Tache.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Tache(m_value_fields=fields_value, m_type_entity=type_entity)
-#         structures_list = request.POST['structures_list']  # getFieldValues()
-#         structures_roles = request.POST['structures_roles']
-#         try:
-#             entity.montant = float(request.POST["finances"])
-#         except:
-#             pass
-#         entity.save()
-#         r_struc = list()
-#         tmp_struc = list()
-#         r_roles = structures_roles
-#         r_roles = r_roles.split('\n')
-#         i = 0
-
-#         for s in structures_list.split('|')[:-1]:
-#             if s not in tmp_struc:
-#                 tmp_struc.append(s)
-#         for s in tmp_struc:
-#             r_struc.append(Structure.objects.get(id=int(s)))
-#         r_struc.sort(key=lambda x: x.nom)
-#         try:
-#             if edit_or_create == 'e':
-#                 for s in entity.structures.filter():
-#                     s.delete()
-#             for s in r_struc:
-#                 if s == 0:
-#                     pass
-#                 else:
-#                     r_str = StructureRole(m_structure=s, m_role=r_roles[i])
-#                     r_str.save()
-#                     entity.structures.add(r_str)
-#                     i += 1
-#             entity.structure = entity.structures.first().m_structure  # next(iter(r_struc)).m_structure
-#         except:
-#             pass
-
-#         entity.save()
-#         calendar = request.POST['calendar_selected']
-#         periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-#         if edit_or_create == 'e' and calendar != "#":
-#             plani_tche = TachePlannify.objects.filter(m_tache=entity)
-#             for p in plani_tche:
-#                 p.delete()
-#         if calendar != "#":
-#             plani_tche = TachePlannify(m_tache=entity, m_planify=calendar, m_periode=periode)
-#             plani_tche.save()
-#             set_pv_tp(plani_tche)
-#     else:
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Entity.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Entity(m_value_fields=fields_value, m_type_entity=type_entity)
-#         entity.save()
-#     try:
-#         sup_entity = request.POST['sup_entity']
-#     except:
-#         sup_entity = None
-#     # relations_entities
-#     if sup_entity != None:
-#         sup_entity = Entity.objects.get(id=int(sup_entity))
-
-#         if edit_or_create == 'e':
-#             delete_hierachie = EntityHierachie.objects.filter(m_sub_entity=entity).first()
-#             if delete_hierachie != None:
-#                 delete_hierachie.delete()
-#         entity_hierachie = EntityHierachie(m_sub_entity=entity, m_sup_entity=sup_entity)
-#         entity_hierachie.save()
-
-#     # Image de Couverture
-#     try:
-#         entity.m_pic_represented = request.FILES["cover_img"]
-#         entity.save()
-#     except:
-#         pass
-
-#     i_f = 0
-#     fields_name = entity.m_type_entity.fields()
-#     for f in entity.m_type_entity.type_fields():
-#         if f in ['file', 'image']:
-#             try:
-#                 eF = EntityFile(m_entity=entity, m_field=f, m_file=request.FILES[fields_name[i_f]])
-#                 eF.save()
-#                 entity.set_value(fields_name[i_f], str(eF.id))
-#             except:
-#                 entity.set_value(fields_name[i_f], str("Aucun Fichier"))
-#             entity.save()
-#         i_f += 1
-#     base_val = request.POST["base_val"]
-
-#     # Enumerations Values
-#     split_extras1(entity)  # Clean the Error Files
-
-#     if base_val not in ['', ' ', '0', None]:
-#         response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-#     else:
-#         response = "/gestionnaire/" + str(hierachie) + "/"
-#     response = redirect(response)
-#     return response
-
-import json
-import datetime
-from datetime import datetime
-from datetime import datetime, timedelta 
-from django.db import transaction as db_transaction
-from django.shortcuts import get_object_or_404, redirect
-from django.contrib import messages
-from django.utils import timezone
-from datetime import timedelta
-
-
 logger = logging.getLogger(__name__)
+
 
 @login_required
 def EditPlanification(request):
@@ -972,7 +349,7 @@ def EditPlanification(request):
             responsable_id = request.POST.get('responsable')
             
             if not all([operation_id, date_debut_str, date_echeance_str]):
-                messages.error(request, "Tous les champs obligatoires doivent être remplis.")
+                dj_messages.error(request, "Tous les champs obligatoires doivent être remplis.")
                 return redirect(request.META.get('HTTP_REFERER', '/'))
             
             # Récupération de l'opération et du contexte
@@ -985,12 +362,12 @@ def EditPlanification(request):
                 date_debut = datetime.datetime.strptime(date_debut_str, '%Y-%m-%d').date()
                 date_echeance = datetime.datetime.strptime(date_echeance_str, '%Y-%m-%d').date() 
             except ValueError:
-                messages.error(request, "Format de date invalide. Utilisez YYYY-MM-DD.")
+                dj_messages.error(request, "Format de date invalide. Utilisez YYYY-MM-DD.")
                 return redirect(request.META.get('HTTP_REFERER', '/'))
             
             # Validation des dates
             if date_debut > date_echeance:
-                messages.error(request, "La date de début doit être antérieure à la date d'échéance.")
+                dj_messages.error(request, "La date de début doit être antérieure à la date d'échéance.")
                 return redirect(request.META.get('HTTP_REFERER', '/'))
             
             # Calcul du nombre total de jours
@@ -1044,19 +421,20 @@ def EditPlanification(request):
                     logger.warning(f"Fréquence invalide fournie: {frequence_str}")
             
             # Message de succès
-            messages.success(request, 
+            dj_messages.success(request, 
                 f"✅ Planification mise à jour avec succès! "
                 f"{total_jours} jour(s) total, {nombre_etapes} étape(s) de suivi créées."
             )
             
         except Operation.DoesNotExist:
-            messages.error(request, "❌ Opération non trouvée.")
+            dj_messages.error(request, "❌ Opération non trouvée.")
             logger.error(f"Opération {operation_id} non trouvée")
         except Exception as e:
             logger.error(f"Erreur lors de la mise à jour de la planification: {str(e)}", exc_info=True)
-            messages.error(request, f"❌ Erreur lors de la mise à jour: {str(e)}")
+            dj_messages.error(request, f"❌ Erreur lors de la mise à jour: {str(e)}")
     
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
 
 def UpdateTransaction(request, id ):
     indicateur_valeur = IndicateurValeur.objects.get(id=int(id))
@@ -1074,10 +452,11 @@ def UpdateTransaction(request, id ):
         indicateur_valeur.personnel = request.POST.get('personnel') if request.POST.get('personnel') else None
         
         indicateur_valeur.save()
-        messages.success(request, 'Mise a jour reussie')
+        dj_messages.success(request, 'Mise a jour reussie')
     except Exception as e:
-        messages.error(request, f'Erreur survenue aucour de la mise a jour: {e}')
+        dj_messages.error(request, f'Erreur survenue aucour de la mise a jour: {e}')
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
 
 def save_gestion(request):
     context = basis(request)
@@ -1155,7 +534,7 @@ def save_gestion(request):
             role.m_simple_auth = EntityType.objects.get(id=int(user_simple_entity))
         role.save()
         response = "/personnels/"
-        messages.success(request,'Enregistrement Reussi 👍')
+        dj_messages.success(request,'Enregistrement Reussi 👍')
     elif generator == "s":
         try:
             r_pic = request.FILES["logo"]
@@ -1350,7 +729,7 @@ def save_gestion(request):
         structure = request.POST.get('struc_selec','')
 
         if not r_structures or not r_period1 or not r_period2:
-            messages.info(request,'Renseignez Les Champs Obligatoires')
+            dj_messages.info(request,'Renseignez Les Champs Obligatoires')
 
 
 
@@ -1369,7 +748,7 @@ def save_gestion(request):
                 periode_ok_id=r_period2,
                 valeur=indicator_value,structure_id=structure,institution_id=context['actual_institution'].id)
                 indicateur_value.save()
-                messages.success(request,'Informations Renseignées Avec Succes')
+                dj_messages.success(request,'Informations Renseignées Avec Succes')
 
         i = 0
         for v in r_variables.filter():
@@ -1426,134 +805,6 @@ def save_gestion(request):
     return redirect(response)
 
 
-def planifier2(request, period_id=0):
-    template = "plannifier.html"
-    annees = set()
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-    tasks = entity.lines()
-
-    # actual_period =
-
-    context['searches'] = list()
-    context['g_v'] = '1'
-    context['institution'] = Institution.objects.last()
-    if period_id != 0:
-        context['actual_period'] = Institution_Periodes.objects.get(id=int(period_id))
-    else:
-        period = request.user.personnel.actual_institution.default_period
-        institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                            m_periode=period).first()
-        context['actual_period'] = institutionPe
-    context['taches'] = tasks
-    context['ranges'] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
-    return render(request, template, context)
-
-
-
-def repartir_tache(request):
-    r_tache = request.POST['tache']
-    r_roles_tache = request.POST['roles_tache']
-    r_personnel_tache = request.POST['personnel_tache']
-    roles = r_roles_tache.split("_")
-    personnels = r_personnel_tache.split("_")
-    r_roles = list()
-    r_persos = list()
-    for r in roles:
-        if r != '':
-            r_roles.append(Role.objects.get(id=int(r)))
-    for p in personnels:
-        if p != '':
-            r_persos.append(Personnel.objects.get(id=int(p)))
-    tache = Tache.objects.get(id=int(r_tache))
-    subject = "Attribution de la Tache"
-    message = " Vous avez une Tache qui vouis a ete attribuee"
-    email = r_persos[0].mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    # send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-
-    repartition = TacheRepartition(m_tache=tache)
-    repartition.save()
-    repartition.m_personnels.set(r_persos)
-    repartition.m_roles.set(r_roles)
-    repartition.save()
-    return redirect("/gestionnaire/t/")
-
-
-def modify(request, arg_val=""):
-    r_personnel_id = request.POST['personnel']
-    r_role_id = request.POST['role']
-    personnel = Personnel.objects.get(id=int(r_personnel_id))
-    role = Role.objects.get(id=int(r_role_id))
-    r_institution = Institution.objects.get(id=int(request.POST['institution']))
-    p_f = Personnel_Function(m_personnel=personnel, m_role=role, m_institution=r_institution)
-    p_f.save()
-    return redirect('/personnels/')
-
-
-def save_plannify(request):
-    tache_id = request.POST['calendar_tache']
-    calendar = request.POST['calendar_selected']
-    periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-    tache = Tache.objects.get(id=int(tache_id))
-    try:
-        plani_tche = TachePlannify.objects.filter(m_tache__id=int(tache_id)).first()
-        plani_tche.m_planify = calendar
-        plani_tche.m_periode = periode
-    except:
-        plani_tche = TachePlannify(m_tache=tache, m_planify=calendar, m_periode=periode)
-    plani_tche.save()
-    institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                        m_periode=periode)
-    return redirect("/planifier/" + str(institutionPe.first().id) + "/")
-
-
-
-
-@login_required(login_url='/log_account')
-def notifications(request):
-    template = "index.html"
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-        'm_institution').last().m_entity_type
-    lines = list()
-    for l in entity.lines():
-        if l.progression() < 100:
-            operations = l.operations()
-            appd = False
-            for o in operations:
-                if o.personnel == request.user.personnel:
-                    lines.append(l)
-                    break
-    context['notif'] = True
-    context['entity'] = entity
-
-    # context['lines'] = lines
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    maintenant = timezone.now()
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt=maintenant, 
-        personnel=request.user.personnel,
-        etat = 0,
-        m_institution = context['actual_institution'],
-    ).count()
-    context['operations_delay'] = operations_delay
-    
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    context['fields'] = entity.fields()
-    context['personnel'] = Personnel.objects.filter()
-    context['menu'] = 'o'
-    context['g_v'] = 'o'
-    return render(request, template, context)
-
-from django.db.models import Q
 @login_required(login_url='/log_account')
 def alert_notifs(request, search=None, tree=None, report=0):
     context = basis(request)
@@ -1738,13 +989,6 @@ def alert_notifs(request, search=None, tree=None, report=0):
         operation.has_dataset= operation.dataset.exists()
     return render(request, template, context)
 
-import decimal
-from django.db.models import Count, F, Q
-from decimal import Decimal, InvalidOperation
-from django.db import transaction
-import logging
-
-logger = logging.getLogger(__name__)
 
 def save_rapport(request):
     context = basis(request)
@@ -2045,17 +1289,10 @@ def save_rapport(request):
             pass
     except:
         pass
-    messages.success(request, 'Rapport Soumit avec succes')
+    dj_messages.success(request, 'Rapport Soumit avec succes')
     response = redirect('/alert_notifs/0/0/')
     return response
 
-
-def assign_supervisor(request):
-    tache = Tache.objects.get(id=int(request.POST["assign"]))
-    supervisor = Personnel.objects.get(id=int(request.POST['perso']))
-    tache.superviseur = supervisor
-    tache.save()
-    return redirect('/gestionnaire/t/')
 
 def valid_rapport(request):
     try:
@@ -2316,7 +1553,7 @@ def valid_rapport(request):
         operation_rapports.save()
         
        
-        messages.success(request,'Feed-back Retourne avec Succes')
+        dj_messages.success(request,'Feed-back Retourne avec Succes')
         return redirect('/accountable/')
       
     try:
@@ -2358,13 +1595,6 @@ def valid_rapport(request):
 
     return redirect('/operations/')
 
-# ---------------------------------------------------------------------------------------------
-#  in_valid_rapport — version corrigée (même nom, même URL, mêmes champs POST, même redirection)
-#  Imports nécessaires en haut de views.py (s'ils n'y sont pas déjà) :
-#      from decimal import Decimal, InvalidOperation
-#      from django.db import transaction
-#      from django.contrib.auth.decorators import login_required
-# ---------------------------------------------------------------------------------------------
 
 def _dec(x):
     """None, float, int, Decimal, texte → Decimal (0 si vide ou invalide). Évite les mélanges Decimal / float."""
@@ -2421,7 +1651,7 @@ def _recalculer_hierarchie_validee(depart, institution):
 @login_required
 def in_valid_rapport(request):
     if request.method != 'POST':
-        messages.error(request, "Méthode non autorisée.")
+        dj_messages.error(request, "Méthode non autorisée.")
         return redirect('/accountable/')
 
     try:
@@ -2505,136 +1735,16 @@ def in_valid_rapport(request):
 
                 db_transaction.on_commit(_envoyer)
 
-        messages.success(request, 'Rapport invalidé. L’agent a été prévenu.' if destinataires else 'Rapport invalidé (aucune adresse e-mail pour prévenir l’agent).')
+        dj_messages.success(request, 'Rapport invalidé. L’agent a été prévenu.' if destinataires else 'Rapport invalidé (aucune adresse e-mail pour prévenir l’agent).')
         return redirect('/accountable/')
 
     except (ValueError, PermissionError) as e:
-        messages.error(request, str(e))
+        dj_messages.error(request, str(e))
         return redirect('/accountable/')
     except Exception:
         logger.exception("Erreur dans in_valid_rapport")
-        messages.error(request, "L'invalidation a échoué. Rien n'a été modifié ; réessayez ou contactez l'administrateur.")
+        dj_messages.error(request, "L'invalidation a échoué. Rien n'a été modifié ; réessayez ou contactez l'administrateur.")
         return redirect('/accountable/')
-
-
-def delete(request):
-    id_entity = request.POST['id_entity']
-    generator = request.POST['generator']
-    try:
-        force = False
-        if generator == 'o':
-            entity = Operation.objects.get(id=int(id_entity))
-            response = redirect('/taches/' + str(entity.tache.id) + '/')
-        elif generator == 'eD':
-            entity = DataElement.objects.get(id=int(id_entity))
-            response = redirect('/dataelts/')
-        elif generator == 'p2':
-            entity = Personnel.objects.get(id=int(id_entity))
-            response = redirect('/personnels/')
-        elif generator == 'r':
-            entity = Role.objects.get(id=int(id_entity))
-            response = redirect('/roles/')
-        elif generator == 's':
-            entity = Structure.objects.get(id=int(id_entity))
-            response = redirect('/structures/')
-        elif generator == 'e':
-            entity = InsitutionEntities.objects.get(id=int(id_entity))
-            hierachie = entity.m_hierachie
-            institution = entity.m_institution
-            to_decaler = InsitutionEntities.objects.filter(m_hierachie__gte=hierachie, m_institution=institution)
-            for d in to_decaler:
-                d.m_hierachie -= 1
-                d.save()
-            response = redirect('/configurations/')
-            entity = entity.m_entity_type
-        elif generator == 'i2':
-            entity = Indicateur.objects.get(id=int(id_entity))
-            response = redirect('/evaluer/' + str(entity.m_enti.m_type_entity.hierachie()))
-        elif generator == 'iF3':
-            entity = IndicateurVal.objects.get(id=int(id_entity))
-            sup = entity.m_indicateur.m_enti
-            try:
-                s_sup = sup.sup_entity().id
-                sup_hierachie = sup.m_type_entity.hierachie()
-
-                response = redirect('/data_form/' + str(sup_hierachie) + '/' + str(s_sup) + '/')
-            except:
-                response = redirect('/data_form/-1/0/')
-        elif generator == 'y':
-            entity = Institution_Periodes.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'z':
-            entity = SubPeriode.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'p2_RACI':
-            entity = PersonnelRACI.objects.get(id=int(id_entity))
-            response = redirect('/personnels_raci/')
-        elif generator == "dSV":
-            entity = DataSet.objects.get(id=int(id_entity))
-            response = redirect("/data_form/-1/0/")
-        else:
-            hierachie = int(request.POST['hierachy'])
-            try:
-                base_val = int(request.POST["base_val"])
-            except:
-                base_val = "0"
-            if base_val not in ['', '0', None]:
-                response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-            else:
-                response = "/gestionnaire/" + str(hierachie) + "/"
-
-            entity = Entity.objects.get(id=int(id_entity))
-            response = redirect(response)
-        entity.delete()
-    except ProtectedError:
-        # render the template with your message in the context
-        # or you can use the messages framework to send the message:
-        template = "error_delete.html"
-        context = basis(request)
-        entity = Entity.objects.filter(id=int(id_entity)).first()
-        if entity != None:
-            context["entity"] = entity
-            tmp_hierachie = entity.m_type_entity.hierachie()
-            context['hierachie'] = tmp_hierachie
-            if entity.m_type_entity.is_tache == True:
-                subs = context["actual_institution"].operations_name
-            else:
-                tmp_hierachie += 1
-                subs = InsitutionEntities.objects.filter(m_institution=context["actual_institution"],
-                                                         m_hierachie=tmp_hierachie).first()
-            context['subs'] = subs
-            context['element'] = 1
-        response = render(request, template, context)
-    return response
-
-
-def ajax_lines(request):
-    type_search = request.GET.get('type_search')
-    value_search = request.GET.get('value_search')
-    sub_search = request.GET.get('sub_search')
-    results = list()
-    lines = list()
-    progressions = list()
-    lines_count = 0
-
-    if value_search != "|":
-        results = objets[type_search].objects.filter(nom__contains=value_search)
-    else:
-        pass
-
-    if type_search == 'o':
-        for r in results:
-            progressions.append(r.progression())
-            lines.append(r.nom + "|" + str(r.personnel) + "|" + str(r.montant) + "|" + r.semaines + "|")
-
-    lines_count = results.count()
-    data = {
-        'progressions': progressions,
-        'lines': lines,
-        'lines_count': lines_count
-    }
-    return JsonResponse(data, safe=False)
-
 
 
 def profile(request):
@@ -2658,250 +1768,6 @@ def profile(request):
     if not actual_institution:
         return redirect('/no_institution/')
     context["personnel"] = request.user.personnel
-    return render(request, template, context)
-
-
-def filter_op_search(request):
-    search = request.POST['search']
-    return filter_op(request, search)
-
-
-def filter_op(request, search="#"):
-    try:
-        niveau = int(request.POST['niveau'])
-        periode = request.POST['periode']
-        structure = request.POST['structure']
-    except:
-        niveau = -1
-        periode = "#"
-        structure = "#"
-    try:
-        only_not = int(request.POST["only_not"])
-    except:
-        only_not = 0
-    return operations_home(request, niveau, structure, periode, search, only_not)
-
-
-# def notifs(request):
-#     user_id = request.GET.get('value')
-#     insti_id = request.GET.get('institution')
-#     actual_institution = Institution.objects.get(id=int(insti_id))
-#     perso = Personnel.objects.get(bd_user__id=int(user_id))
-#     if actual_institution.repeat_mode == False:
-#         operations1 = list()
-#         operations = Operation.objects.filter(personnel=perso)
-#         operations_report = Operation.objects.filter(accountable=perso, etat='1')
-#         count_is_consulted = Operation.objects.filter(consulted=perso, etat='1').count()
-#         count_is_informed = Operation.objects.filter(informed=perso, etat='2').count()
-
-
-#     else:
-#         operations1 = Operation.objects.filter(personnel=perso)
-#         operations = OperationDetails.objects.filter(m_operation__personnel=perso)
-#         operations_report = OperationDetails.objects.filter(m_operation__accountable=perso, etat='1')
-#         count_is_consulted = OperationDetails.objects.filter(m_operation__consulted=perso, etat='1').count()
-#         count_is_informed = OperationDetails.objects.filter(m_operation__informed=perso, etat='2').count()
-
-#     # General_Results
-#     nb_taches = 0
-#     nb_have_rapported = 0
-#     nb_is_done = 0
-#     nb_have_to_do = 0
-#     nb_observations = 0
-
-#     nb_have_rapported2 = 0
-#     nb_is_done2 = 0
-#     nb_have_to_do2 = 0
-#     nb_observations2 = 0
-#     if True:
-#         for o in operations1:
-#             if o.etat == '0':
-#                 nb_have_to_do += 1
-#                 nb_taches += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_to_do2 += 1
-#         for o in operations:
-#             if o.etat == '1':
-#                 nb_have_rapported += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_rapported2 += 1
-#             else:
-#                 nb_is_done += 1
-#                 if o.institution() == actual_institution:
-#                     nb_is_done2 += 1
-
-#         for o in operations_report:
-#             nb_observations += 1
-#             if o.institution() == actual_institution:
-#                 nb_observations2 += 1
-
-#     data = {
-#         'result': nb_taches,
-#         'have_to_done': nb_have_to_do,
-#         'is_done': nb_is_done,
-#         'have_rapported': nb_have_rapported,
-#         'have_to_done2': nb_have_to_do2,
-#         'is_done2': nb_is_done2,
-#         'have_rapported2': nb_have_rapported2,
-#         'nb_observations': nb_observations,
-#         'nb_observations2': nb_observations2,
-#         'count_is_consulted': count_is_consulted,
-#         'count_is_informed': count_is_informed
-#     }
-#     # entities = institution.get_entities()
-#     indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution).count()
-#     data["indi_total"] = indicateurs_all
-#     return JsonResponse(data)
-
-
-def indicateurs_ajax(request):
-    actual_institution = request.GET.get("institution")
-    actual_year = request.GET.get("actual_year")
-
-    try:
-        entity_type = int(request.GET.get("entity_type"))
-        type_indic = request.GET.get("type_indic")
-    except:
-        entity_type = None
-
-    try:
-        id_entity = int(request.GET.get("id_entity"))
-        id_entity = Entity.objects.get(id=id_entity)
-    except:
-        id_entity = None
-
-    if entity_type == None:
-        if id_entity != None:
-            indicateurs_all = Indicateur.objects.filter(m_enti=id_entity)
-        else:
-            indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution)
-        nb_all = indicateurs_all.count()
-        indicateurs_renseignes = list()
-        nb_renseignes = 0
-
-        for i in indicateurs_all:
-            if i.actu_value != None:
-                indicateurs_renseignes.append(i)
-                nb_renseignes += 1
-
-        indicateurs_values = list()
-        cibles = list()
-        for i in indicateurs_renseignes:
-            cibles.append(i.get_cibles(actual_year))
-            indicateurs_values.append(i.actu_value())
-        data = {
-            'all': nb_all,
-            'nb_renseignes': nb_renseignes,
-            'cibles': cibles,
-            'indicateurs_values': indicateurs_values
-        }
-    elif type_indic == "F":
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            eT = id_entity.m_type_entity
-            entities = id_entity.sub_entities()
-        resul1 = list()
-        resul2 = list()
-        for e in entities:
-            try:  # it may be Operation
-                operations = e.operations()
-                if eT.is_tache == False:
-                    taches = e.taches()
-                else:
-                    taches = [e]
-                tmp = 0
-                tmp2 = 0
-                for t in taches:
-                    if t.montant != None:
-                        tmp += int(t.montant)
-                for o in operations:
-                    tmp2 += int(o.montant2)
-                resul1.append(tmp)
-                resul2.append(tmp2)
-            except:
-                pass
-
-        data = {
-            'list_montant1': resul1,
-            'list_montant2': resul2
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    else:
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            entities = [id_entity]
-        indicateurs_all = Indicateur.objects.filter(m_enti__in=entities)
-        ens = dict()
-        ens_good = dict()
-        ens_bad = dict()
-        nbE = indicateurs_all.count()
-        for i in entities:
-            ens[str(i.id)] = 0
-            ens_good[str(i.id)] = 0
-            ens_bad[str(i.id)] = 0
-
-        for i in indicateurs_all:
-            ens[str(i.m_enti.id)] += 1
-            try:
-                if int(i.get_cibles(actual_year)) > int(i.actu_value()):
-                    ens_bad[str(i.m_enti.id)] += 1
-                else:
-                    ens_good[str(i.m_enti.id)] += 1
-            except:
-                pass
-
-        if nbE > 0:
-            for i in entities:
-                ens[str(i.id)] = ens[str(i.id)]  # *100/nbE
-                ens_good[str(i.id)] = ens_good[str(i.id)]  # *100/nbE
-                ens_bad[str(i.id)] = ens_bad[str(i.id)]  # *100/nbE
-
-        list_ens = list()
-        list_ens_good = list()
-        list_ens_bad = list()
-        for i in entities:
-            list_ens.append(ens[str(i.id)])
-            list_ens_good.append(ens_good[str(i.id)])
-            list_ens_bad.append(ens_bad[str(i.id)])
-        data = {
-            'list_ens': list_ens,
-            'list_ens_good': list_ens_good,
-            'list_ens_bad': list_ens_bad
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    return JsonResponse(data, safe=False)
-
-
-
-
-def set_institution(request, institution_id):
-    institution = Institution.objects.get(id=institution_id)
-    request.user.personnel.actual_institution = institution
-    request.user.personnel.save()
-    return redirect("/")
-
-
-def operations_details_list(request, operation_id):
-    template = "operations_details_list.html"
-    context = basis(request)
-    operation = Operation.objects.get(id=operation_id)
-    context["operation"] = operation
     return render(request, template, context)
 
 
@@ -3085,194 +1951,6 @@ def history(request, dates="#"):
     return render(request, template, context)
 
 
-def calendar(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def save_period(request):
-    institution = request.POST['institution']
-    periode = request.POST['periode']
-    decoupage = request.POST['decoupage']
-    edit_or_create = request.POST['edit_or_create']
-    try:
-        big_period = request.POST["big_periode"]
-        sub_period = 0
-    except:
-        sub_period = None
-    if sub_period != None:
-        r_big_period = Periode.objects.get(id=int(big_period))
-        sub_period = request.POST["sub_period"]
-        details = request.POST["details"]
-        if edit_or_create != 'e':
-            r_sub_period = SubPeriode(m_periode=r_big_period, m_sub_value=periode, m_decoupage=decoupage,
-                                      m_decoupage_description=details)
-        else:
-            edit_id = request.POST['edit_id']
-            r_sub_period = SubPeriode.objects.get(id=int(edit_id))
-            r_sub_period.m_periode = r_big_period
-            r_sub_period.m_sub_value = periode
-            r_sub_period.m_decoupage = decoupage
-            r_sub_period.m_decoupage_description = details
-        r_sub_period.save()
-    else:
-        if edit_or_create != 'e':
-            r_period = Periode(m_value=periode, m_decoupage=decoupage)
-        else:
-            edit_id = request.POST['edit_id']
-            r_period = Periode.objects.get(id=int(edit_id))
-            r_period.m_value = periode
-            r_period.m_decoupage = decoupage
-        r_period.save()
-        if edit_or_create != 'e':
-            institution = Institution.objects.get(id=int(institution))
-            i_periode = Institution_Periodes(m_institution=institution, m_periode=r_period)
-            i_periode.save()
-    return redirect("/configurations/")
-
-
-def ajax_graphiques(request):
-    data = dict()
-    id_tache = int(request.GET.get('id_graph'))
-    type_graph = request.GET.get('type_graph')
-    nature_graph = int(request.GET.get('nature_graph'))
-    inst_graph = Institution.objects.get(id=int(request.GET.get('inst_graph')))
-    actual_config = inst_graph.default_options
-
-    if nature_graph != -1:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph,
-                                                    m_hierachie=nature_graph).first().m_entity_type
-    else:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph).last().m_entity_type
-
-    if element.is_tache:
-        entity = Tache.objects.get(id=id_tache)
-        operations = entity.operations()
-        nb_operations = len(operations)
-    else:
-        entity = Entity.objects.get(id=id_tache)
-
-    if type_graph == 'eT':
-        if element.is_tache:
-            tache_tmp = Tache.objects.get(id=entity.id)
-            plansT = list()
-            for p in tache_tmp.plannification().table():
-                plansT.append(p)
-            x_abcisses = list()
-            for p in plansT:
-                for xi in inst_graph.default_subperiod.decoup_desc_slip2():
-                    x_abcisses.append(str(p) + "-" + str(xi))
-
-            # Matrice des mois
-            result = list()
-
-            x_interval = tache_tmp.plannification().table()
-            operations = tache_tmp.operations()
-            nb_operations = operations.count()
-            tmp_sum = 0
-            nb_x_abcisses = 0
-            tmp_dict = list()
-            for x in x_interval:
-                # tmp_sum = 0
-                operations_2 = operations.filter(m_tache_plannification=x)
-                all_dict = list()
-                for op in operations_2:
-                    x_dict = list()
-                    for t in op.periodes().desc_split():
-                        x_dict.append(0)
-                    i_x_d = 0
-
-                    for t in op.periodes().desc_split():
-                        if actual_config == True:
-                            if t == '2':
-                                tmp_val = 100
-                            else:
-                                tmp_val = 0
-                        else:
-                            if t != '9':
-                                ds = {'0': 0, '1': 0, '2': 100}
-                                tmp_val = ds[op.etat]
-                            else:
-                                tmp_val = 0
-
-                        x_dict[i_x_d] += tmp_val
-                        i_x_d += 1
-                    all_dict.append(x_dict)
-                # all_dict contient la matrice d'un mois i)
-
-                tmp_dict_result = list()
-                if operations_2.first() != None:
-                    for t in operations_2[0].periodes().desc_split():
-                        tmp_dict_result.append(0)
-                    for a_dict in all_dict:
-                        ia = 0
-                        for a in a_dict:
-                            tmp_dict_result[ia] += a
-                            ia += 1
-                tmp_dict += tmp_dict_result
-            result_tmp = 0
-            result = list()
-            for t in tmp_dict:
-                result_tmp += t
-                result.append((result_tmp / nb_operations))
-        else:
-            x_abcisses = inst_graph.default_period.decoup_slip()
-            tmp = list()
-            taches = entity.taches()
-            discovered = list()
-            index_tmp = 0
-            nb_taches = len(taches)
-            for x in x_abcisses:
-                tmp.append(0)
-                for t in taches:
-                    if x in t.plannification().table() and t not in discovered:
-                        tmp[index_tmp] += t.progression()
-                        discovered.append(t)
-                index_tmp += 1
-            y_abcisses = list()
-            for y in range(index_tmp):
-                if nb_taches > 0:
-                    y_abcisses.append((tmp[y] / nb_taches))
-                else:
-                    y_abcisses.append(0)
-            result = list()
-            rst = 0
-            for y in y_abcisses:
-                rst += y
-                result.append(rst)
-    elif type_graph == 'p':
-        x_abcisses = set()
-        result_x = list()
-        y_abcisses = list()
-        for o in operations:
-            x_abcisses.add(o.personnel)
-        for perso in x_abcisses:
-            y_abcisses.append(perso.progression_taches(inst_graph))
-        for x in x_abcisses:
-            result_x.append(str(x))
-        x_abcisses = result_x
-        result = y_abcisses
-    elif type_graph == 't':
-        x_abcisses = list()
-        result = list()
-        subs = entity.sub_entities()
-        try:
-            sub_name = str(subs[0].m_type_entity)
-        except:
-            sub_name = " "
-        i = 0
-        for x in subs:
-            result.append(x.progression())
-            x_abcisses.append(str(x))
-            i += 1
-        data['nb_sub'] = i
-        data['sub_names'] = sub_name
-    data['x_abcisses'] = x_abcisses
-    data['y_abcisses'] = result
-    return JsonResponse(data, safe=False)
-
-
 @login_required(login_url='/log_account')
 def decision(request, nature="#", operation_id=0, operation_rapport_id=None):
     context = basis(request)
@@ -3325,599 +2003,10 @@ def decision(request, nature="#", operation_id=0, operation_rapport_id=None):
     return render(request, template, context)
 
 
-#
-# def get_elements(request):
-#     # Elements can be Entity, Forms
-#     if True:  # try:
-#         other_limk = request.GET.get("other")
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         if other_limk == "dS":
-#             dSs = DataSet.objects.filter(m_institution=institution)
-#             data = {
-#                 "datasets": list(),
-#                 "datasets_id": list()
-#             }
-#             for d in dSs:
-#                 data["datasets"].append(str(d))
-#                 data["datasets_id"].append(str(d.id))
-#         elif other_limk == "dE_code":
-#             data = dict()
-#             codes = request.GET.get("codes").split("#")
-#             result = list()
-#             codes_replace = list()
-#             for code in codes[:-1]:
-#                 res = list()
-#                 j = 0
-#                 n = len(code)
-#                 while j < n:
-#                     if code[j] == "$":
-#                         j += 1
-#                         k = j
-#                         while code[j] != "$":
-#                             j += 1
-#
-#                         res.append(code[k:j])
-#                         j += 2
-#                     else:
-#                         j += 1
-#                 tmp_res = list()
-#                 tmp_res2 = list()
-#                 for r in res:
-#                     tmp_res.append(str(DataElement.objects.get(id=int(r))))
-#                     tmp_res2.append(r)
-#                 result.append(tmp_res)
-#                 codes_replace.append(tmp_res2)
-#             data["data_elts"] = result
-#             data["codes_replace"] = codes_replace
-#         elif other_limk == "dI_formula":
-#             values = request.GET.get("value").split("#")
-#             data_elts = DataSet.objects.get(id=int(request.GET.get("dataset")))
-#             result_formula = list()
-#             for v in values[:-1]:
-#                 ind = Indicateur.objects.get(id=int(v))
-#                 result_formula.append(ind.m_numerateur)
-#             data = dict()
-#             data["data_elts"] = data_elts.join_dataelts()
-#             data["formulas"] = result_formula
-#     else:  # except:
-#         value = int(request.GET.get('value'))
-#         nature = int(request.GET.get('nature'))
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).select_related(
-#             'm_institution').first().m_entity_type
-#         # entity to upload
-#         entity = Entity.objects.get(id=value)
-#         default_fields = entity_type.fields()
-#         default_fields_type = entity_type.type_fields()
-#         default_fields_values = entity.values()
-#         # Default Values to putt
-#         expected_fields = entity_type.fields_rapported()
-#         expected_types_type = entity_type.type_fields_rapported()
-#         results = list()
-#         data = {
-#             'entity': str(entity),
-#             'default_fields': default_fields,
-#             'default_fields_type': default_fields_type,
-#             'default_fields_values': default_fields_values,
-#             'expected_fields': expected_fields,
-#             'expected_types_type': expected_types_type
-#         }
-#     return JsonResponse(data, safe=False)
-
-
-def get_elements_hierachy(request):
-    nature = int(request.GET.get('nature'))
-    institution = Institution.objects.get(id=int(request.GET.get('institution')))
-    if nature == -100:
-        type_entity = request.GET.get('type_entity')
-        role = Role.objects.get(id=int(type_entity))
-        entity_type = role.m_simple_auth
-    elif nature != -1:
-        entity_type = InsitutionEntities.objects.filter(m_hierachie=nature,
-                                                        m_institution=institution).first().m_entity_type
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution).last().m_entity_type
-    try:
-        big_entity = int(request.GET.get('big_entity'))
-        ent = Entity.objects.get(id=int(big_entity))
-        lines = ent.sub_entities()
-    except:
-        lines = entity_type.lines()
-    tmp = list()
-    ids = list()
-    for l in lines:
-        tmp.append(str(l))
-        ids.append(l.id)
-    data = {
-        'lines': tmp,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_entities_subsequency(request):
-    pass
-
-
-def get_elements_subsequency_true(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    if entity != -1:
-        try:
-            entity = Entity.objects.get(id=entity)
-        except:
-            entity = 0
-        elts = entity.child_trees()
-    else:
-        elts = [Institution.objects.get(id=institution).top_entity().lines()]
-
-    data_names = list()
-    data_ids = list()
-    for elt in elts:
-        tmp_id = list()
-        tmp_name = list()
-        for e in elt:
-            tmp_id.append(e.id)
-            tmp_name.append(str(e))
-        data_names.append(tmp_name)
-        data_ids.append(tmp_id)
-
-    data = {
-        'data_ids': data_ids,
-        'data_names': data_names
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_elements_subsequency(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    try:
-        entity = Entity.objects.get(id=entity)
-    except:
-        entity = 0
-
-    if report == 0:
-        operations = Operation.objects.filter(etat='0', personnel=request.user.personnel).values('code')
-    elif report == 1:
-        operations = Operation.objects.filter(etat='1', accountable=request.user.personnel).values('code')
-    elif report == 2:
-        operations = Operation.objects.filter(etat='1', consulted=request.user.personnel).values('code')
-    elif report == 3:
-        operations = Operation.objects.filter(etat='2', informed=request.user.personnel).values('code')
-    else:
-        operations = Operation.objects.filter().values('code')
-
-    if institution != None:
-        institution = Institution.objects.get(id=institution)
-        operations = operations.filter(m_institution=institution)
-
-    bool(operations)
-    result = list()
-    if entity != 0:
-        for o in operations:
-            try:
-                if o['code'] not in ["", None] and o['code'].split("#")[nature] == str(entity.id):
-                    result.append(o)
-            except:
-                pass
-    else:
-        pre_hierachie = int(request.GET.get("pre_hierachy"))
-        if pre_hierachie not in [0, -1]:
-            for o in operations:
-                if o['code'] not in ["", None] and o['code'].split("#")[(nature - 1)] == str(pre_hierachie):
-                    result.append(o)
-        elif nature == 0:
-            result = list(operations)
-    steps = list()
-
-    k = 0
-    if True:
-        if report != 100:
-            for i in operations[0]['code'].split("#"):
-                steps.append(set())
-                k += 1
-        else:
-            for i in list(operations)[-1]['code'].split("#"):
-                steps.append(set())
-                k += 1
-    else:
-        pass
-
-    # Recuperer les Operations
-    i = 0
-    for o in result:
-        i = 0
-        for j in range(k):
-            if o['code'] not in [None, "", " "]:
-                steps[i].add(o['code'].split("#")[j])
-                i += 1
-
-    # Transformer en Liste
-    ajax_steps = list()
-    for s in steps:
-        ajax_steps.append("#".join(list(s)))
-
-    ajax_steps2 = list()
-    for s in steps:
-        s3 = list(s)
-        s2 = list()
-        for t in s3:
-            if t not in ['', None]:
-                s2.append(int(t))
-        a = Entity.objects.filter(id__in=list(s2))
-        a2 = [str(t) for t in list(a)]
-        ajax_steps2.append("#".join(a2))
-
-    data = {
-        'operations': result,
-        'ajax_steps': ajax_steps,
-        'ajax_steps2': ajax_steps2
-    }
-    return JsonResponse(data, safe=False)
-
-
-def save_valid_rapport(request):
-    nature = request.POST['nature']
-    resultat = request.POST['resultat_realise']
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).first().m_entity_type
-    entity = Entity.objects.get(id=int(request.POST['value']))
-    entity.is_rapported = True
-    entity.save()
-    tR = EntityRapport(m_entity=entity, m_resultat_realise=resultat)
-    tR.save()
-    return redirect('/' + nature + '/')
-
-
-def filter_entities(request):
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    sub_value = request.POST['sub_value']
-    hierachie = int(request.POST['hierachie'])
-    tmp_hierachie = hierachie - 1
-    if hierachie <= 0:
-        hierachie = 0
-        value = '0'
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution,
-                                                        m_hierachie=(hierachie - 1)).first().m_entity_type
-        entity_type_actual = InsitutionEntities.objects.filter(m_institution=institution,
-                                                               m_hierachie=(hierachie)).first().m_entity_type
-        enums_list = list()
-        enums = entity_type_actual.enum_fields()['result']
-        if entity_type_actual.m_enum_values not in ['', None]:
-            for val in enums:
-                enums_list.append(request.POST["enum_" + val['name']])
-        if enums_list != list():
-            enums_list = "||".join(enums_list)
-        value = request.POST[str(entity_type)]
-    # gestionnaire(request,gest_val,gest_id=0,name=None,structure=None,periode=None)
-    if value != '0':
-        element = Entity.objects.get(id=int(value))
-        if enums_list != list():
-            response = redirect('/gestionnaire/' + str(tmp_hierachie) + '/' + str(element.id) + '/')
-        else:
-            response = gestionnaire(request, str(tmp_hierachie), str(element.id), None, None, None, enums_list)
-    else:
-        response = redirect('/gestionnaire/' + str(hierachie) + '/')
-    return response
-
-
-def search(request):
-    if request.user.is_authenticated == True:
-        template = "search.html"
-        val = request.POST['search']
-        context = basis(request)
-        searches = list()
-        entities = context['actual_institution'].get_entities()
-        for e in entities:
-            lines = e.m_entity_type.lines()
-            hierachie = e.m_hierachie
-            def_color = '#00a2c3'
-            if e.m_entity_type.is_tache:
-                def_color = 'orange'
-            for l in lines:
-                if val in str(l):
-                    searches.append({'nature': 'e', 'label': e, 'value': l, 'hierachie': hierachie, 'color': def_color})
-
-        for s in Structure.objects.filter(nom__contains=val, institution=context['actual_institution']):
-            searches.append({'nature': 's', 'label': 'Structure', 'value': s, 'color': '#9012a1'})
-
-        for s in Personnel.objects.filter(nom__contains=val):
-            searches.append({'nature': 'p', 'label': 'Personnel', 'value': str(s), 'color': '#12c304'})
-
-        context['searches'] = searches
-    else:
-        return redirect("/")
-    return render(request, template, context)
-
-
-def search2(request, menu):
-    search = request.POST["search"]
-    if menu == 'i':
-        response = institutions(request, search)
-    elif menu == 'p2':
-        response = personnels(request, search)
-    elif menu == 'p2_RACI':
-        response = personnels_raci(request, search)
-    elif menu == 'r':
-        response = roles(request, search)
-    elif menu == 'aN':
-        response = alert_notifs(request, search)
-    return response
-
-
-@login_required(login_url='/log_account')
-def messages(request):
-    template = "search.html"
-    context = basis(request)
-    context['msg_view'] = True
-    results = list()
-    personnel = request.user.personnel
-    accounted = personnel.operations_accounted()
-    bool(accounted)
-    """
-	for o in Operation.objects.filter():
-		if  o.rapported() not in [None,'0'] and o.progression()<100 and context['permissions'] > 0:
-			results.append({'value':o,'name':'Operation','link':'o','nature':'r'})
-	"""
-    for o in accounted:
-        if o.rapported() not in [None, '0'] and o.progression() < 100:
-            # and context['permissions'] > 0
-            results.append({'value': o, 'name': 'Operation', 'link': 'o', 'nature': 'r'})
-    entities_type = context['actual_institution'].get_entities()
-    nb_observations = 0
-    """
-	for e in entities_type:
-		lines = e.m_entity_type.lines()
-		for l in lines :
-			if l.is_rapported != True and l.progression() == 100:
-				results.append({'value':l,'name':str(l.m_type_entity),'link':'o','nature':'o'})
-	"""
-    context['msgs'] = True
-    paginator_o = Paginator(results, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def bad_pass(request):
-    mail = request.POST['mail']
-    sent = False
-    try:
-        subject = "Restauration de Mot de Passe"
-        code = ""
-        import random
-        for i in range(0, 6):
-            code += str(random.randint(0, 9))
-        # r_bd_user.set_password('User'+password)
-        message = " Entrez ce code pour restaurer votre Compte "
-        email = r_perso.mail
-        email_from = settings.EMAIL_HOST_USER
-        recipient_list = [email, ]
-        send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-        sent = True
-    except:
-        pass
-    data = {
-        'sent': sent
-    }
-    if sent == True:
-        data['code'] = code
-    return JsonResponse(data)
-
-
-def notifs_rapp(request):
-    user_id = request.GET.get('value')
-    insti_id = request.GET.get('institution')
-    insti_id = Institution.objects.get(id=int(insti_id))
-    # perso = Personnel.objects.get(bd_user__id=int(user_id))
-    operations = Operation.objects.filter(personnel=request.user.personnel)
-    # General_Results
-    nb_is_rapported = 0
-    nb_have_to_report = 0
-    nb_observations = 0
-
-    nb_is_rapported2 = 0
-    nb_have_to_report2 = 0
-    nb_observations2 = 0
-
-    actual_institution = insti_id
-
-    context = basis(request)
-    perso = request.user.personnel
-    for o in operations:
-        if o.etat == '0':
-            nb_have_to_report += 1
-            if o.institution() == actual_institution:
-                nb_have_to_report2 += 1
-        elif o.etat == '1':
-            nb_is_rapported += 1
-            if o.institution() == actual_institution:
-                nb_is_rapported2 += 1
-    entities_type = insti_id.get_entities()
-
-    nb_observations = Operation.objects.filter(etat='1', accountable=perso).count()
-
-    for e in entities_type:
-        lines = e.m_entity_type.lines()
-        for l in lines:
-            if l.is_rapported != True and l.progression() == 100:
-                nb_observations += 1
-
-    personnel = request.user.personnel
-    # for o in operations
-    """
-	for o in accounted:#o.institution() in context['personnel'].all_institutions() and
-		if o.progression() < 100 and o.rapported() not in ['0',None]:
-			# and context['permissions'] > 0
-			nb_observations += 1
-	"""
-    data = {
-        'nb_have_to_report': nb_have_to_report,
-        'nb_is_rapported': nb_is_rapported,
-        'nb_observations': nb_observations,
-        'nb_have_to_report2': nb_have_to_report2,
-        'nb_is_rapported2': nb_is_rapported2,
-        'nb_observations2': nb_observations2
-    }
-    return JsonResponse(data)
-
-
-def valid_observations(request):
-    element_id = request.POST["element_id"]
-    valid_attributes = request.POST['attributes']
-
-    element = Entity.objects.get(id=int(element_id))
-    is_tache = element.m_type_entity.is_tache
-    if is_tache:
-        element = Tache.objects.get(id=int(element_id))
-    element.is_rapported = True
-    element.m_reported_fields = valid_attributes
-    element.save()
-    return redirect('/operations/')
-
-
-def print_mail_file(request):
-    owners = Owner.objects.filter()
-    mail_lists = list()
-    for o in owners:
-        mail_lists.append(o.m_user.email)
-    context = {
-        'mail_lists': mail_lists
-    }
-    template = "csv_template.html"
-    return render(request, template, context)
-
-
 def assistance(request):
     template = "assistance.html"
     return render(request, template)    
 
-
-def ajax_restore(request):
-    import random
-    r_mail = request.GET.get('mail')
-    code = ""
-    for i in range(6):
-        code += str(random.randint(0, 9))
-    message_context = {
-        'code': code,
-    }
-    subject = " de Compte Opera +"
-    message = render_to_string('mails/new_code.html', message_context)
-    email = r_mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    msg = EmailMessage(subject, message, email_from, recipient_list)
-    msg.content_subtype = 'html'
-    try:
-        msg.send()
-        send = '0'
-    except:
-        send = '1'
-    data = {
-        'code': code,
-        'send': send
-    }
-    return JsonResponse(data)
-
-
-def restorepass(request):
-    mail = request.POST['restore']
-    password = request.POST['password']
-    user = User.objects.filter(email=mail).first()
-    user.set_password(password)
-    user.save()
-    login(request, user)
-    return redirect('/')
-
-
-def documentation(request):
-    document = OperaFile.objects.filter(m_name="DOCU").first().m_file.url
-    return redirect(document)
-
-
-# New Updates
-@login_required(login_url='/log_account')
-def chaine_indicateurs(request):
-    template = "chaine_resultat.html"
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    context['menu'] = 'l'
-    context['top_entities'] = actual_institution.top_entity().lines()
-    context['this_entities'] = actual_institution.get_entities()
-    return render(request, template, context)
-
-
-def get_indicateur_value(request):
-    indicateur = Indicateur.objects.get(id=int(request.GET.get('id_indicateur')))
-    fields = indicateur.m_fields
-    periodicite = indicateur.m_periodicite
-    final_cible = indicateur.m_final_cible
-    if final_cible == None:
-        final_cible = ""
-    cibles = indicateur.m_cibles
-    data_verification = indicateur.m_data_verification
-
-    verification_indi = indicateur.m_verification_indi
-
-    data = {
-        'obj': indicateur.m_objectif_indi,
-        'indicateur': indicateur.m_name,
-        'fields': fields,
-        'periodicite': periodicite,
-        'final_cible': final_cible,
-        'cibles': cibles,
-        'verification_indi': verification_indi,
-        'data_verification': data_verification,
-        "data_verificationind": "#",
-        'others': "#"
-    }
-    tmp_verifi = data_verification.split("#")
-    if tmp_verifi[0] == "1":
-        ind_ve = DataSet.objects.get(id=int(tmp_verifi[1]))
-        data["data_verificationind"] = str(ind_ve)
-        data["data_verificationind_url"] = "/data_form/" + str(ind_ve.id) + "/0/"
-    if indicateur.m_others not in [None, ""]:
-        data["others"] = indicateur.m_others
-    return JsonResponse(data, safe=False)
-
-
-def ajax_institution(request):
-    sens = request.GET.get('sens')
-    devise = request.GET.get('devise')
-    institution = request.GET.get('institution')
-    institution = Institution.objects.get(id=int(institution))
-    if int(sens) == 1:
-        institution.default_options = False
-    elif int(sens) == 0:
-        institution.default_options = True
-    elif int(sens) == 3:
-        institution.finan_options = None
-    elif int(sens) == 2:
-        institution.finan_options = devise
-    institution.save()
-    data = {
-        'nada': True
-    }
-    return JsonResponse(data, safe=False)
-
-from django.db.models import Sum
 
 @login_required(login_url='/log_account')
 def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
@@ -4015,26 +2104,6 @@ def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
     context['groupe_indicateur'] = GroupeIndicateur.objects.only('libelle')
 
     return render(request, "evaluer.html", context)
-def evaluer_detail(request, gest_id=0):
-    return evaluer(request, "0", 0, None, gest_id)
-
-
-def indic_plus(request, indic_id):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-def data_elements(request):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
 
 
 def duplicate_institution(request):
@@ -4048,77 +2117,11 @@ def duplicate_institution(request):
 
              institution = Institution.objects.get(id=int(institution_duplicate))
              institution.save()
-             messages.succes(request, 'duplication reussie')
+             dj_messages.succes(request, 'duplication reussie')
          except Exception as e:
-             messages.error(request,f'erreur survenue aucours de la duplication')
+             dj_messages.error(request,f'erreur survenue aucours de la duplication')
              return redirect(request.META.get('HTTP_REFERER','/'))
      return redirect(request.META.get('HTTP_REFERER','/'))
-
-
-
-def print_pdf(request):
-    ind = int(request.GET.get('ind'))
-
-    context = basis(request)
-    operations = list()
-    if ind == 1:
-        tmp_ops = Operation.objects.filter()
-    elif ind == 2:
-        p = request.user.personnel
-        tmp_ops = Operation.objects.filter(personnel=p)
-    if ind in [1, 2]:
-        for t in tmp_ops:
-            if t.institution() == context['actual_institution']:
-                operations.append(t)
-        lines = list()
-        taches_lines = list()
-        for o in operations:
-            tmp_line = str(
-                o.tache) + "" + str(
-                o) + "" + str(
-                o.personnel)
-            if o.periodes() != None:
-                tmp_line += "" + str(
-                    o.periodes().details_periode())
-            else:
-                tmp_line += "" + " "
-            if context['actual_institution'].default_options != True:
-                values = o.value_split()
-                agr_fields = o.agr_fields()
-                i = 0
-                for v in agr_fields:
-                    if v != 'file':
-                        try:
-                            tmp_line += "" + str(
-                                values[i])
-                        except:
-                            tmp_line += "" + " "
-                    else:
-                        tmp_line += "" + " -- "
-                    i += 1
-                tmp_line += "" + o.status_op()
-            lines.append(tmp_line)
-    elif ind == 4:
-        taches = context['actual_institution'].last_entity().lines()
-        lines = list()
-        for t in taches:
-            hierachie = ""
-            for h in t.sup_hierachie():
-                hierachie += str(
-                    h.get_name()) + ""
-            fields = ""
-            for f in t.values():
-                fields += str(
-                    f) + ""
-            lines.append(hierachie + fields + str(
-                t.progression()) + "" + str(
-                t.m_date_modif))
-    data = {
-        'lines': lines
-    }
-    return JsonResponse(data, safe=False)
-
-
 
 
 @login_required(login_url='/log_account')
@@ -4134,474 +2137,6 @@ def dataelts_edit(request, elt_id):
     data_elts = DataElement.objects.filter(m_institution = actual_institution)
     context['periode'] = periode
     context['data_elts'] = data_elts
-    return render(request, template, context)
-
-
-@login_required(login_url='/log_account')
-def dataelts_indic(request):
-    template = "dataelts_indic.html"
-    context = basis(request)
-    context['is_indi'] = True
-    context['indicateurs'] = list()
-    tmps_is = Indicateur.objects.filter()
-    dataelts = DataElement.objects.filter()
-    for i in tmps_is:
-        enti = i.m_enti
-        if enti != None:
-            if enti.m_type_entity.get_institution(context['actual_institution']) != None:
-                context['indicateurs'].append(i)
-    context['dataelts'] = dataelts
-    return render(request, template, context)
-
-
-def ajax_progression(request):
-    plannify = request.GET.get("plannify")
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-
-    year = request.GET.get("year")
-    institution = request.GET.get("institution")
-    institution = Institution.objects.get(id=int(institution))
-    sub_period = institution.default_subperiod
-
-    try:
-        mods = request.GET.get("mods")
-    except:
-        mods = None
-
-    try:
-        entity = request.GET.get("entity")
-    # entity_type =  request.GET.get("entity_type")
-    except:
-        entity = None
-
-    progression = 0
-    t_plannify = list()
-
-    """
-	for t in taches:
-		t_plannify.append(t.plannification())
-	"""
-    result = list()
-    if plannify != "#":
-        cumulate = int(request.GET.get("cumul1"))  # 1 #Mettre une variable
-        nb_ops = 0
-        ops = list()
-        if entity == None:
-            operations = Operation.objects.filter(m_institution=institution)
-        else:
-            operations = Entity.objects.get(id=int(entity)).operations()
-        bool(operations)
-        for o in operations:
-            ops.append(o)
-
-        try:
-            tmp_val = get_period_values(periode, plannify + "_")[0]
-        except:
-            tmp_val = None
-
-        if tmp_val != None:
-            result.append(tmp_val)
-            for o in ops:
-                if o.m_tache_plannification != None:
-                    v = get_period_values(periode, o.m_tache_plannification + "_")
-                    cond1 = (cumulate == 0) and int(v[0]) == int(tmp_val)
-                    cond2 = (cumulate == 1) and int(v[0]) <= int(tmp_val)
-                    if len(v) > 0:
-                        if cond1 or cond2:
-                            progression += o.progression()
-                            nb_ops += 1
-                else:
-                    pass
-        glob_ops = int(request.GET.get("cumul2"))  # 1
-        if glob_ops == 1:
-            nb_ops = operations.count()
-        if nb_ops > 0:
-            progression /= nb_ops
-    else:
-        if mods in [None, "0"]:
-            prs = list()
-            tops = institution.top_entity().lines()
-            plannify_all = request.GET.get("plannify_all")
-            plannify_all = plannify_all.split("#")[:-1]
-            t_plannify2 = t_plannify
-            t_plannify = subperiods_value(periode, year)
-            mrd_t = list()
-            i_t = 0
-            for t in tops:
-                mrd_t.append(list())
-                for p in t_plannify:
-                    mrd_t[i_t].append(0)
-                i_t += 1
-
-            i_t = 0
-
-            for to in tops:
-                nb_jT = 0
-                if to.m_type_entity.is_tache == False:
-                    tach = to.taches()
-                else:
-                    tach = [to]
-                ops = list()
-                for t in tach:
-                    ops += t.operations()
-                t_plannify2 = list()
-                for a in tach:
-                    a = Tache.objects.get(id=a.id)
-                    t_plannify2.append(a.plannification())
-                j_t = 0
-                for p in t_plannify:
-                    progression = 0
-                    nb_jT = 0
-                    nb_ops = 0
-                    if p != None:
-                        for o in ops:
-                            try:
-                                v = get_period_values(periode, o.m_tache_plannification + "_")
-                                if len(v) > 0:
-                                    if int(v[0]) == int(p):
-                                        progression += o.progression()
-                                    nb_ops += 1
-                            except:
-                                pass
-                        if nb_ops != 0:
-                            mrd_t[i_t][j_t] = round(progression / nb_ops, 2)
-                        j_t += 1
-                i_t += 1
-            prs = list()
-            j = 0
-            for t in mrd_t:
-                tmp = ""
-                for s in t:
-                    tmp += str(s) + "#"
-                prs.append(tmp)
-        else:
-            prs = list()
-            tops = institution.top_entity().lines()
-            for t in tops:
-                result = list()
-                operations = t.operations()
-                nb_x = len(institution.default_period.decoup_slip()) * len(
-                    institution.default_subperiod.decoup_desc_slip())
-                if institution.default_period.m_logic_type == 3:
-                    chronogrs = ["0_9_9_9_9_", "9_0_9_9_9_", "9_9_0_9_9_", "9_9_9_0_9_", "9_9_9_9_0_"]
-                    year = request.GET.get("year")
-                    TP1 = subperiods_value(institution.default_period, int(year))
-                    TP2 = list()
-                    dic_ops = dict()
-                    for t in TP1:
-                        a = transform_to_plannify(t)
-                        TP2.append(a)
-                        for c in chronogrs:
-                            dic_ops[a + "-" + c] = {
-                                "progress": 0,
-                                "nb_ops": 0
-                            }
-                    # operations = operations.filter(m_tache_plannification__in=TP2)
-
-                    for o in operations:
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation][
-                            "progress"] += o.progression()
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation]["nb_ops"] += 1
-                    for a in TP2:
-                        for c in chronogrs:
-                            if dic_ops[a + "-" + c]["nb_ops"] > 0:
-                                tmp = str(dic_ops[a + "-" + c]["progress"] / dic_ops[a + "-" + c]["nb_ops"])
-                            else:
-                                tmp = "0"
-                            result.append(tmp)
-                    prs.append("#".join(result))
-    # progression /= len(taches)
-    data = {
-        'plannify': plannify,
-        'result': result,
-        'progression': round(progression, 2)
-    }
-    if plannify == "#":
-        data['progressions'] = prs
-    return JsonResponse(data)
-
-
-def ajax_calcul_date(request):
-    plannify = request.GET.get('plannify')
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-    tmp_val = get_period_values(periode, plannify + "_")[0]
-
-    ta1 = datetime.date(int(tmp_val[:4]), int(tmp_val[4:6]), int(tmp_val[6:8]))
-    ta2 = datetime.date(int(tmp_val[8:12]), int(tmp_val[12:14]), int(tmp_val[14:16]))
-    ta3 = ta2
-    test = ta2.isoweekday()
-    if test > 1:
-        ta2 -= datetime.timedelta(test - 1)
-        ta3 += datetime.timedelta(7 - test)
-    test_dates = list()
-    for i in range(5):
-        test_dates.append("Du " + str(ta2) + " Au " + str(ta3))
-        ta2 += datetime.timedelta(7)
-        ta3 += datetime.timedelta(7)
-    bumps1 = [int(tmp_val[:4]), int(tmp_val[4:6]) - 1, int(tmp_val[6:8])]
-    bumps2 = [int(tmp_val[8:12]), int(tmp_val[12:14]) - 1, int(tmp_val[14:16])]
-    data = {
-        'tmp_val': tmp_val,
-        'test_dates': test_dates,
-        'ta1': str(ta2),
-        'result': tmp_val
-    }
-    return JsonResponse(data)
-
-
-def delete_mul(request):
-    entities = request.POST["multi_values"]
-    hierachy = int(request.POST['hierachy'])
-    g_v = request.POST['g_v']
-    try:
-        g_v_2 = request.POST['g_v_2']
-    except:
-        g_v_2 = None
-
- 
-    if g_v != "o":
-        delete_entities(entities)
-        response = '/gestionnaire/' + str(hierachy)
-        if g_v_2 is not None:
-            response = '/gestionnaire/' + str(hierachy - 1)
-            response += '/' + str(g_v_2) + '/'
-    else:
-        a = delete_operations(entities)
-        response = '/taches/' + str(a.id) + '/'
-    return redirect(response)
-
-
-@login_required(login_url='/log_account')
-def data_form(request, nature=-1, elt_id=0):
-    template = "data_form.html"
-    context = basis(request)
-    nature = int(nature)
-    context["nature"] = nature
-    context["elt_id"] = elt_id
-    periode_ok = PeriodeOk.objects.all().distinct('annee')
-    context['periode_ok'] = periode_ok
-    if nature != -1:
-        template = "data_form_plus.html"
-        dataform = DataSet.objects.filter(id=nature, m_institution=context["actual_institution"]).first()
-        context["element"] = dataform
-        if dataform != None:
-            next_nature = nature + 1
-            lines = dataform.dS_values()
-        else:
-            lines = list()
-    else:
-        next_nature = 1
-        lines = DataSet.objects.filter(m_institution=context["actual_institution"])
-        try:
-            if context["permissions"] == 0 or context["no_simple_user"] == False:
-                # role
-                role = request.user.personnel.get_function(context["actual_institution"].id).m_role
-                lines = lines.filter(m_roles=role)
-        except:
-            pass
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "dSV"
-    context["menu"] = "h"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    return render(request, template, context)
-
-
-
-def extra(request, name=""):
-    context = basis(request)
-    if request.user.is_authenticated:
-        template = "extra.html"
-        files = OperaFile.objects.filter(m_institution=context["actual_institution"]).select_related("m_institution")
-        bool(files)
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-    else:
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-        template = "extra.html"
-        files = OperaFile.objects.filter(is_public=1)
-        bool(files)
-    if name != None:
-        tmp1 = files.filter(m_name__contains=name)
-        tmp2 = list()  # files.filter(m_file__url__contains=name)
-        files = list()
-        for t in tmp1:
-            files.append(t)
-        for t in tmp2:
-            files.append(t)
-    paginator_o = Paginator(files, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "ex"
-    context["menu"] = "x"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def get_progressions(request):
-    list_ids = request.GET.get('list_ids').split("#")[:-1]
-    list_ids = [int(i) for i in list_ids]
-    entities = Entity.objects.filter(id__in=list_ids)
-
-    result = list()
-    data_ids = list()
-    type_Progression = request.GET.get("type_progression")
-    if type_Progression == "P":
-        for i in entities:
-            result.append(i.progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "T":
-        for i in entities:
-            result.append(i.technical_progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "F":
-        for i in entities:
-            result.append(i.finan_progression())
-            data_ids.append(str(i.id))
-    data = {
-        'result': result,
-        'ids': data_ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_indi_data(request):
-    data_id = request.GET.get('indi_id')
-    ind = Indicateur.objects.get(id=int(data_id))
-    nums = list()
-    ids = list()
-    for i in ind.indi_numerateur():
-        nums.append(str(i))
-        ids.append(i.id)
-    denums = list()
-    for i in ind.indi_denum():
-        denums.append(str(i))
-
-    period = ind.m_periodicite
-    sub_period = ind.m_sub_periodicite
-    cibles = ind.m_cibles
-    data = {
-        'nom': str(ind),
-        'nums': nums,
-        'denums': denums,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-@login_required(login_url='/log_account')
-def personnels_raci(request, name=None):
-    template = "persos_raci.html"
-    context = basis(request)
-    context['g_vs'] = 'p2'
-    context['g_v'] = 'p2_RACI'
-
-    context['searches'] = []
-    context['searches'].append({'label': 'Fonction', 'values': Role.objects.filter(
-        actual_institution=context['actual_institution']).select_related('actual_institution')})
-    context['searches'].append({'label': 'Structure', 'values': Structure.objects.filter(
-        institution=context['actual_institution']).select_related('institution')})
-
-    ents = list()
-    ieS = list(context['actual_institution'].get_entities())
-    bool(ieS)
-    # n = ieS.count()
-    j = 0
-
-    for i in ieS[:-2]:
-        if True:
-            tmp = {
-                "hierachie": i.m_hierachie,
-                "label": str(i),
-                'entities': list()
-            }
-            if j == 0:
-                tmp["entities"] = ieS[0].m_entity_type.lines()
-            ents.append(tmp)
-            j += 1
-        else:
-            pass
-    context['ents'] = ents
-
-    # context['matieres'] = ies[-2].lines()
-
-    elements = list()
-    tmps = Personnel.objects.filter()
-    for t in tmps:
-        if context['actual_institution'] in t.all_institutions():
-            elements.append(t)
-
-    akas = list()
-    tmp_perso = Personnel.objects.filter()
-    # pFs = Personnel_Function.objects.filter(m_institution=context["actual_institution"]).values("m_personnel")
-
-    if True:
-        for t in tmp_perso:
-            if context['actual_institution'] in t.all_institutions():
-                atmp = {
-                    'id': t.id,
-                    'prenom': t.prenom,
-                    'nom': t.nom,
-                    'photo': t.photo,
-                    'get_function': t.get_function(context['actual_institution'].id),
-                    'RACI_entities': t.RACI_entities()
-                }
-                akas.append(atmp)
-            # lines2.add(t)
-    else:
-        context['lines'] = lis_peros
-
-    if name != None:
-        name = name.lower()
-        tmps = akas
-        akas = list()
-        context['lines'] = list()
-        for tt in tmps:
-            ta = (tt["prenom"].lower() + tt["nom"].lower()).split(" ")
-            for t in ta:
-                if name in str(t):
-                    akas.append(tt)
-                    break
-
-    paginator_o = Paginator(akas, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-
-def data_sets_design(request, dS_id):
-    data_set = DataSet.objects.get(id=dS_id)
-    template = "data_sets_design.html"
-    context = basis(request)
-    context["dataset"] = data_set
-    context["design"] = 1
     return render(request, template, context)
 
 
@@ -4624,184 +2159,6 @@ def ajax_form(request):
     }
     return JsonResponse(data, safe=False)
 
-
-def ajax_hiera_struc(request):
-    institution = request.GET.get("institution")
-    logic_strc = request.GET.get("logic_strc")
-    m_institution = Institution.objects.get(id=int(institution))
-    elt_logic = ""
-    for e in logic_strc.split("|")[:-1]:
-        a = e.split("#")
-        if len(a) > 1:
-            elt_logic += a[1] + "|"
-        else:
-            elt_logic += a[0] + "|"
-    structures = Structure.objects.filter(institution=m_institution, values_hierachy__contains=elt_logic)
-    data = {
-        'ids': list(),
-        'names': list()
-    }
-    data["nb_s"] = elt_logic
-    for s in structures:
-        data["ids"].append(s.id)
-        data["names"].append(str(s))
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user(request):
-    type_RACI = request.GET.get("type_RACI")
-    perso = request.GET.get("perso")
-    institution = request.GET.get("institution")
-    entity_filter = request.GET.get("entity_filter")
-
-    data = dict()
-    if type_RACI == "1":
-        personnel = Personnel.objects.get(id=int(perso))
-        rEL = list()
-        data["elts"] = list()
-        data["elts_id"] = list()
-        data["elts_hierachy"] = list()
-
-        if entity_filter not in ["0", None]:
-            entity_filter = int(entity_filter)
-            pR = PersonnelRACI.objects.get(id=entity_filter)
-            data["elt_actu_id"] = str(pR.m_entity)
-            data["elt_actu"] = pR.m_entity.id
-        else:
-            data["elt_actu_id"] = "#"
-            data["elt_actu"] = "#"
-
-        for p in personnel.get_function(institution).m_role.entity_levels():
-            rEL.append(str(p))
-            data["elts_hierachy"].append(p.m_hierachie)
-            tmp_elt = list()
-            tmp_id = list()
-            for p2 in p.m_entity_type.lines():
-                tmp_elt.append(str(p2))
-                tmp_id.append(int(p2.id))
-            data["elts"].append(tmp_elt)
-            data["elts_id"].append(tmp_id)
-        data["roles"] = rEL
-    # data["test_rEL"] = rEL
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user_manage(request):
-    menu = request.GET.get("menu")
-    # entity = Entity.objects.get(id=int(request.GET.get("entity")))
-    if menu == "o":
-        tache = Tache.objects.get(id=int(request.GET.get("entity")))
-        perRACI = tache.personnelRACI()
-        data = {
-            "responsable": perRACI["responsable"],
-            "accounted": perRACI["accounted"],
-            "consulted": perRACI["consulted"],
-            "informed": perRACI["informed"],
-            "test": ""
-        }
-        allis = ["responsable", "accounted", "consulted", "informed"]
-        for s in tache.sup_hierachie():
-            all_none = False
-            perRACI = s.personnelRACI()
-            for al in allis:
-                data["test"] += str(perRACI[al]) + "#"
-                if data[al] == [None]:
-                    all_none = True
-                    if perRACI[al] != [None]:
-                        data[al] = perRACI[al][1].id
-                if all_none == False:
-                    break
-    return JsonResponse(data, safe=False)
-
-
-def assign_RACI(request):
-    personnel = Personnel.objects.get(id=int(request.POST["perso_assign"]))
-    values_assign = request.POST["values_assign"].split("$")
-    try:
-        operations_check = request.POST["operations_recursive"]
-    except:
-        operations_check = None
-    for v in values_assign[:-1]:
-        # entity = Entity.objects.get(id=int(v.split("#")[0]))
-        entity = int(v.split("#")[0].replace("'", ""))
-        entity = Entity.objects.get(id=entity)
-        raci_role = v.split("#")[1]
-        if "1" in raci_role:
-            if operations_check != None:
-                operations = entity.operations()
-                rs = raci_role.split("|")
-                for o in operations:
-                    if rs[0] == "1":
-                        o.personnel = personnel
-                    if rs[1] == "1":
-                        o.accountable = personnel
-                    if rs[2] == "1":
-                        o.consulted = personnel
-                    if rs[3] == "1":
-                        o.informed = personnel
-                    o.save()
-            pR = PersonnelRACI(m_personnel=personnel, m_entity=entity, m_roles=raci_role)
-
-            pR.save()
-    return redirect("/personnels_raci/")
-
-
-def print_pdf(request):
-    name_pdf = request.GET.get("name_pdf")
-    html = request.GET.get("html")
-    html = html.replace("<table", "<table border='1' width='100%' cellpadding='5px'")
-    html = html.replace("<td", "<td width='100' ")
-    html = html.replace("<th", "<th width='100' ")
-
-    data = dict()
-
-    class MyFPDF(FPDF, HTMLMixin):
-        pass
-
-    pdf = MyFPDF()
-    pdf.add_page()
-    pdf.write_html(html)
-    pdf.output('html3.pdf', 'F')
-    return JsonResponse(data, safe=False)
-
-
-@login_required(login_url='/log_account')
-def List(request):
-    template = "tache_non.html"
-    context = basis(request)  # Initialize context first
-
-    # Get actual_institution from context or however it's set in basis()
-    actual_institution = context.get('actual_institution')
-
-    liste_operation = Operation.objects.filter(m_institution_id=actual_institution)
-
-    # Add additional context variables
-    personnel = Personnel.objects.filter(m_institution_id=actual_institution)
-    operation = Operation.objects.filter(m_institution_id=actual_institution)
-    count = operation.count()  # More efficient than Operation.objects.count()
-    
-    historic = HistoricRACI.objects.all()
-    
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-    
-    if not actual_institution:
-        return redirect('/no_institution/')
-    
-    context['historic'] = historic  
-
-    
-
-    context.update({
-        'personnel': personnel,
-        'operation': operation,
-        'count': count,
-        'actual_institution': actual_institution,
-        'liste_operation':liste_operation,
-        'historic': historic
-    })
-
-    return render(request, template, context)
 
 def search_tache(request):
     template = "tache_non.html"
@@ -4834,122 +2191,6 @@ def search_tache(request):
 
 
     return render(request, template, context)
-
-
-
-def taches_effectuee(request):
-    template = "tache_effectuee.html"
-    operation_detail = OperationDetails.objects.all()
-    operation_rapport=OperationRapport.objects.all()
-    context['operation_rapport']=operation_rapport
-    operation_historic = HistoricRACI.objects.all()
-    context = basis(request)
-    context['operation_detail'] = operation_detail
-    personnel=Personnel.objets.all()
-    context['personnel']=personnel
-    context['operation_historic'] = operation_historic
- 
-    return render(request, template, context)
-
-
-def Avis(request, id):
-    context = basis(request)
-    operation_historic = HistoricRACI.objects.all()
-    operation = Operation.objects.get(id=id)
-    context['operation_historic'] = operation_historic
-    operation_rapport = operation.get_operation_details_invalid().last()
-    context["operation_rapport"] = operation_rapport
-
-    try:
-        operation = Operation.objects.get(id=id)
-        context['operation'] = operation
-
-        if operation.institution() != context["actual_institution"]:
-            institution = operation.institution()
-            request.user.personnel.actual_institution = institution
-            request.user.personnel.save()
-            context = basis(request)
-
-    except Operation.DoesNotExist:
-        context['error_message'] = "n'existe pas."
-
-    return render(request, "avis_raci.html", context)
-
-
-def recuperer_personnel(request):
-    result = Personnel.objects.filter(id=request.POST.get('mail')).values('nom', 'prenom', 'tel').first()
-    if result is not None:
-        return JsonResponse(result)
-    else:
-        return JsonResponse({'error': ''})
-
-
-def design_form(request):
-    context = basis(request)
-    if request.method == "POST":
-        form_name = request.POST['form_name']
-        elements = request.POST.getlist('element')
-        indicateurs = request.POST.getlist('indicateur')
-        periode = request.POST['periode']
-        sub_periode = request.POST['sub_periode']
-        actual_institution = context['actual_institution'].id
-        role = request.POST.getlist('role')
-        structure = request.POST.getlist('structure')
-        # print("role:",role)
-        # print("structure:",structure)
-        # print("indicateur:",indicateurs)
-        dS = DataSet.objects.create(m_name=form_name, m_periode=periode, m_sub_periode=sub_periode,
-                                    m_institution_id=actual_institution)
-
-        dS.save()
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_dataelements.set(elements)
-        dS.m_roles.set(role)
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_structures.set(structure)
-        response = "/data_sets/design/" + str(dS.id) + "/"
-        return redirect(response)
-
-
-# def edit_dataset(request, id=0):
-#     context = basis(request)
-#     data_set = DataSet.objects.get(id=id)
-#     context['data_set'] = data_set
-#     indicateurs = Indicateur.objects.filter(m_institution=context["actual_institution"])
-#     template = "data_sets_edit.html"
-#     context["dataelts"] = DataElement.objects.filter(m_institution=context["actual_institution"])
-#     context["indicateurs"] = indicateurs
-#     context["menu"] = "h"
-#     if id != 0:
-#         dataset = DataSet.objects.get(id=int(id))
-#         context["dataset"] = dataset
-
-#     return render(request, template, context)
-
-
-def count_operations(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count = Operation.objects.filter(m_institution_id=actual_institution, etat="0").count()
-    return JsonResponse({'count': count})
-
-
-def count_tache_consulted(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    count_tache_consulted = Operation.objects.filter(perso=personnel_id, etat="0").count()
-    return JsonResponse({'count_tache_consulted': count_tache_consulted})
-
-
-def count_informed(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count_informed = OperationDetails.objects.filter(request.user.personnel == personnel.id, etat="2").count()
-
-    return JsonResponse({'count_informed': count_informed})
 
 
 def Avis_informed(request, id=0):
@@ -5002,7 +2243,7 @@ def edit_data(request, id):
     # ✅ validation cumul
     if is_cumul:
         if not periode_debut_id or not periode_fin_id:
-            messages.error(request, "Veuillez sélectionner les périodes.")
+            dj_messages.error(request, "Veuillez sélectionner les périodes.")
             return redirect(f'/edit_data/{id}')
 
     # conversion valeur
@@ -5041,7 +2282,7 @@ def edit_data(request, id):
 
     data_element.save()
 
-    messages.success(request, "Modification réussie")
+    dj_messages.success(request, "Modification réussie")
     return redirect('/dataelts/')
 
 
@@ -5061,1609 +2302,6 @@ def count_accountable(request):
     operation = Operation.objects.all()
     m_operation_consulted = Operation.objects.filter(m_institution_id=actual_institution, etat="1").count()
     return JsonResponse({'m_operation_consulted': m_operation_consulted})
-
-
-from asgiref.sync import sync_to_async
-
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.core.paginator import Paginator
-from django.contrib.auth import authenticate, login, logout
-
-from django.core.mail import send_mail, send_mass_mail
-from django.conf import settings
-from django.core.mail import EmailMessage, EmailMultiAlternatives
-from django.core.cache import cache
-from django.views.decorators.cache import cache_page
-
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.db.models import ProtectedError
-from django.contrib.auth.decorators import login_required
-
-from .models import *
-from .utilities import get_period_values, set_pv_tp, subperiods_value, transform_to_plannify
-
-import os
-import datetime
-
-
-
-
-@login_required(login_url='/log_account')
-def contact(request):
-    template = "contact.html"
-    context = {
-        'edit': 0
-    }
-    return render(request, template, context)
-
-
-def edit_institution(request, institution_id):
-    template = "institution_admin.html"
-    context = {
-        'edit': 1,
-        'institution': Institution.objects.get(id=int(institution_id))
-    }
-    return render(request, template, context)
-
-
-def save_edit_institution(request):
-    nom = request.POST["nom"]
-    code = request.POST["code"]
-    try:
-        file = request.FILES["file"]
-    except:
-        file = None
-
-    insti_id = int(request.POST['insti_id'])
-    institution = Institution.objects.get(id=insti_id)
-    institution.sigle = code
-    institution.nom = nom
-    if file != None:
-        institution.img = file
-    institution.save()
-    return redirect('/')
-
-#
-# def save_institution(request):
-#     url=request.POST['url']
-#     nom = request.POST["nom"]
-#     response = redirect("/")
-#     try:
-#         code = request.POST["code"]
-#     except:
-#         code = nom
-#     try:
-#         image = request.FILES["file"]
-#     except:
-#         image = OperaFile.objects.filter(m_name="IDF").first().m_file  # Instituti Defaut FIle
-#     try:
-#         desc = request.POST['desc']
-#     except:
-#         desc = " "
-#     try:
-#         app_code = request.POST['app_code']
-#     except:
-#         app_code = "#"
-#     # Informations Savers
-#
-#     owner = Owner.objects.filter(m_code=app_code).first()
-#     if owner == None:
-#         response = specific_log(request, 2)
-#     else:
-#         nb_institutions = owner.nb_institutions()
-#         if (owner.m_bought == False and nb_institutions == 0) or (
-#                 owner.m_bought == True and nb_institutions <= owner.m_type):
-#             institution = Institution(sigle=code, nom=nom, img=image,url=url)
-#             institution.owner = owner
-#             institution.save()
-#             owner.m_user.personnel.actual_institution = institution
-#             owner.m_user.personnel.save()
-#             try:
-#                 check_mail = request.POST['check_mail']
-#             except:
-#                 check_mail = False
-#             if check_mail == True:
-#                 owner.m_mail_notified = True
-#                 owner.save()
-#             # owner.save()
-#             if request.user.is_authenticated == False:
-#                 user = owner.m_user
-#                 login(request, user)
-#
-#             # tache hierachy modifier
-#             entity = EntityType(m_nom="Projet")
-#             entity.m_fields = "Nom du Projet|Objectif du Projet|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=0)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#             # Tache Launcher
-#             entity = EntityType(m_nom="Tache")
-#             entity.is_tache = True
-#             entity.m_fields = "Nom de la Tache|Objectif de la Tache|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=1)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#
-#             personnel = Personnel.objects.get(bd_user__id=request.user.id)
-#             role = Role(nom="Administrateur " + str(institution), description="Supervise la Plateforme",
-#                         actual_institution=institution, permissions=100)
-#             role.save()
-#             function = Personnel_Function(m_institution=institution, m_personnel=personnel, m_role=role)
-#             function.save()
-#             role = Role(
-#                 nom="" + str(
-#                     institution),
-#                 description="",
-#                 actual_institution=institution, permissions=0)
-#             role.save()
-#
-#             # Initialisation des Structures
-#             structure = Structure(nom=institution.sigle, designation=institution.nom)
-#             structure.institution = institution
-#             structure.save()
-#             pers_struc = Personnel_Structure(m_personnel=personnel, m_structure=structure)
-#             pers_struc.save()
-#
-#             # Initialisation des Periodes
-#             configurations_periodes = Periode.objects.filter(m_initial=True)
-#             for p in configurations_periodes:
-#                 per = Institution_Periodes(m_periode=p, m_institution=institution, m_default=True)
-#                 per.save()
-#             institution.default_period = configurations_periodes.last()
-#             institution.default_subperiod = institution.default_period.sub_periods().first()
-#             institution.save()
-#         else:
-#             request.session['too_much_ins'] = 1
-#             response = redirect('/log_account/')
-#     return response
-
-
-def set_default_period(request, period=0, sub_period="#"):
-    # r_institution = request.COOKIES['institution']
-    r_institution = request.user.personnel.actual_institution
-    if int(period) != 0:
-        r_periode = Periode.objects.get(id=int(period))
-        r_institution.default_period = r_periode
-        r_institution.default_subperiod = r_periode.sub_periods().last()
-    if sub_period != "#":
-        r_sub_period = SubPeriode.objects.get(id=int(sub_period))
-        r_institution.default_subperiod = r_sub_period
-    r_institution.save()
-    return redirect('/configurations/')
-
-
-def authorized_institutions(request):
-    if request.user.is_staff:
-        institutions = Institution.objects.filter()
-    else:
-        institutions = [request.user.personnel.get_institution]
-    return institutions
-
-
-
-
-def agenda(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def log_account(request):
-    template = "login.html"
-    context = dict()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-            request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['new_user'] == 1:
-            # request.session['new_user'] = 0
-            animate = 1
-            context['new_user'] = animate
-            request.session['new_user'] = 0
-    except:
-        pass
-    try:
-        context['bad_log'] = (request.session['bad_log'] != None and request.session['try_log'] != None)
-        request.session['try_log'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-
-def index(request, nature=-1):
-    if request.user.is_authenticated:
-
-        return index_log(request, nature)
-    else:
-        context = dict()
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-
-        template = "presentation.html"
-        # context['temoignages'] = Temoignage.objects.filter()[:3]
-        context['institution_count'] = Institution.objects.count()
-        context['projet_count'] = 0
-        tmp1 = InsitutionEntities.objects.filter(m_hierachie=1)
-        for t in tmp1:
-            context['projet_count'] += t.m_entity_type.lines().count()
-        context['operations_count'] = Operation.objects.count()
-        context['personnel_count'] = Personnel.objects.count()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-        # request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['assistance'] == 1:
-            context['assist_send'] = True
-            request.session['assistance'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-def bad_auth(request):
-    template = "bad_auth.html"
-    context = {
-        'error': "Erreur au niveau de l'Adresse/Mot de Passe"
-    }
-    return render(request, template, context)
-
-
-def main(request, menu_main=0):
-    template = "main.html"
-    if menu_main == 1:
-        template = "presentation_framework.html"
-    elif menu_main == 2:
-        template = "presentation_documentation.html"
-    docus = OperaFile.objects.filter(m_category="DOC")
-    apps = OperaApp.objects.filter()
-    context = {
-        "docus": docus,
-        "apps": apps
-    }
-    return render(request, template, context)
-
-
-def gestionnaire_search(request):
-    generator = request.POST['generator']
-    name = request.POST['search']
-    if generator == '0':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = gestionnaire(request, hierachy, gest, name)
-    elif generator == 'o':
-        gest = int(request.POST['gest'])
-        response = ges_taches(request, gest, None, name)
-    elif generator == 's':
-        response = structures(request, name)
-    elif generator == 'r':
-        response = roles(request)
-    elif generator == 'p':
-        response = personnels(request, name)
-    elif generator == 'i2':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = evaluer(request, hierachy, gest, name)
-    elif generator == "ex":
-        response = extra(request, name)
-    elif generator == "dSV":
-        pass
-    return response
-
-
-# @cache_page(60 * 15)
-# @login_required(login_url='/log_account')
-# def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, periode=None, enums="#"):
-#     tmp_gest_val = gest_val
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     bool(actual_institution)
-
-#     context['base_img_val'] = context['actual_institution'].img.url
-
-#     if int(gest_val) == -1:
-#         gest_val = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_hierachie
-#         bool(gest_val)
-#         tmp_gest_val = gest_val
-#     try:
-#         entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,
-#                                                    m_institution=actual_institution).select_related(
-#             'm_institution').first().m_entity_type
-#     except:
-#         entity = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_entity_type
-
-#     is_tache = False
-#     context['is_sub_tache'] = False
-#     context['detail_g_v'] = False
-#     context['sup_hierachy'] = list()
-#     if gest_id != 0:
-#         # gest_val = str(int(gest_val) + 1)
-#         # entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,m_institution=context['actual_institution']).first().m_entity_type
-#         sup_entity = Entity.objects.filter(id=gest_id).first()
-#         if sup_entity != None:
-#             lines = sup_entity.sub_entities()
-#         else:
-#             lines = list()
-#         tmp_gest_val = str(int(gest_val) + 1)
-#         sub_type = InsitutionEntities.objects.filter(m_hierachie=tmp_gest_val,
-#                                                      m_institution=context['actual_institution']).select_related(
-#             'm_institution').first()
-
-#         if context["permissions"] <= 0 and sup_entity in context["my_entities"]:
-#             context["autoE"] = 1
-#         elif context["permissions"] <= 0:
-#             for t in sup_entity.sup_hierachie():
-#                 if t in context["my_entities"]:
-#                     context["autoE"] = 1
-#                     break
-#         if sub_type != None:  # Ce n'est pas une tache
-#             sub_type = sub_type.m_entity_type
-#             fields = sub_type.fields()
-#             context['is_sub_tache'] = sub_type.is_tache
-#             context['sub_entity'] = sub_type
-#             context['base_val'] = sup_entity
-#             context['sub_entities'] = sup_entity.sub_entities()
-#             context['gest_id'] = gest_id
-#             context['objects_field'] = sub_type.objects_field()
-#             context['calculates_field'] = sub_type.calculates_field()
-#             if sup_entity != None:
-#                 if sup_entity.m_type_entity.is_pic_represented == True and sup_entity.m_pic_represented != None:
-#                     try:
-#                         context['base_img_val'] = sup_entity.m_pic_represented.url
-#                     except:
-#                         pass
-#             actu_entity = sub_type
-#         else:
-#             is_tache = True
-#             fields = list()
-#             actu_entity = entity
-#         context['detail_g_v'] = True
-#     else:
-#         actu_entity = entity
-#         enmPT = actu_entity.enum_fields()['result']
-#         """
-# 		test_PT = dict()
-# 		for e in enmPT:
-# 			test_PT[e['name']] = e['lines']
-# 		"""
-#         lines = entity.lines()
-#         is_tache = entity.is_tache
-#         fields = entity.fields()
-#         context['objects_field'] = entity.objects_field()
-#         context['calculates_field'] = entity.calculates_field()
-
-#     if name != None:
-#         tmp = list()
-#         for l in lines:
-#             if name in l.get_name():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if structure != None:
-#         tmp = list()
-#         for l in lines:
-#             if l.structure == structure:
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if periode != None:
-#         tmp = list()
-#         for l in lines:
-#             if periode in l.plannification():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     context['is_tache'] = is_tache
-#     context['hierachy'] = int(tmp_gest_val)
-#     context['next_hierachy'] = int(tmp_gest_val) + 1
-#     context['gest_val'] = int(gest_val)
-#     context['entity'] = entity
-#     context['actu_entity'] = actu_entity
-#     context['sup_zone'] = entity.sup_entity(actual_institution.id)
-#     context['fields'] = fields
-#     # context['lines'] = lines
-#     context['menu'] = 'g'
-#     paginator_o = Paginator(list(lines), 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-
-#     if int(tmp_gest_val) > 0 and gest_id != 0:
-#         context['sup_hierachy'] = sup_entity.sup_hierachie()
-
-#     if (int(tmp_gest_val) - 1 > 0) and InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                          m_institution=context[
-#                                                                              'actual_institution']).select_related(
-#             'm_institution').first() == None:
-#         context['none_search'] = True
-#     else:
-#         context['first_sup_search'] = True
-
-#     if tmp_gest_val == '0' and entity.m_enum_values in ["", None]:
-#         context['none_search'] = True
-#     context['searches'] = list(InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                  m_institution=context[
-#                                                                      'actual_institution']).select_related(
-#         'm_institution'))
-#     """
-# 	if is_tache or context['is_sub_tache']:
-# 		context['searches'].append({'label':'Structure','code':'s','values':context['structures']})
-# 	"""
-#     try:
-#         if context['base_val'] != None:
-#             taches = list()  # context['base_val'].taches()
-#             struc = set()
-#             for t in taches:
-#                 struc.add(t.structure)
-
-#             context['structures_not_null'] = struc
-#     except:
-#         pass
-#     try:
-
-#         if context["entity_manage"] != None:
-#             context["not_add"] = 1
-#             entityd = Entity.objects.get(id=context['base_val'].id)
-#             if entityd in context["my_entities"]:
-
-#                 if context["role"].m_role.permissions >= 0:
-#                     context["permissions"] = 0
-#                 if context["permissions"] >= 0:
-#                     request.session["permissions_valider"] = True
-#             else:
-#                 if request.session["permissions_valider"] == True:
-#                     pass  # context["permissions"] = -100
-#     except:
-#         pass
-#     if context['permissions'] < 0:
-#         template = "entities_simple_user.html"
-#         try:
-#             if context['base_val'].id == context['entity_manage'].id:
-#                 context["auto_simple"] = 1
-#         except:
-#             pass
-#     else:
-#         if is_tache or context['is_sub_tache'] == True:
-#             template = "taches.html"
-#             context['structures'] = Structure.objects.filter(institution=context['actual_institution']).select_related(
-#                 'institution')
-#         else:
-#             template = "entities.html"
-
-#     if enums != "#":
-#         context['da_enums'] = enums
-#     if is_tache and gest_id != 0:
-#         response = redirect('/taches/' + str(gest_id) + '/')
-#     else:
-#         response = render(request, template, context)
-#     return response
-
-
-@login_required(login_url='/log_account')
-def messengers(request):
-    context = basis(request)
-    template = "messengers.html"
-    return render(request, template, context)
-
-
-# @cache_page(60 * 15)
-def ges_taches(request, tache_id, arg_period=None, search=None):
-    context = basis(request)
-    base_val = Tache.objects.get(id=int(tache_id))
-    lines = Operation.objects.filter(tache=base_val).select_related('tache')
-    lines_tache = lines
-    context['sup_hierachy'] = base_val.sup_hierachie()
-
-    if search != None:
-        tmp = lines
-        lines = list()
-        for l in tmp:
-            if search in str(l):
-                lines.append(l)
-    context['arg_period'] = arg_period
-    if arg_period != None:
-        periodes = base_val.plan_months()
-        prd = periodes[(arg_period - 1)]
-        context['periodes'] = prd
-        lines = lines.filter(m_tache_plannification=prd)
-        context['test'] = list()
-        actual_institution = context['actual_institution']
-        week = list()
-        for t in actual_institution.default_subperiod.decoup_desc_slip2():
-            week.append({'per': t, 'val': list()})
-        for l in lines:
-            ps = l.periodes()
-            t_ps = ps.desc_split()
-            i_p = 0
-            for t in t_ps:
-                if int(t) == 0:
-                    week[i_p]['val'].append(l)
-                    break
-                i_p += 1
-        context['test'] = week
-
-    context['none_search'] = True
-    context['entity'] = base_val.m_type_entity
-    context['base_val'] = base_val
-    context['sub_entity'] = context['actual_institution'].operations_name
-    tmp_perso = Personnel.objects.filter()
-    context['personnels'] = set()
-    for t in tmp_perso:
-        if context['actual_institution'] in t.all_institutions():
-            context['personnels'].add(t)
-    context['roles'] = Role.objects.filter(actual_institution=context['actual_institution']).select_related(
-        'actual_institution')
-    plan = base_val.plannification()
-    if plan != None:
-        context['searches'] = [{'label': '', 'values': base_val.plannification().table(), 'not_filter': True}]
-    else:
-        context['searches'] = [{'label': '', 'values': ["Aucune Valeur"], 'not_filter': True}]
-    context['g_v'] = 'o'
-    context['menu'] = 'go'
-    base_valE = Entity.objects.get(id=base_val.id)
-
-    if context["permissions"] <= 0 and base_valE in context["my_entities"]:
-        context["autoE"] = 1
-    elif context["permissions"] <= 0:
-        for t in base_val.sup_hierachie():
-            if t in context["my_entities"]:
-                context["autoE"] = 1
-                break
-
-    if context['permissions'] < 0:
-        template = "operations_simple_user.html"
-        if context['base_val'].id == context['entity_manage'].id:
-            context["auto_simple"] = 1
-            lines = lines_tache
-    else:
-        if arg_period is None:
-            template = "operations.html"
-        else:
-            template = "operations_periodes.html"
-
-    paginator_o = Paginator(lines, 12)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['lines'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    # context['roles_RACI'] =
-    try:
-        if request.session["permissions_valider"] == True:
-            context["permissions"] = 0
-            context["not_add"] = 1
-    except:
-        pass
-    return render(request, template, context)
-
-
-def structure_hie(request):
-    return structures(request, None, 1)
-
-#
-# def structures(request, name=None, hierachie=None):
-#     template = "structure.html"
-#     context = basis(request)
-#     context['entity'] = str(context['actual_institution'].default_struc_name)
-#     context['lines'] = Structure.objects.filter(institution=context['actual_institution']).select_related('institution')
-#     if name != None:
-#         context['lines'] = context['lines'].filter(nom__contains=name)
-#     context['fields'] = ['Logo', 'Nom',
-#                          '',
-#                          'Responsable', 'Total : ' + str(context['actual_institution'].last_entity())]
-#     context['menu'] = 's'
-#     context['personnels'] = Personnel.objects.filter(actual_institution=context['actual_institution']).select_related(
-#         'actual_institution')
-#     context['g_v'] = 's'
-#     context['none_search'] = True
-#     if hierachie != None:
-#         stH = context["actual_institution"].Structure_Hierachy()
-#         vals = ""
-#         for s2 in stH:
-#             s3 = s2.m_levels_fields.split("|")[:-1]
-#             for s in s3:
-#                 vals += str(request.POST[s]) + "|"
-#         tmp = vals.split("#")
-#         re = ""
-#         for tm in tmp:
-#             re += tm.split("|")[0] + "|"
-#         vals = re
-#         context['vals'] = vals
-#         context['lines'] = context['lines'].filter(values_hierachy__contains=vals)
-#         context["stH"] = stH[0].m_levels_fields
-#     return render(request, template, context)
-
-
-def structure_details(request, structure_id=0):
-    template = "structure_details.html"
-    context = basis(request)
-    structure = Structure.objects.get(id=int(structure_id))
-    entity = context['actual_institution'].last_entity()
-    lines = Tache.objects.filter(structure=structure).select_related('structure')
-
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    fields = entity.fields()
-
-    context['structure'] = structure
-    context['base_val'] = structure
-    # context['gest_id']=gest_id
-    context['entity'] = entity
-    context['sub_entity'] = entity
-    context['objects_field'] = entity.objects_field()
-    context['fields'] = fields
-    context['is_tache'] = True
-    return render(request, template, context)
-
-
-
-
-
-def filter_perso(request, structure_id=0, role_id=0):
-    if structure_id == 0:
-        structure = request.POST["Structure"]
-        tds = structure
-        if str(structure) != '0':
-            structure = Structure.objects.get(id=int(structure))
-    else:
-        structure = Structure.objects.get(id=structure_id)
-
-    if role_id == 0:
-        role = int(request.POST["Fonction"])
-        if str(role) != '0':
-            role = Role.objects.get(id=role)
-    else:
-        role = Role.objects.get(id=role_id)
-    personnel = Personnel.objects.filter()
-    context = basis(request)
-    result = list()
-    if structure != '0':
-        for p in personnel:
-            if p.get_structure() != None and p.get_structure().m_structure == structure:
-                result.append(p)
-    if role != '0':
-
-        if structure == '0':
-            tmp = personnel
-        else:
-            tmp = result
-        result = list()
-        for p in tmp:
-
-            if p.get_function() != None and p.get_function().m_role == role:
-                result.append(p)
-    return personnels(request, None, result)
-
-
-def gestionnaire_id(request, gest_val, gest_id):
-    pass
-
-
-# def log(request, out=False):
-#     if out == False:
-#         response = "/log_account/"
-#         result = False
-#         try:
-#             request.session['bad_log'] += 1
-#             if request.session['bad_log'] > 0:
-#                 response = "/bad_auth/"
-#         except:
-#             request.session['bad_log'] = 1
-#             request.session['try_log'] = True
-#         r_email = request.POST['email']
-#         r_password = request.POST['password']
-#         users = User.objects.filter(email=r_email)
-#         r_username = User.objects.filter(email=r_email).last()
-#         if r_username != None:
-#             r_username = r_username.username
-#             user = authenticate(username=r_username, password=r_password)
-#             if user:
-#                 login(request, user)
-#                 result = True
-#                 response = "/"
-#             else:
-#                 if users.count() > 2:
-#                     for u in users:
-#                         r_username = u.username
-#                         u_tmp = authenticate(username=r_username, password=r_password)
-#                         if u_tmp:
-#                             login(request, u_tmp)
-#                             result = True
-#                             response = "/"
-#             request.session['logged'] = 1
-#             request.session['bad_log'] = None
-#     else:
-#         logout(request)
-#         response = "/"
-#     return redirect(response)
-
-
-def specific_log(request, type_view=0):
-    template = "specific_log.html"
-    context = {
-
-    }
-    if type_view == 2:
-        context['specific'] = 0  # Not Code
-    return render(request, template, context)
-
-
-
-# def save_entity_value(request):
-#     institution = int(request.POST['institution'])
-#     hierachie = int(request.POST['hierachie'])
-#     if hierachie != -1:
-#         type_entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution__id=institution).first()
-#     else:
-#         type_entity = InsitutionEntities.objects.filter(m_institution__id=institution).last()
-#     type_entity = type_entity.m_entity_type
-#     fields_value = request.POST['fields']
-#     edit_or_create = request.POST['edit_or_create']
-
-#     is_tache = request.POST['is_tache']
-#     if is_tache == 'True':
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Tache.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Tache(m_value_fields=fields_value, m_type_entity=type_entity)
-#         structures_list = request.POST['structures_list']  # getFieldValues()
-#         structures_roles = request.POST['structures_roles']
-#         try:
-#             entity.montant = float(request.POST["finances"])
-#         except:
-#             pass
-#         entity.save()
-#         r_struc = list()
-#         tmp_struc = list()
-#         r_roles = structures_roles
-#         r_roles = r_roles.split('\n')
-#         i = 0
-
-#         for s in structures_list.split('|')[:-1]:
-#             if s not in tmp_struc:
-#                 tmp_struc.append(s)
-#         for s in tmp_struc:
-#             r_struc.append(Structure.objects.get(id=int(s)))
-#         r_struc.sort(key=lambda x: x.nom)
-#         try:
-#             if edit_or_create == 'e':
-#                 for s in entity.structures.filter():
-#                     s.delete()
-#             for s in r_struc:
-#                 if s == 0:
-#                     pass
-#                 else:
-#                     r_str = StructureRole(m_structure=s, m_role=r_roles[i])
-#                     r_str.save()
-#                     entity.structures.add(r_str)
-#                     i += 1
-#             entity.structure = entity.structures.first().m_structure  # next(iter(r_struc)).m_structure
-#         except:
-#             pass
-
-#         entity.save()
-#         calendar = request.POST['calendar_selected']
-#         periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-#         if edit_or_create == 'e' and calendar != "#":
-#             plani_tche = TachePlannify.objects.filter(m_tache=entity)
-#             for p in plani_tche:
-#                 p.delete()
-#         if calendar != "#":
-#             plani_tche = TachePlannify(m_tache=entity, m_planify=calendar, m_periode=periode)
-#             plani_tche.save()
-#             set_pv_tp(plani_tche)
-#     else:
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Entity.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Entity(m_value_fields=fields_value, m_type_entity=type_entity)
-#         entity.save()
-#     try:
-#         sup_entity = request.POST['sup_entity']
-#     except:
-#         sup_entity = None
-#     # relations_entities
-#     if sup_entity != None:
-#         sup_entity = Entity.objects.get(id=int(sup_entity))
-
-#         if edit_or_create == 'e':
-#             delete_hierachie = EntityHierachie.objects.filter(m_sub_entity=entity).first()
-#             if delete_hierachie != None:
-#                 delete_hierachie.delete()
-#         entity_hierachie = EntityHierachie(m_sub_entity=entity, m_sup_entity=sup_entity)
-#         entity_hierachie.save()
-
-#     # Image de Couverture
-#     try:
-#         entity.m_pic_represented = request.FILES["cover_img"]
-#         entity.save()
-#     except:
-#         pass
-
-#     i_f = 0
-#     fields_name = entity.m_type_entity.fields()
-#     for f in entity.m_type_entity.type_fields():
-#         if f in ['file', 'image']:
-#             try:
-#                 eF = EntityFile(m_entity=entity, m_field=f, m_file=request.FILES[fields_name[i_f]])
-#                 eF.save()
-#                 entity.set_value(fields_name[i_f], str(eF.id))
-#             except:
-#                 entity.set_value(fields_name[i_f], str("Aucun Fichier"))
-#             entity.save()
-#         i_f += 1
-#     base_val = request.POST["base_val"]
-
-#     # Enumerations Values
-#     split_extras1(entity)  # Clean the Error Files
-
-#     if base_val not in ['', ' ', '0', None]:
-#         response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-#     else:
-#         response = "/gestionnaire/" + str(hierachie) + "/"
-#     response = redirect(response)
-#     return response
-
-
-# def save_gestion(request):
-#     context = basis(request)
-#     generator = request.POST['generator']
-#     edit_or_create = request.POST['edit_or_create']
-#     try:
-#         r_redirect = request.POST['redirect']
-#     except:
-#         pass
-#     if generator == 'i':
-#         r_sigle = request.POST['sigle']
-#         r_nom = request.POST['nom']
-#         r_image = request.FILES['image']
-#         institution = Institution(sigle=r_sigle, nom=r_nom, img=r_image)
-#         institution.save()
-#         response = "/gestionnaire/i/"
-#     elif generator == 'eD':
-#         r_nom = request.POST['nom']
-#         # r_fields_type = request.POST['fields_type']
-#         # r_fields = request.POST['fields']
-#         r_domain_type = request.POST['domain_type']
-#         r_value_type = request.POST['value_type']
-#         r_aggregation_type = request.POST['aggregation_type']
-#         r_description = request.POST['description']
-#         try:
-#             r_null_conserv = request.POST['null_conserv']
-#         except:
-#             r_null_conserv = 0
-#         try:
-#             r_fill_valid = request.POST['fill_valid']
-#         except:
-#             r_fill_valid = 0
-#         try:
-#             r_logo = request.FILES['logo']
-#         except:
-#             r_logo = None
-#         r_default_value = request.POST["default_value"]
-
-#         dE = DataElement(m_name=r_nom)
-#         if r_logo != None:
-#             m_logo = r_logo
-#         dE.m_domain_type = r_domain_type
-#         dE.m_value_type = r_value_type
-#         dE.m_aggregation_type = r_aggregation_type
-#         dE.m_description = r_description
-
-#         try:
-#             if int(r_null_conserv) == 1:
-#                 dE.is_zero_collect = True
-#         except:
-#             dE.is_zero_collect = False
-#         try:
-#             if int(r_fill_valid) == 1:
-#                 if request.POST['default_value'] == None:
-#                     tmp = 0
-#                 else:
-#                     tmp = request.POST['default_value']
-#                 dE.m_default_value = int(tmp)
-#         except:
-#             dE.m_default_value = None
-#         actual_institution = context['actual_institution']
-#         dE.m_institution = actual_institution
-#         dE.save()
-#         response = "/dataelts/"
-#     elif generator == 'a0':
-#         r_user = User.objects.get(id=int(request.POST['user']))
-#         r_message = request.POST['message']
-#         a = Assistance(m_user=r_user, m_message=r_message)
-#         a.save()
-#         request.session['assistance'] = 1
-#         response = "/assistance/"
-#     elif generator == "str":
-#         actual_institution = context['actual_institution']
-#         r_value = request.POST['value']
-#         actual_institution.default_struc_name = r_value
-#         actual_institution.save()
-#         response = "/structures/"
-#     elif generator == "p2":
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_tel = request.POST['tel']
-#         personnel_saved = Personnel.objects.filter(mail=r_mail).first()
-#         try:
-#             r_img = request.FILES['photo']
-#         except:
-#             if edit_or_create != 'e':
-#                 r_img = OperaFile.objects.filter(m_name="USR").first().m_file
-#             else:
-#                 r_img = None
-#         if personnel_saved == None:
-#             tes_none = (User.objects.filter(email=r_mail).first())
-#             if tes_none != None:
-#                 try:
-#                     personnel_saved = tes_none.personnel
-#                 except:
-#                     personnel_saved = Personnel(bd_user=tes_none, nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                                 actual_institution=context['actual_institution'],tel=r_tel)
-#                     personnel_saved.save()
-
-#         try:
-#             r_structure = request.POST['Structure']
-#         except:
-#             r_structure = '0'
-#         if r_structure != '0':
-#             r_structure = Structure.objects.get(id=int(r_structure))
-#         else:
-#             r_structure = None
-#         r_role = request.POST['Fonction']
-#         r_role = Role.objects.get(id=int(r_role))
-#         edit_or_create = request.POST['edit_or_create']
-#         if edit_or_create != 'e':
-#             if personnel_saved == None:
-#                 import random
-#                 password = ""
-#                 for i in range(0, 8):
-#                     password += str(random.randint(0, 9))
-#                 usn = str(password) + str(User.objects.count() + 2)
-#                 r_bd_user = User(username=usn, email=r_mail)
-#                 subject = "Nouveau Compte Opera +"
-#                 message_context = {
-#                     'password': password,
-#                     'name': r_nom + "" + r_prenom
-#                 }
-#                 message = render_to_string('mails/new_personnel.html', message_context)
-#                 email = r_mail
-#                 email_from = settings.EMAIL_HOST_USER
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     msg.send()
-#                     r_bd_user.set_password(password)
-#                 except:
-#                     r_bd_user.set_password("user1234")
-#                 # r_bd_user.set_password('User'+password)
-#                 r_bd_user.save()
-#                 personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                       actual_institution=context['actual_institution'])
-#                 personnel.bd_user = r_bd_user
-#             else:
-#                 personnel = personnel_saved
-#         else:
-#             edit_id = request.POST['edit_id']
-#             if personnel_saved == None:
-#                 personnel = Personnel.objects.get(id=int(edit_id))
-#             else:
-#                 personnel = personnel_saved
-#             personnel.nom = r_nom
-#             personnel.prenom = r_prenom
-#             personnel.mail = r_mail
-#             personnel.bd_user.email = r_mail
-#             personnel.m_tel = r_tel
-#             personnel.bd_user.save()
-#             if r_img != None:
-#                 personnel.photo = r_img
-#         if personnel_saved == None:
-#             personnel.save()
-#         else:
-#             request.session['perso_saved'] = personnel_saved.id
-#         try:
-#             simple_user = request.POST['simple_user']
-#         except:
-#             simple_user = '0'
-#         if simple_user == '0':
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             else:
-#                 pf.m_role = r_role
-#             pf.save()
-#         else:
-#             entity = Entity.objects.get(id=int(simple_user))
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             pf.m_entity = entity
-#             pf.save()
-
-#             ps = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#         response = "/personnels/"
-#     elif generator == "r":  # Role
-#         r_nom = request.POST['nom']
-#         r_description = request.POST['description']
-#         r_permission = request.POST['permission']
-#         r_institution = Institution.objects.get(id=int(request.POST['institution']))
-#         r_ros_click = request.POST["ros_click"]
-
-#         if int(r_ros_click) in [1, 2]:
-#             r_permission = "-1"
-
-#         if r_permission == '-1':
-#             r_permission = 0
-#         else:
-#             permissions_hierachie = InsitutionEntities.objects.filter(m_institution=r_institution).last().m_hierachie
-#             if (permissions_hierachie + 1) >= int(r_permission):
-#                 r_permission = 0  # (permissions_hierachie+1) - int(r_permission)
-#             else:
-#                 r_permission = int(r_permission)
-#         if edit_or_create == 'c':
-#             role = Role(actual_institution=r_institution, nom=r_nom, description=r_description,
-#                         permissions=r_permission)
-#         else:
-#             edit_id = request.POST['edit_id']
-#             role = Role.objects.get(id=int(edit_id))
-#             role.nom = r_nom
-#             role.description = r_description
-#             role.permissions = r_permission
-#         if int(r_ros_click) == 1:
-#             r_entity_administr = request.POST["permission_entity"]
-#             eH = InsitutionEntities.objects.filter(id=int(r_entity_administr)).first().m_entity_type
-#             role.m_simple_auth = eH
-#             entities = list()
-#             """
-# 			for e in r_entity_administr.split("#")[:-1]:
-# 				entities.append(Entity.objects.get(id=int(e)))
-# 			"""
-#             role.save()
-#             # role.m_entities.set(entities)
-#             role.m_nature = "1"
-#         elif int(r_ros_click) == 2:
-#             role.permissions = -100
-#             user_simple_entity = request.POST['user_simple_entity']
-#             role.is_simple_user = 1
-#             role.m_simple_auth = EntityType.objects.get(id=int(user_simple_entity))
-#         role.save()
-#         response = "/roles/"
-#     elif generator == "s":
-#         try:
-#             r_pic = request.FILES["logo"]
-#         except:
-#             r_pic = None
-#         r_nom = request.POST['nom']
-#         r_designation = request.POST['designation']
-#         r_institution = request.POST['Institution']
-#         r_institution = Institution.objects.filter(id=int(r_institution)).first()
-#         try:
-#             r_responsable = Personnel.objects.filter(id=int(request.POST['responsable'])).first()
-#         except:
-#             r_responsable = None
-#         if edit_or_create == 'e':
-#             edit_id = int(request.POST['edit_id'])
-#             structure = Structure.objects.get(id=int(edit_id))
-#             structure.photo = r_pic
-#             structure.nom = r_nom
-#             structure.designation = r_designation
-#             structure.institution = r_institution
-#         else:
-#             structure = Structure(nom=r_nom, designation=r_designation,
-#                                   institution=r_institution)  # ,responsable=r_responsable
-#             if r_pic != None:
-#                 structure.photo = r_pic
-#         structure.save()
-
-#         if r_responsable != None:
-#             if edit_or_create == 'c':
-#                 sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#             else:
-#                 edit_id = int(request.POST['edit_id'])
-#                 structure = Structure.objects.get(id=int(edit_id))
-#                 sR = StructureResponsable.objects.filter(m_structure=structure).first()
-#                 if sR == None:
-#                     sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#                 else:
-#                     sR.m_responsable = r_responsable
-#             sR.save()
-#         response = "/structures/"
-#     elif generator == 'd_s_1':
-#         if edit_or_create == "c":
-#             dS = DataSet()
-#             dS.save()
-#             response = "/data_sets/design/" + str(dS.id) + "/"
-#             form_part = False
-#         else:
-#             edit_id = request.POST["edit_id"]
-#             dS = DataSet.objects.get(id=int(edit_id))
-
-#             try:
-#                 form_html = request.POST["form_design"]
-#                 response = "/data_form/-1/0/"
-#                 form_part = True
-#                 for v in dS.m_dataelements.filter():
-#                     form_html = form_html.replace("dE$" + str(v.id) + "$",
-#                                                   "<div class='variableSelector'>  <div><input class='form-control' name='D0elt" + str(
-#                                                       v.id) + "' type='text'></div> </div>")  # <div><label><small>"+str(v)+"</small></label></div>
-#                 for v in dS.m_indicateurs.filter():
-#                     form_html = form_html.replace("dI$" + str(v.id) + "$",
-#                                                   "<div class='indicSelector' data-id='" + str(v.id) + "'> </div>")
-#                 dS.m_formulaire = form_html
-#             except:
-#                 response = "/data_sets/design/" + str(dS.id) + "/"
-#                 form_part = False
-#         if not form_part:
-#             form_name = request.POST["form_name"]
-#             if form_name not in [None, ""]:
-#                 dS.m_name = form_name
-#             dS.m_periode = request.POST["periode"]
-#             dS.m_sub_periode = request.POST["sub_periode"]
-
-#             """
-# 			r_indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-# 			dS.m_indicateur = r_indicateur
-# 			"""
-#             dS.m_institution = context["actual_institution"]
-#             # ephoxVariables_input = request.POST["ephoxVariables_input"]
-#             variables_list = request.POST["variables_list"].split("#")
-#             indicateurs_list = request.POST["indicateurs_list"].split("#")
-#             variables_set = set()
-#             indicateurs_set = set()
-
-#             for v in variables_list[:-1]:
-#                 dE = DataElement.objects.get(id=int(v))
-#                 variables_set.add(dE)
-
-#             for v in indicateurs_list[:-1]:
-#                 dI = Indicateur.objects.get(id=int(v))
-#                 indicateurs_set.add(dI)
-
-#             """
-# 			if ephoxVariables_input != "#":
-# 				id_insert = 1
-# 				ephoxVar = ephoxVariables_input.split("#")
-# 				for v in ephoxVar[1:-1]:
-# 					dE = DataElement.objects.get(id=int(v))
-# 					dS.m_formulaire = dS.m_formulaire.replace("de$"+str(v)+"$","<div class='variableSelector'> <div><label><small>"+str(dE)+"</small></label></div> <div><input class='form-control' name='"+str(id_insert)+"' type='text'></div> </div>")
-# 					id_insert += 1
-# 					variables_set.add(dE)
-# 				dS.save()
-# 			"""
-#             variables_set = list(variables_set)
-#             indicateurs_set = list(indicateurs_set)
-#             dS.m_dataelements.set(variables_set)
-#             dS.m_indicateurs.set(indicateurs_set)
-
-#             r_structure = request.POST["structures_list"].split("$")
-#             structures_set = list()
-#             for r in r_structure[:-1]:
-#                 structures_set.append(Structure.objects.get(id=int(r)))
-#             dS.m_structures.set(structures_set)
-
-#             r_role = request.POST["roles_list"].split("$")
-#             roles_set = list()
-#             for r in r_role[:-1]:
-#                 roles_set.append(Role.objects.get(id=int(r)))
-#             dS.m_roles.set(roles_set)
-
-#         dS.save()
-#     elif generator == 'o':
-#         r_m_tache_plannification = request.POST['tache_periode']
-#         r_tache = request.POST['tache']
-#         response = "/taches/" + r_tache + "/"
-#         r_tache = Tache.objects.get(id=int(r_tache))
-
-#         # r_code = request.POST['code']
-
-#         r_nom = request.POST['nom']
-#         r_perso = request.POST['perso']
-#         r_accountable = request.POST['accountable']
-#         r_consulted = request.POST['consulted']
-#         r_informed = request.POST['informed']
-#         date_echeance_str = request.POST['date_echeance']
-#         try:
-#             r_role = request.POST['role']
-#         except:
-#             pass
-#         if r_perso != "0":
-#             r_perso = Personnel.objects.get(id=int(r_perso))
-#         else:
-#             r_perso = None
-#         if r_accountable != "0":
-#             r_accountable = Personnel.objects.get(id=int(r_accountable))
-#         else:
-#             r_accountable = None
-#         if r_consulted != "0":
-#             r_consulted = Personnel.objects.get(id=int(r_consulted))
-#         else:
-#             r_consulted = None
-#         if r_informed != "0":
-#             r_informed = Personnel.objects.get(id=int(r_informed))
-#         else:
-#             r_informed = None
-
-#         """		try:
-# 			r_perso = Personnel.objects.get(id=int(r_perso))
-# 			r_accountable = Personnel.objects.get(id=int(r_accountable))
-# 			r_consulted = Personnel.objects.get(id=int(r_consulted))
-# 			r_informed	 = Personnel.objects.get(id=int(r_informed))
-# 		except:
-# 			pass"""
-#         try:
-#             r_montant = int(request.POST['montant'])
-#         except:
-#             r_montant = 0
-#         file_oko = None
-#         r_chronogr = request.POST['chronogr']
-#         r_who_assign = int(request.POST['who_assign'])
-#         r_sub_period = request.POST['sub_period']
-#         r_notification = request.POST['notification']
-#         r_priorite = request.POST['priorite']
-#         try:
-#             r_operation_aggregates = request.POST['operation_aggregates']
-#         except:
-#             r_operation_aggregates = None
-#         if edit_or_create == 'c':
-#             operation = Operation(tache=r_tache, nom=r_nom, montant=r_montant, notification=r_notification,
-#                                   priorite=r_priorite, date_echeance=date_echeance_str)
-#             operation.m_value = ""
-#             t2 = r_tache.sup_entity()
-#             tmp = str(r_tache.id) + "#"
-#             while t2 != None:
-#                 tmp = str(t2.id) + "#" + tmp
-#                 t2 = t2.sup_entity()
-#             operation.code = tmp
-
-#             if context['actual_institution'].default_options != True:
-#                 try:
-#                     if r_operation_aggregates is not None:
-#                         operations_values = r_operation_aggregates.split("|")
-#                         i_val = 0
-#                         for val in context['actual_institution'].operations_modules().fill_fields():
-#                             if val["type"] in ['file', 'image']:
-#                                 try:
-#                                     oF = OperationFile(operation=operation, m_field=val['field'],
-#                                                        m_file=request.FILES[val['field'] + '_nam'])
-#                                     operation.save()
-#                                     oF.save()
-#                                 except:
-#                                     pass
-#                             operation.m_value += str(
-#                                 operations_values[i_val]) + "|"  # str(operations_values[i_val]) + "|"
-#                             i_val += 1
-#                     else:
-#                         operation.m_value = r_operation_aggregates
-#                 except:
-#                     pass
-#                 operation.m_value += " "
-#             else:
-#                 try:
-#                     file_oko = request.FILES['file_oko']
-#                     operation.fichier_joint = file_oko
-#                 except:
-#                     pass
-#         else:
-
-#             edit_id = request.POST['edit_id']
-#             operation = Operation.objects.get(id=int(edit_id))
-#             operation.nom = r_nom
-#             operation.montant = r_montant
-#             operation.notification = r_notification
-#             operation.priorite = r_priorite
-#             if r_operation_aggregates is None:
-#                 for val in context['actual_institution'].operations_modules().fields_rapported()[:-1]:
-#                     operation.m_value += " " + "|"
-#             else:
-#                 operation.m_value = r_operation_aggregates
-#         operation.m_tache_plannification = r_m_tache_plannification
-#         # Add Institution to Operation
-#         operation.m_institution = context["actual_institution"]
-
-#         list_operations = list()
-#         if r_who_assign == 0:
-#             if r_perso != "0":
-#                 operation.personnel = r_perso
-#             if r_accountable != "0":
-#                 operation.accountable = r_accountable
-#             if r_consulted != "0":
-#                 operation.consulted = r_consulted
-#             if r_informed != "0":
-#                 operation.informed = r_informed
-#             list_operations.append(operation)
-#         elif r_who_assign == 1:
-#             role = Role.objects.get(id=int(r_role))
-#             for perso in role.persos():
-#                 operation.personnel = perso.m_personnel
-#                 list_operations.append(operation)
-#         else:
-#             list_operations.append(operation)
-
-#         for o in list_operations:
-#             o.save()
-#             if edit_or_create == 'e':
-#                 op = OperationPeriode.objects.filter(m_operation=o).first()
-#                 if op != None:
-#                     tmp_chrono = SubPeriode.objects.filter(id=int(r_sub_period)).first()
-#                     if tmp_chrono != None:
-#                         op.m_chronogramme = tmp_chrono
-#                     op.m_desc_realisation = r_chronogr
-#                     op.save()
-#                 else:
-#                     op = OperationPeriode(m_operation=o,
-#                                           m_desc_realisation=r_chronogr)
-#                     op.save()
-#             else:
-#                 op = OperationPeriode(m_operation=o,
-#                                       m_desc_realisation=r_chronogr)
-#                 op.save()
-#         subject = "Attribution - " + str(operation.institution().operations_name())
-#         email_from = settings.EMAIL_HOST_USER
-#         try:
-#             raci_roles = [operation.personnel, operation.accountable, operation.consulted, operation.informed]
-#             all_emails = list()
-#             msg_emails = list()
-#             i_r = 0
-#             for r in raci_roles:
-#                 i_r += 1
-#                 if r is not None:
-#                     tmp_context = {
-#                         'operation': operation,
-#                         'personnel': r,
-#                         'tache': operation.tache,
-#                         'institution': operation.institution()
-#                     }
-#                     if i_r == 2:
-#                         tmp_context['role'] = 'A'
-#                     elif i_r == 3:
-#                         tmp_context['role'] = 'C'
-
-#                     elif i_r == 4:
-#                         tmp_context['role'] = 'I'
-#                     else:
-#                         tmp_context['role'] = 'Responsable'
-#                     message = render_to_string('mails/new_operation.html', tmp_context)
-#                     # message2 = (subject, message, email_from, [r_role.m_personnel.mail])
-#                     message2 = EmailMessage(subject, message, email_from, [r.mail, ])
-#                     message2.content_subtype = 'html'
-
-#                     msg_emails.append(message2)
-#                     try:
-#                         message2.send()
-#                     except:
-#                         pass
-#         # recipient_list = all_emails
-#         # send_mass_mail((msg_emails), fail_silently=False)
-#         except:
-#             message_context = {
-#                 'operation': operation,
-#                 'personnel': operation.personnel,
-#                 'tache': operation.tache,
-#                 'institution': operation.institution()
-#             }
-#             message = "<html><head></heady><body><b>Vous avez une </b></body></html>"
-#             message = render_to_string('mails/new_operation.html', message_context)
-#             if r_perso != '0':
-#                 email = r_perso.mail
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     if file_oko != None:
-#                         msg.attach(file_oko.name, file_oko.read(), file_oko.content_type)
-#                     msg.send()
-#                 except:
-#                     pass
-#         """
-# 		try:
-# 			send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-# 			msg = EmailMessage(subject, message, email_from, recipient_list)
-# 			msg.content_subtype = 'html'
-# 			msg.send()
-# 		except:
-# 			pass
-# 		"""
-#     elif generator == 'w':
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_password = request.POST['password']
-#         r_username = User.objects.count() + 1
-#         try:
-#             r_user = User(username=r_username, email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-#         except:
-#             r_user = User(username='ngb' + str(r_username + 1000), email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-
-#         # Code generator
-#         code = ""
-#         import random
-#         for i in range(6):
-#             code += str(random.randint(0, 9))
-#         # code = "000111"
-#         owner = Owner(m_user=r_user, m_code=code)
-#         owner.save()
-#         personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, bd_user=r_user)
-#         personnel.photo = OperaFile.objects.filter(m_name="USR").first().m_file
-#         personnel.save()
-#         subject = ""
-#         message = " Bonjour, utilisez ce code pour renseigner une Institution au sein d'Opera " + str(code)
-#         email = r_mail
-#         email_from = settings.EMAIL_HOST_USER
-#         recipient_list = [email, ]
-#         try:
-#             send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-#         except:
-#             pass  # No cconnexion
-#         response = "/log_account/"
-#         request.session['new_user'] = 1
-#     elif generator == "i2":
-#         id_e = int(request.POST["entity_id"])
-#         entity = Entity.objects.get(id=id_e)
-#         for i in entity.get_indicateurs():
-#             tmp_per = request.POST["period" + str(i.id)]
-#             tmp_num = request.POST["numer" + str(i.id)]
-#             tmp_field = request.POST["id" + str(i.id)]
-#             tmp_field = DataElement.objects.filter(id=int(tmp_field)).first()
-#             # i.m_values = str(tmp_per)+"#"+str(tmp_num)+"\n" + str(i.m_values)
-#             iV = IndicateurVal(m_indicateur=i, m_periode=tmp_per, m_valeur=tmp_num, m_numerateur=tmp_field)
-#             iV.save()
-
-#         entity.is_rapported = True
-#         entity.save()
-#         response = "/chaine_indicateurs/"
-#         context['indique'] = True
-#     elif generator == "dSv":
-#         r_dataset = DataSet.objects.get(id=int(request.POST["dSv_id"]))
-#         r_user = request.user.personnel
-#         r_variables = r_dataset.m_dataelements
-#         r_values = request.POST["variables_value"].split("#")
-#         r_values_names = request.POST["variables_names"].split("#")
-#         r_values_dict = dict()
-
-#         for v in r_variables.filter():
-#             r_values_dict["D0elt" + str(v.id)] = None
-
-#         for i in range(len(r_values)):
-#             r_values_dict[r_values_names[i]] = r_values[i]
-
-#         r_structures = [request.POST["struc_selec"]]
-#         r_period1 = request.POST["period1_saisie"]
-#         r_period2 = request.POST["period2_saisie"]
-#         entity = DataSetValue(m_dataset=r_dataset, m_user=r_user, m_period_value=r_period1,
-#                               m_sub_period_value=r_period2)
-#         entity.save()
-
-#         i = 0
-#         for v in r_variables.filter():
-#             dt = DSet_DElt(m_dataelement=v, m_dataset_value=entity,
-#                            m_value=r_values_dict["D0elt" + str(v.id)])  # r_values[i])
-#             dt.save()
-#             i += 1
-#         for v in r_structures:
-#             stru = Structure.objects.get(id=int(v))
-#             entity.m_structures.add(stru)
-#         entity.save()
-#         response = "/data_form/" + str(r_dataset.id) + "/" + str(0) + "/"
-#     elif generator == "ieD":
-#         formula = request.POST["formule"]
-#         indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-#         indicateur.m_datalets_calcul = formula
-#         indicateur.save()
-#         response = "/dataelts/indic/"
-#     elif generator == "pass":
-#         password = request.POST["password"]
-#         user = request.user
-#         user.set_password(password)
-#         user.save()
-#         response = "/profile/"
-#     elif generator == "ind_va":
-#         entity = EntityType.objects.get(id=int(request.POST["entity_ind_id"]))
-#         entity.indicateur_fields = request.POST["ind_val"]
-#         entity.save()
-#         response = "/configurations/"
-#     elif generator == "cOi":
-#         entity = Tache.objects.get(id=request.POST["configOp_id"])
-#         tA = TacheAggregate.objects.filter(m_tache=entity).first()
-#         if tA == None:
-#             tA = TacheAggregate(m_tache=entity)
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fields():
-#             if request.POST["fiel1" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values1 += request.POST["fiel1" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values1 += "#" + ""
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fill_fields_rapp():
-#             if request.POST["fiel2" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values2 += request.POST["fiel2" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values2 += "#" + ""
-#             i += 1
-#         tA.save()
-#         response = "/taches/" + str(entity.id)
-#     return redirect(response)
-
-
-def planifier2(request, period_id=0):
-    template = "plannifier.html"
-    annees = set()
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-    tasks = entity.lines()
-
-    # actual_period =
-
-    context['searches'] = list()
-    context['g_v'] = '1'
-    context['institution'] = Institution.objects.last()
-    if period_id != 0:
-        context['actual_period'] = Institution_Periodes.objects.get(id=int(period_id))
-    else:
-        period = request.user.personnel.actual_institution.default_period
-        institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                            m_periode=period).first()
-        context['actual_period'] = institutionPe
-    context['taches'] = tasks
-    context['ranges'] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
-    return render(request, template, context)
 
 
 def roles(request, search=None):
@@ -6687,2337 +2325,9 @@ def roles(request, search=None):
     return render(request, template, context)
 
 
-def repartir_tache(request):
-    r_tache = request.POST['tache']
-    r_roles_tache = request.POST['roles_tache']
-    r_personnel_tache = request.POST['personnel_tache']
-    roles = r_roles_tache.split("_")
-    personnels = r_personnel_tache.split("_")
-    r_roles = list()
-    r_persos = list()
-    for r in roles:
-        if r != '':
-            r_roles.append(Role.objects.get(id=int(r)))
-    for p in personnels:
-        if p != '':
-            r_persos.append(Personnel.objects.get(id=int(p)))
-    tache = Tache.objects.get(id=int(r_tache))
-    subject = "Attribution de la Tache"
-    message = " Vous avez une Tache qui vouis a ete "
-    email = r_persos[0].mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    # send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-
-    repartition = TacheRepartition(m_tache=tache)
-    repartition.save()
-    repartition.m_personnels.set(r_persos)
-    repartition.m_roles.set(r_roles)
-    repartition.save()
-    return redirect("/gestionnaire/t/")
-
-
-def modify(request, arg_val=""):
-    r_personnel_id = request.POST['personnel']
-    r_role_id = request.POST['role']
-    personnel = Personnel.objects.get(id=int(r_personnel_id))
-    role = Role.objects.get(id=int(r_role_id))
-    r_institution = Institution.objects.get(id=int(request.POST['institution']))
-    p_f = Personnel_Function(m_personnel=personnel, m_role=role, m_institution=r_institution)
-    p_f.save()
-    return redirect('/personnels/')
-
-
-def save_plannify(request):
-    tache_id = request.POST['calendar_tache']
-    calendar = request.POST['calendar_selected']
-    periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-    tache = Tache.objects.get(id=int(tache_id))
-    try:
-        plani_tche = TachePlannify.objects.filter(m_tache__id=int(tache_id)).first()
-        plani_tche.m_planify = calendar
-        plani_tche.m_periode = periode
-    except:
-        plani_tche = TachePlannify(m_tache=tache, m_planify=calendar, m_periode=periode)
-    plani_tche.save()
-    institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                        m_periode=periode)
-    return redirect("/planifier/" + str(institutionPe.first().id) + "/")
-
-
-
-@login_required(login_url='/log_account')
-def notifications(request):
-    template = "index.html"
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-        'm_institution').last().m_entity_type
-    lines = list()
-    for l in entity.lines():
-        if l.progression() < 100:
-            operations = l.operations()
-            appd = False
-            for o in operations:
-                if o.personnel == request.user.personnel:
-                    lines.append(l)
-                    break
-    context['notif'] = True
-    context['entity'] = entity
-
-    # context['lines'] = lines
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    context['fields'] = entity.fields()
-    context['personnel'] = Personnel.objects.filter()
-    context['menu'] = 'o'
-    context['g_v'] = 'o'
-    maintenant = timezone.now()
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt=maintenant, 
-        personnel=request.user.personnel,
-        etat = 0,
-        m_institution = context['actual_institution'],
-    ).count()
-    context['operations_delay'] = operations_delay
-    
-    return render(request, template, context)
-
-
-# @login_required(login_url='/log_account')
-# def alert_notifs(request, search=None, tree=None, report=0):
-#     context = basis(request)
-#     template = "alert_notifs.html"
-#     operation_historic = HistoricRACI.objects.all()
-#     perso = request.user.personnel
-#     context['report'] = report
-#     context['operation_historic'] = operation_historic
-#     repeat_mode = context["actual_institution"].repeat_mode
-#     if repeat_mode:
-#         na_class = OperationDetails
-#         if report == 0:
-#             main_operations = Operation.objects.filter(personnel=perso.id,
-#                                                        etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(m_operation__accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(m_operation__consulted=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(m_operation__informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     else:
-#         na_class = Operation
-#         if report == 0:
-#             main_operations = na_class.objects.filter(personnel=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(consulted=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     bool(main_operations)
-#     if repeat_mode and report != 0:
-#         tmp = list()
-#         for n in main_operations:
-#             tmp.append(n.m_operation.id)
-#         main_operations = Operation.objects.filter(id__in=tmp)
-
-#     main_operations = main_operations.order_by('-date_creation')
-#     if tree == '1':
-#         entHidden = request.POST["entHidden"]
-#         context["entHidden"] = entHidden.split("#")
-#         main_operations = main_operations.filter(code__contains=entHidden)
-#     tmp = list()
-#     try:
-#         n = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).count()
-#     except:
-#         n = 0
-
-#     for i in range(n):
-#         tmp.append(set())
-
-#     for o in main_operations:
-#         if o.code != None:
-#             o2 = o.code.split("#")
-#             try:
-#                 for i in range(n):
-#                     tmp[i].add(o2[i])
-#             except:
-#                 pass
-
-#     ents = list()
-#     for i in range(n):
-#         try:
-#             ents.append({
-#                 "hierachie": i,
-#                 'entities': Entity.objects.filter(id__in=list(tmp[i]))
-#             })
-#         except:
-#             pass
-#     context['ents'] = ents
-#     context['n'] = n
-
-#     main_operations2 = OperationRole.objects.filter(m_personnel=perso.id).values('m_operation')
-#     context['main_operations2'] = main_operations2
-#     # operations = perso.get_taches() #get_operations()
-
-#     results = list()
-#     results = list(main_operations)
-#     """
-# 	for o in operations:
-# 		if o.progression() == 0 and o.rapported() in ['0',None] :
-# 			results.append(o)
-# 	"""
-#     paginator_o = Paginator(results, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['menu'] = 'aN'
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['lines'] = context['pages_o']
-#     return render(request, template, context)
-
-
-# def save_rapport(request):
-#     context = basis(request)
-#     r_operation = Operation.objects.get(id=int(request.POST['operation_id']))
-#     actual_institution = context['actual_institution']
-
-#     r_operation.etat = "1"
-#     r_operation.save()
-#     if request.method == "POST":
-#         operation_comm = request.POST.get('operation_comm')
-#         operation_raci = HistoricRACI.objects.create(m_commentaire=operation_comm,
-#                                                      m_operation_id=request.POST['operation_id'], m_role="R")
-#         operation_raci.save()
-#         if context["actual_institution"].repeat_mode == True:
-#             r_operation = OperationDetails(m_operation=r_operation)
-#             r_operation.personnel = request.user.personnel
-#             r_operation.m_institution_id = actual_institution
-#             r_operation.save()
-#             fil_class = OperationDetailsFile
-#     else:
-#         fil_class = OperationFile
-#     try:
-#         r_commentaire = request.POST['operation_comm']
-#     except:
-#         r_commentaire = None
-#     try:
-#         r_fichier = request.FILES['operation _fichier']
-#     except:
-#         r_fichier = None
-#     if context['actual_institution'].default_options != True:
-#         rapport_input = request.POST['rapport_input']
-#         rapport_values = request.POST['rapport_values']
-#         try:
-#             aggregates = context['actual_institution'].operations_modules().type_fields_rapported()
-#             aggs_fields = context['actual_institution'].operations_modules().fields_rapported()
-#         except:
-#             aggregates = list()
-#         i = 1
-#         for a in aggregates:
-#             if a == 'file':
-#                 delet = fil_class.objects.filter(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 delet.delete()
-#                 oF = fil_class.objects.create(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 try:
-#                     oF.m_file = request.FILES['file_r' + str(i)]
-#                 except:
-#                     pass
-#                 oF.save()
-#             i += 1
-#         r_operation.m_value_reported = rapport_values
-#         r_operation.etat = '1'
-#         r_operation.date_rapported = datetime.datetime.now()
-#         r_operation.m_commentaire = r_commentaire
-#         r_operation.save()
-#     else:
-#         r_operation.etat = '1'
-#         rapport_input = request.POST['rapport_input']
-#         if rapport_input != 'c':
-#             rapport = OperationRapport(operation=r_operation, commentaire=r_commentaire)
-#         else:
-#             # r_nom = request.POST['operation_nom']
-#             rapport = OperationRapport(piece_jointe=r_fichier, operation=r_operation, commentaire=r_commentaire)
-#             # r_operation.etat = '1' #nom_piece_jointe=r_nom
-#             periode = r_operation.periodes()
-#             desc_tmp = periode.desc_split()
-#             desc_tmp.append("")
-#             index = 0
-#             for i in desc_tmp:
-#                 if i == '9':
-#                     pass
-#                 elif i == '0':
-#                     desc_tmp[index] = '1'
-#                     rapport.period = index
-#                     rapport.save()
-#                     request.session['new_rapport'] = 1
-#                     break
-#                 elif i == '1':
-#                     request.session['have_to_done'] = 1
-#                     break
-#                 index += 1
-#             desc_tmp = "_".join(desc_tmp)
-
-#             periode.m_desc_realisation = desc_tmp
-#             periode.save()
-#     try:
-#         finances = request.POST["finances"]
-#         r_operation.montant2 = int(finances)
-#     except:
-#         r_operation.montant2 = 0
-#     r_operation.save()
-#     request.session['new_rapport'] = 1
-#     try:
-#         operation = r_operation
-#         peA = None
-#         tmps = [operation.accountable, operation.consulted]
-#         message_context1 = {
-#             'operation': operation,
-#             'role': 'A',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-#         message_context2 = {
-#             'operation': operation,
-#             'role': 'C',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-
-#         subject = str(operation) + " - attente de validation"
-#         message1 = render_to_string('mails/rapport_operation.html', message_context1)
-#         message2 = render_to_string('mails/rapport_operation.html', message_context2)
-#         recipient_list1 = [operation.accountable.bd_user.email, ]
-#         if operation.consulted != None:
-#             recipient_list2 = [operation.consulted.bd_user.email, ]
-#         else:
-#             recipient_list2 = list()
-#         email_from = settings.EMAIL_HOST_USER
-#         msg1 = EmailMessage(subject, message1, email_from, recipient_list1)
-#         msg1.content_subtype = 'html'
-#         msg2 = EmailMessage(subject, message2, email_from, recipient_list2)
-#         msg2.content_subtype = 'html'
-#         try:
-#             if r_fichier != None:
-#                 msg1.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#                 msg2.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#             msg1.send()
-#             msg2.send()
-#         except:
-#             pass
-#     except:
-#         pass
-#     response = redirect('/operations/')
-#     return response
-
-
-def assign_supervisor(request):
-    tache = Tache.objects.get(id=int(request.POST["assign"]))
-    supervisor = Personnel.objects.get(id=int(request.POST['perso']))
-    tache.superviseur = supervisor
-    tache.save()
-    return redirect('/gestionnaire/t/')
-
-
-# def valid_rapport(request):
-#     opera_valider_id = request.POST['opera_valider_id']
-#     operation = Operation.objects.get(id=int(opera_valider_id))
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     try:
-#         operation_rapport = request.POST["operation_rapport"]
-#         operation_rapport = OperationDetails.objects.get(id=int(operation_rapport))
-#         operation_rapport.etat = "2"
-#         operation_rapport.m_institution_id = actual_institution
-#         operation_rapport.save()
-#     except:
-#         operation.etat = '2'
-
-#     index = 0
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('opera_valider_comment')
-#         # date_realisation = date.today()
-#         # date_realisation = datetime.today().date()
-#         save_historic = HistoricRACI.objects.create(m_commentaire=m_commentaire,
-#                                                     m_operation_id=request.POST['opera_valider_id'], m_role='A')
-#         save_historic.save()
-#     # if defaulted configurations
-#     try:
-#         periode = operation.periodes()
-#         desc_tmp = periode.desc_split()
-#         desc_tmp.append("")
-#         for i in desc_tmp:
-#             if i in ['9', '0']:
-#                 pass
-#             elif i == '1':
-#                 desc_tmp[index] = '2'
-#                 request.session['validation_done'] = 1
-#                 break
-#             index += 1
-#         desc_tmp = "_".join(desc_tmp)
-#         periode.m_desc_realisation = desc_tmp
-#         periode.save()
-#     except:
-#         pass
-#     operation.save()
-
-#     subject = " Evolution " + str(operation)
-#     message_context = {
-#         'operation': operation,
-#     }
-#     message = render_to_string('mails/inform_evolution.html', message_context)
-
-#     email_from = settings.EMAIL_HOST_USER
-#     recipient_list = [operation.personnel.bd_user.email, ]
-#     if operation.informed != None:
-#         recipient_list.append(operation.informed.bd_user.email)
-#     msg = EmailMessage(subject, message, email_from, recipient_list)
-#     msg.content_subtype = 'html'
-#     try:
-#         msg.send()
-#         send = '0'
-#     except:
-#         send = '1'
-
-#     return redirect('/operations/')
-
-
-
-
-def delete(request):
-    id_entity = request.POST['id_entity']
-    generator = request.POST['generator']
-    try:
-        force = False
-        if generator == 'o':
-            entity = Operation.objects.get(id=int(id_entity))
-            response = redirect('/taches/' + str(entity.tache.id) + '/')
-        elif generator == 'eD':
-            entity = DataElement.objects.get(id=int(id_entity))
-            response = redirect('/dataelts/')
-        elif generator == 'p2':
-            entity = Personnel.objects.get(id=int(id_entity))
-            response = redirect('/personnels/')
-        elif generator == 'r':
-            entity = Role.objects.get(id=int(id_entity))
-            response = redirect('/roles/')
-        elif generator == 's':
-            entity = Structure.objects.get(id=int(id_entity))
-            response = redirect('/structures/')
-        elif generator == 'e':
-            entity = InsitutionEntities.objects.get(id=int(id_entity))
-            hierachie = entity.m_hierachie
-            institution = entity.m_institution
-            to_decaler = InsitutionEntities.objects.filter(m_hierachie__gte=hierachie, m_institution=institution)
-            for d in to_decaler:
-                d.m_hierachie -= 1
-                d.save()
-            response = redirect('/configurations/')
-            entity = entity.m_entity_type
-        elif generator == 'i2':
-            entity = Indicateur.objects.get(id=int(id_entity))
-            response = redirect('/evaluer/' + str(entity.m_enti.m_type_entity.hierachie()))
-        elif generator == 'iF3':
-            entity = IndicateurVal.objects.get(id=int(id_entity))
-            sup = entity.m_indicateur.m_enti
-            try:
-                s_sup = sup.sup_entity().id
-                sup_hierachie = sup.m_type_entity.hierachie()
-
-                response = redirect('/data_form/' + str(sup_hierachie) + '/' + str(s_sup) + '/')
-            except:
-                response = redirect('/data_form/-1/0/')
-        elif generator == 'y':
-            entity = Institution_Periodes.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'z':
-            entity = SubPeriode.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'p2_RACI':
-            entity = PersonnelRACI.objects.get(id=int(id_entity))
-            response = redirect('/personnels_raci/')
-        elif generator == "dSV":
-            entity = DataSet.objects.get(id=int(id_entity))
-            response = redirect("/data_form/-1/0/")
-        else:
-            hierachie = int(request.POST['hierachy'])
-            try:
-                base_val = int(request.POST["base_val"])
-            except:
-                base_val = "0"
-            if base_val not in ['', '0', None]:
-                response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-            else:
-                response = "/gestionnaire/" + str(hierachie) + "/"
-
-            entity = Entity.objects.get(id=int(id_entity))
-            response = redirect(response)
-        entity.delete()
-    except ProtectedError:
-        # render the template with your message in the context
-        # or you can use the messages framework to send the message:
-        template = "error_delete.html"
-        context = basis(request)
-        entity = Entity.objects.filter(id=int(id_entity)).first()
-        if entity != None:
-            context["entity"] = entity
-            tmp_hierachie = entity.m_type_entity.hierachie()
-            context['hierachie'] = tmp_hierachie
-            if entity.m_type_entity.is_tache == True:
-                subs = context["actual_institution"].operations_name
-            else:
-                tmp_hierachie += 1
-                subs = InsitutionEntities.objects.filter(m_institution=context["actual_institution"],
-                                                         m_hierachie=tmp_hierachie).first()
-            context['subs'] = subs
-            context['element'] = 1
-        response = render(request, template, context)
-    return response
-
-
-def ajax_lines(request):
-    type_search = request.GET.get('type_search')
-    value_search = request.GET.get('value_search')
-    sub_search = request.GET.get('sub_search')
-    results = list()
-    lines = list()
-    progressions = list()
-    lines_count = 0
-
-    if value_search != "|":
-        results = objets[type_search].objects.filter(nom__contains=value_search)
-    else:
-        pass
-
-    if type_search == 'o':
-        for r in results:
-            progressions.append(r.progression())
-            lines.append(r.nom + "|" + str(r.personnel) + "|" + str(r.montant) + "|" + r.semaines + "|")
-
-    lines_count = results.count()
-    data = {
-        'progressions': progressions,
-        'lines': lines,
-        'lines_count': lines_count
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-# def profile(request):
-#     template = "profile.html"
-#     context = basis(request)
-#     context['institution'] = context['actual_institution']
-#     context["personnel"] = request.user.personnel
-#     return render(request, template, context)
-
-
-def filter_op_search(request):
-    search = request.POST['search']
-    return filter_op(request, search)
-
-
-def filter_op(request, search="#"):
-    try:
-        niveau = int(request.POST['niveau'])
-        periode = request.POST['periode']
-        structure = request.POST['structure']
-    except:
-        niveau = -1
-        periode = "#"
-        structure = "#"
-    try:
-        only_not = int(request.POST["only_not"])
-    except:
-        only_not = 0
-    return operations_home(request, niveau, structure, periode, search, only_not)
-
-
-# def notifs(request):
-#     user_id = request.GET.get('value')
-#     insti_id = request.GET.get('institution')
-#     actual_institution = Institution.objects.get(id=int(insti_id))
-#     perso = Personnel.objects.get(bd_user__id=int(user_id))
-#     if actual_institution.repeat_mode == False:
-#         operations1 = list()
-#         operations = Operation.objects.filter(personnel=perso)
-#         operations_report = Operation.objects.filter(accountable=perso, etat='1')
-#         count_is_consulted = Operation.objects.filter(consulted=perso, etat='1').count()
-#         count_is_informed = Operation.objects.filter(informed=perso, etat='2').count()
-
-
-#     else:
-#         operations1 = Operation.objects.filter(personnel=perso)
-#         operations = OperationDetails.objects.filter(m_operation__personnel=perso)
-#         operations_report = OperationDetails.objects.filter(m_operation__accountable=perso, etat='1')
-#         count_is_consulted = OperationDetails.objects.filter(m_operation__consulted=perso, etat='1').count()
-#         count_is_informed = OperationDetails.objects.filter(m_operation__informed=perso, etat='2').count()
-
-#     # General_Results
-#     nb_taches = 0
-#     nb_have_rapported = 0
-#     nb_is_done = 0
-#     nb_have_to_do = 0
-#     nb_observations = 0
-
-#     nb_have_rapported2 = 0
-#     nb_is_done2 = 0
-#     nb_have_to_do2 = 0
-#     nb_observations2 = 0
-#     if True:
-#         for o in operations1:
-#             if o.etat == '0':
-#                 nb_have_to_do += 1
-#                 nb_taches += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_to_do2 += 1
-#         for o in operations:
-#             if o.etat == '1':
-#                 nb_have_rapported += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_rapported2 += 1
-#             else:
-#                 nb_is_done += 1
-#                 if o.institution() == actual_institution:
-#                     nb_is_done2 += 1
-
-#         for o in operations_report:
-#             nb_observations += 1
-#             if o.institution() == actual_institution:
-#                 nb_observations2 += 1
-
-#     data = {
-#         'result': nb_taches,
-#         'have_to_done': nb_have_to_do,
-#         'is_done': nb_is_done,
-#         'have_rapported': nb_have_rapported,
-#         'have_to_done2': nb_have_to_do2,
-#         'is_done2': nb_is_done2,
-#         'have_rapported2': nb_have_rapported2,
-#         'nb_observations': nb_observations,
-#         'nb_observations2': nb_observations2,
-#         'count_is_consulted': count_is_consulted,
-#         'count_is_informed': count_is_informed
-#     }
-#     # entities = institution.get_entities()
-#     indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution).count()
-#     data["indi_total"] = indicateurs_all
-#     return JsonResponse(data)
-
-
-def indicateurs_ajax(request):
-    actual_institution = request.GET.get("institution")
-    actual_year = request.GET.get("actual_year")
-
-    try:
-        entity_type = int(request.GET.get("entity_type"))
-        type_indic = request.GET.get("type_indic")
-    except:
-        entity_type = None
-
-    try:
-        id_entity = int(request.GET.get("id_entity"))
-        id_entity = Entity.objects.get(id=id_entity)
-    except:
-        id_entity = None
-
-    if entity_type == None:
-        if id_entity != None:
-            indicateurs_all = Indicateur.objects.filter(m_enti=id_entity)
-        else:
-            indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution)
-        nb_all = indicateurs_all.count()
-        indicateurs_renseignes = list()
-        nb_renseignes = 0
-
-        for i in indicateurs_all:
-            if i.actu_value != None:
-                indicateurs_renseignes.append(i)
-                nb_renseignes += 1
-
-        indicateurs_values = list()
-        cibles = list()
-        for i in indicateurs_renseignes:
-            cibles.append(i.get_cibles(actual_year))
-            indicateurs_values.append(i.actu_value())
-        data = {
-            'all': nb_all,
-            'nb_renseignes': nb_renseignes,
-            'cibles': cibles,
-            'indicateurs_values': indicateurs_values
-        }
-    elif type_indic == "F":
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            eT = id_entity.m_type_entity
-            entities = id_entity.sub_entities()
-        resul1 = list()
-        resul2 = list()
-        for e in entities:
-            try:  # it may be Operation
-                operations = e.operations()
-                if eT.is_tache == False:
-                    taches = e.taches()
-                else:
-                    taches = [e]
-                tmp = 0
-                tmp2 = 0
-                for t in taches:
-                    if t.montant != None:
-                        tmp += int(t.montant)
-                for o in operations:
-                    tmp2 += int(o.montant2)
-                resul1.append(tmp)
-                resul2.append(tmp2)
-            except:
-                pass
-
-        data = {
-            'list_montant1': resul1,
-            'list_montant2': resul2
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    else:
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            entities = [id_entity]
-        indicateurs_all = Indicateur.objects.filter(m_enti__in=entities)
-        ens = dict()
-        ens_good = dict()
-        ens_bad = dict()
-        nbE = indicateurs_all.count()
-        for i in entities:
-            ens[str(i.id)] = 0
-            ens_good[str(i.id)] = 0
-            ens_bad[str(i.id)] = 0
-
-        for i in indicateurs_all:
-            ens[str(i.m_enti.id)] += 1
-            try:
-                if int(i.get_cibles(actual_year)) > int(i.actu_value()):
-                    ens_bad[str(i.m_enti.id)] += 1
-                else:
-                    ens_good[str(i.m_enti.id)] += 1
-            except:
-                pass
-
-        if nbE > 0:
-            for i in entities:
-                ens[str(i.id)] = ens[str(i.id)]  # *100/nbE
-                ens_good[str(i.id)] = ens_good[str(i.id)]  # *100/nbE
-                ens_bad[str(i.id)] = ens_bad[str(i.id)]  # *100/nbE
-
-        list_ens = list()
-        list_ens_good = list()
-        list_ens_bad = list()
-        for i in entities:
-            list_ens.append(ens[str(i.id)])
-            list_ens_good.append(ens_good[str(i.id)])
-            list_ens_bad.append(ens_bad[str(i.id)])
-        data = {
-            'list_ens': list_ens,
-            'list_ens_good': list_ens_good,
-            'list_ens_bad': list_ens_bad
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    return JsonResponse(data, safe=False)
-
-
-
-def set_institution(request, institution_id):
-    institution = Institution.objects.get(id=institution_id)
-    request.user.personnel.actual_institution = institution
-    request.user.personnel.save()
-    return redirect("/")
-
-
-def operations_details_list(request, operation_id):
-    template = "operations_details_list.html"
-    context = basis(request)
-    operation = Operation.objects.get(id=operation_id)
-    context["operation"] = operation
-    return render(request, template, context)
-
-
-# def operations_details(request, operation_id):
-#     template = "operations_details.html"
-#     context = basis(request)
-#     operation = Operation.objects.get(id=operation_id)
-#     actual_institution = context['actual_institution']
-#     if operation.institution() != context['actual_institution']:
-#         request.user.personnel.actual_institution = operation.institution()
-#         request.user.personnel.save()
-#         context = basis(request)
-#     lines = list()
-
-#     tache = operation.tache
-#     if actual_institution.default_options != True:
-#         try:
-#             i = 0
-#             for th in actual_institution.operations_modules().fill_fields_rapp():
-#                 a = th
-#                 if a["type"] == "choix":
-#                     a["extras"] = operation.get_value(a["field"])
-#                 lines.append(a)
-#             aggs2 = tache.aggregates2()
-#             for a in aggs2:
-#                 lines[i]["field"] = a
-#                 i += 1
-#         except:
-#             pass
-#     context["lines"] = lines
-
-#     tache = operation.tache
-#     context['operation'] = operation
-#     context['tache'] = tache
-#     context['institutions'] = Institution.objects.filter()
-#     context['menu'] = 'o'
-#     return render(request, template, context)
-
-
-# def history(request, dates="#"):
-#     template = "history.html"
-#     context = basis(request)
-#     entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-#         'm_institution').last().m_entity_type
-#     tasks = entity.lines()
-#     if context['actual_institution'].default_options == True:
-#         context['fields'] = [entity.m_nom, 'Operation', 'Personnel', 'Rapport Technique', 'Date']
-#         unsorted_results = list()
-#         for t in tasks:
-#             for o in t.operations():
-#                 aka = OperationRapport.objects.filter(operation__id=o.id)
-#                 for o2 in aka:
-#                     unsorted_results.append(o2)
-#     else:
-#         if context["actual_institution"].repeat_mode == True:
-#             template = "history_rapport.html"
-#             tasks = context["actual_institution"].taches()
-#             context["taches"] = tasks
-
-#             context['menu'] = 'h'
-#             # context['dates'] = dates
-#             paginator_o = Paginator(tasks, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#             """
-# 			paginator_o = Paginator(sorted_result,10)
-# 			page_number_o = request.GET.get('page')
-# 			elements_page = paginator_o.get_page(page_number_o)
-# 			#oeuvres_date
-# 			context['pages_o']=elements_page
-# 			context['num_pages']=paginator_o.num_pages
-# 			context['page_range']=paginator_o.page_range
-# 			"""
-#         else:
-#             tmpas = context['actual_institution'].operations_modules().fill_fields_rapp()
-#             aggregates = list()
-#             for t in tmpas:
-#                 if t['type'] == 'choix':
-#                     aggregates.append(t['extras'])
-#                 else:
-#                     aggregates.append(t['field'])
-#             context['fields'] = [entity.m_nom, context['actual_institution'].operations_name] + aggregates + [
-#                 'Personnel', 'Date']
-
-#             unsorted_results = list()
-#             for t in tasks:
-#                 for o in t.operations():
-#                     unsorted_results.append(o)
-
-#             sorted_result = sorted(unsorted_results, key=lambda t: t.date_creation)
-#             if dates != "#":
-#                 start_date = request.POST['start_date']
-#                 end_date = request.POST['end_date']
-#                 context['start_date'] = start_date
-#                 context['end_date'] = end_date
-
-#                 start_date = start_date.split("-")
-#                 end_date = end_date.split("-")
-#                 start_date = [int(elt) for elt in start_date]
-#                 end_date = [int(elt) for elt in end_date]
-
-#                 result = list()
-#                 for t in sorted_result:
-#                     start_date_cmp = start_date == list() or (
-#                                 t.date_creation.year > start_date[0] or t.date_creation.year == start_date[
-#                             0] and t.date_creation.month > start_date[1] or t.date_creation.year == start_date[
-#                                     0] and t.date_creation.month == start_date[1] and t.date_creation.day >= start_date[
-#                                     2])
-#                     end_date_cmp = end_date == list() or (
-#                                 t.date_creation.year < end_date[0] or t.date_creation.year == end_date[
-#                             0] and t.date_creation.month < end_date[1] or t.date_creation.year == end_date[
-#                                     0] and t.date_creation.month == end_date[1] and t.date_creation.day <= end_date[2])
-
-#                     if start_date_cmp and end_date_cmp:
-#                         result.append(t)
-#             sorted_result = result
-
-#             context['lines'] = sorted_result
-#             context['nb_lines'] = len(sorted_result)
-#             context['institutions'] = Institution.objects.filter()
-#             context['menu'] = 'h'
-#             context['dates'] = dates
-#             paginator_o = Paginator(sorted_result, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#     return render(request, template, context)
-
-
-def calendar(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def save_period(request):
-    institution = request.POST['institution']
-    periode = request.POST['periode']
-    decoupage = request.POST['decoupage']
-    edit_or_create = request.POST['edit_or_create']
-    try:
-        big_period = request.POST["big_periode"]
-        sub_period = 0
-    except:
-        sub_period = None
-    if sub_period != None:
-        r_big_period = Periode.objects.get(id=int(big_period))
-        sub_period = request.POST["sub_period"]
-        details = request.POST["details"]
-        if edit_or_create != 'e':
-            r_sub_period = SubPeriode(m_periode=r_big_period, m_sub_value=periode, m_decoupage=decoupage,
-                                      m_decoupage_description=details)
-        else:
-            edit_id = request.POST['edit_id']
-            r_sub_period = SubPeriode.objects.get(id=int(edit_id))
-            r_sub_period.m_periode = r_big_period
-            r_sub_period.m_sub_value = periode
-            r_sub_period.m_decoupage = decoupage
-            r_sub_period.m_decoupage_description = details
-        r_sub_period.save()
-    else:
-        if edit_or_create != 'e':
-            r_period = Periode(m_value=periode, m_decoupage=decoupage)
-        else:
-            edit_id = request.POST['edit_id']
-            r_period = Periode.objects.get(id=int(edit_id))
-            r_period.m_value = periode
-            r_period.m_decoupage = decoupage
-        r_period.save()
-        if edit_or_create != 'e':
-            institution = Institution.objects.get(id=int(institution))
-            i_periode = Institution_Periodes(m_institution=institution, m_periode=r_period)
-            i_periode.save()
-    return redirect("/configurations/")
-
-
-def ajax_graphiques(request):
-    data = dict()
-    id_tache = int(request.GET.get('id_graph'))
-    type_graph = request.GET.get('type_graph')
-    nature_graph = int(request.GET.get('nature_graph'))
-    inst_graph = Institution.objects.get(id=int(request.GET.get('inst_graph')))
-    actual_config = inst_graph.default_options
-
-    if nature_graph != -1:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph,
-                                                    m_hierachie=nature_graph).first().m_entity_type
-    else:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph).last().m_entity_type
-
-    if element.is_tache:
-        entity = Tache.objects.get(id=id_tache)
-        operations = entity.operations()
-        nb_operations = len(operations)
-    else:
-        entity = Entity.objects.get(id=id_tache)
-
-    if type_graph == 'eT':
-        if element.is_tache:
-            tache_tmp = Tache.objects.get(id=entity.id)
-            plansT = list()
-            for p in tache_tmp.plannification().table():
-                plansT.append(p)
-            x_abcisses = list()
-            for p in plansT:
-                for xi in inst_graph.default_subperiod.decoup_desc_slip2():
-                    x_abcisses.append(str(p) + "-" + str(xi))
-
-            # Matrice des mois
-            result = list()
-
-            x_interval = tache_tmp.plannification().table()
-            operations = tache_tmp.operations()
-            nb_operations = operations.count()
-            tmp_sum = 0
-            nb_x_abcisses = 0
-            tmp_dict = list()
-            for x in x_interval:
-                # tmp_sum = 0
-                operations_2 = operations.filter(m_tache_plannification=x)
-                all_dict = list()
-                for op in operations_2:
-                    x_dict = list()
-                    for t in op.periodes().desc_split():
-                        x_dict.append(0)
-                    i_x_d = 0
-
-                    for t in op.periodes().desc_split():
-                        if actual_config == True:
-                            if t == '2':
-                                tmp_val = 100
-                            else:
-                                tmp_val = 0
-                        else:
-                            if t != '9':
-                                ds = {'0': 0, '1': 0, '2': 100}
-                                tmp_val = ds[op.etat]
-                            else:
-                                tmp_val = 0
-
-                        x_dict[i_x_d] += tmp_val
-                        i_x_d += 1
-                    all_dict.append(x_dict)
-                # all_dict contient la matrice d'un mois i)
-
-                tmp_dict_result = list()
-                if operations_2.first() != None:
-                    for t in operations_2[0].periodes().desc_split():
-                        tmp_dict_result.append(0)
-                    for a_dict in all_dict:
-                        ia = 0
-                        for a in a_dict:
-                            tmp_dict_result[ia] += a
-                            ia += 1
-                tmp_dict += tmp_dict_result
-            result_tmp = 0
-            result = list()
-            for t in tmp_dict:
-                result_tmp += t
-                result.append((result_tmp / nb_operations))
-        else:
-            x_abcisses = inst_graph.default_period.decoup_slip()
-            tmp = list()
-            taches = entity.taches()
-            discovered = list()
-            index_tmp = 0
-            nb_taches = len(taches)
-            for x in x_abcisses:
-                tmp.append(0)
-                for t in taches:
-                    if x in t.plannification().table() and t not in discovered:
-                        tmp[index_tmp] += t.progression()
-                        discovered.append(t)
-                index_tmp += 1
-            y_abcisses = list()
-            for y in range(index_tmp):
-                if nb_taches > 0:
-                    y_abcisses.append((tmp[y] / nb_taches))
-                else:
-                    y_abcisses.append(0)
-            result = list()
-            rst = 0
-            for y in y_abcisses:
-                rst += y
-                result.append(rst)
-    elif type_graph == 'p':
-        x_abcisses = set()
-        result_x = list()
-        y_abcisses = list()
-        for o in operations:
-            x_abcisses.add(o.personnel)
-        for perso in x_abcisses:
-            y_abcisses.append(perso.progression_taches(inst_graph))
-        for x in x_abcisses:
-            result_x.append(str(x))
-        x_abcisses = result_x
-        result = y_abcisses
-    elif type_graph == 't':
-        x_abcisses = list()
-        result = list()
-        subs = entity.sub_entities()
-        try:
-            sub_name = str(subs[0].m_type_entity)
-        except:
-            sub_name = " "
-        i = 0
-        for x in subs:
-            result.append(x.progression())
-            x_abcisses.append(str(x))
-            i += 1
-        data['nb_sub'] = i
-        data['sub_names'] = sub_name
-    data['x_abcisses'] = x_abcisses
-    data['y_abcisses'] = result
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def decision(request, nature="#", element_id=0, operation_rapport_id=None):
-#     context = basis(request)
-#     if nature == "o":
-#         template = "decision.html"
-#         operation = Operation.objects.get(id=element_id)
-#         if context["actual_institution"].repeat_mode == True:
-#             operation_historic = HistoricRACI.objects.all()
-#             context['operation_historic'] = operation_historic
-#             template = "decision_rapport.html"
-#             operation = Operation.objects.get(id=element_id)
-#             if operation_rapport_id == None:
-#                 operation_rapport = operation.get_operation_details_invalid().last()
-#                 context["operation_rapport"] = operation_rapport
-#         context['operation'] = operation
-#         context['tache'] = operation.tache
-#     else:
-#         context["entity"] = Entity.objects.get(id=int(element_id))
-#         template = "decision_plus.html"
-#     return render(request, template, context)
-
-#
-# def get_elements(request):
-#     # Elements can be Entity, Forms
-#     if True:  # try:
-#         other_limk = request.GET.get("other")
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         if other_limk == "dS":
-#             dSs = DataSet.objects.filter(m_institution=institution)
-#             data = {
-#                 "datasets": list(),
-#                 "datasets_id": list()
-#             }
-#             for d in dSs:
-#                 data["datasets"].append(str(d))
-#                 data["datasets_id"].append(str(d.id))
-#         elif other_limk == "dE_code":
-#             data = dict()
-#             codes = request.GET.get("codes").split("#")
-#             result = list()
-#             codes_replace = list()
-#             for code in codes[:-1]:
-#                 res = list()
-#                 j = 0
-#                 n = len(code)
-#                 while j < n:
-#                     if code[j] == "$":
-#                         j += 1
-#                         k = j
-#                         while code[j] != "$":
-#                             j += 1
-#
-#                         res.append(code[k:j])
-#                         j += 2
-#                     else:
-#                         j += 1
-#                 tmp_res = list()
-#                 tmp_res2 = list()
-#                 for r in res:
-#                     tmp_res.append(str(DataElement.objects.get(id=int(r))))
-#                     tmp_res2.append(r)
-#                 result.append(tmp_res)
-#                 codes_replace.append(tmp_res2)
-#             data["data_elts"] = result
-#             data["codes_replace"] = codes_replace
-#         elif other_limk == "dI_formula":
-#             values = request.GET.get("value").split("#")
-#             data_elts = DataSet.objects.get(id=int(request.GET.get("dataset")))
-#             result_formula = list()
-#             for v in values[:-1]:
-#                 ind = Indicateur.objects.get(id=int(v))
-#                 result_formula.append(ind.m_numerateur)
-#             data = dict()
-#             data["data_elts"] = data_elts.join_dataelts()
-#             data["formulas"] = result_formula
-#     else:  # except:
-#         value = int(request.GET.get('value'))
-#         nature = int(request.GET.get('nature'))
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).select_related(
-#             'm_institution').first().m_entity_type
-#         # entity to upload
-#         entity = Entity.objects.get(id=value)
-#         default_fields = entity_type.fields()
-#         default_fields_type = entity_type.type_fields()
-#         default_fields_values = entity.values()
-#         # Default Values to putt
-#         expected_fields = entity_type.fields_rapported()
-#         expected_types_type = entity_type.type_fields_rapported()
-#         results = list()
-#         data = {
-#             'entity': str(entity),
-#             'default_fields': default_fields,
-#             'default_fields_type': default_fields_type,
-#             'default_fields_values': default_fields_values,
-#             'expected_fields': expected_fields,
-#             'expected_types_type': expected_types_type
-#         }
-#     return JsonResponse(data, safe=False)
-
-
-def get_elements_hierachy(request):
-    nature = int(request.GET.get('nature'))
-    institution = Institution.objects.get(id=int(request.GET.get('institution')))
-    if nature == -100:
-        type_entity = request.GET.get('type_entity')
-        role = Role.objects.get(id=int(type_entity))
-        entity_type = role.m_simple_auth
-    elif nature != -1:
-        entity_type = InsitutionEntities.objects.filter(m_hierachie=nature,
-                                                        m_institution=institution).first().m_entity_type
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution).last().m_entity_type
-    try:
-        big_entity = int(request.GET.get('big_entity'))
-        ent = Entity.objects.get(id=int(big_entity))
-        lines = ent.sub_entities()
-    except:
-        lines = entity_type.lines()
-    tmp = list()
-    ids = list()
-    for l in lines:
-        tmp.append(str(l))
-        ids.append(l.id)
-    data = {
-        'lines': tmp,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_entities_subsequency(request):
-    pass
-
-
-def get_elements_subsequency_true(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    if entity != -1:
-        try:
-            entity = Entity.objects.get(id=entity)
-        except:
-            entity = 0
-        elts = entity.child_trees()
-    else:
-        elts = [Institution.objects.get(id=institution).top_entity().lines()]
-
-    data_names = list()
-    data_ids = list()
-    for elt in elts:
-        tmp_id = list()
-        tmp_name = list()
-        for e in elt:
-            tmp_id.append(e.id)
-            tmp_name.append(str(e))
-        data_names.append(tmp_name)
-        data_ids.append(tmp_id)
-
-    data = {
-        'data_ids': data_ids,
-        'data_names': data_names
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_elements_subsequency(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    try:
-        entity = Entity.objects.get(id=entity)
-    except:
-        entity = 0
-
-    if report == 0:
-        operations = Operation.objects.filter(etat='0', personnel=request.user.personnel).values('code')
-    elif report == 1:
-        operations = Operation.objects.filter(etat='1', accountable=request.user.personnel).values('code')
-    elif report == 2:
-        operations = Operation.objects.filter(etat='1', consulted=request.user.personnel).values('code')
-    elif report == 3:
-        operations = Operation.objects.filter(etat='2', informed=request.user.personnel).values('code')
-    else:
-        operations = Operation.objects.filter().values('code')
-
-    if institution != None:
-        institution = Institution.objects.get(id=institution)
-        operations = operations.filter(m_institution=institution)
-
-    bool(operations)
-    result = list()
-    if entity != 0:
-        for o in operations:
-            try:
-                if o['code'] not in ["", None] and o['code'].split("#")[nature] == str(entity.id):
-                    result.append(o)
-            except:
-                pass
-    else:
-        pre_hierachie = int(request.GET.get("pre_hierachy"))
-        if pre_hierachie not in [0, -1]:
-            for o in operations:
-                if o['code'] not in ["", None] and o['code'].split("#")[(nature - 1)] == str(pre_hierachie):
-                    result.append(o)
-        elif nature == 0:
-            result = list(operations)
-    steps = list()
-
-    k = 0
-    if True:
-        if report != 100:
-            for i in operations[0]['code'].split("#"):
-                steps.append(set())
-                k += 1
-        else:
-            for i in list(operations)[-1]['code'].split("#"):
-                steps.append(set())
-                k += 1
-    else:
-        pass
-
-    # Recuperer les Operations
-    i = 0
-    for o in result:
-        i = 0
-        for j in range(k):
-            if o['code'] not in [None, "", " "]:
-                steps[i].add(o['code'].split("#")[j])
-                i += 1
-
-    # Transformer en Liste
-    ajax_steps = list()
-    for s in steps:
-        ajax_steps.append("#".join(list(s)))
-
-    ajax_steps2 = list()
-    for s in steps:
-        s3 = list(s)
-        s2 = list()
-        for t in s3:
-            if t not in ['', None]:
-                s2.append(int(t))
-        a = Entity.objects.filter(id__in=list(s2))
-        a2 = [str(t) for t in list(a)]
-        ajax_steps2.append("#".join(a2))
-
-    data = {
-        'operations': result,
-        'ajax_steps': ajax_steps,
-        'ajax_steps2': ajax_steps2
-    }
-    return JsonResponse(data, safe=False)
-
-
-def save_valid_rapport(request):
-    nature = request.POST['nature']
-    resultat = request.POST['resultat_realise']
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).first().m_entity_type
-    entity = Entity.objects.get(id=int(request.POST['value']))
-    entity.is_rapported = True
-    entity.save()
-    tR = EntityRapport(m_entity=entity, m_resultat_realise=resultat)
-    tR.save()
-    return redirect('/' + nature + '/')
-
-
-def filter_entities(request):
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    sub_value = request.POST['sub_value']
-    hierachie = int(request.POST['hierachie'])
-    tmp_hierachie = hierachie - 1
-    if hierachie <= 0:
-        hierachie = 0
-        value = '0'
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution,
-                                                        m_hierachie=(hierachie - 1)).first().m_entity_type
-        entity_type_actual = InsitutionEntities.objects.filter(m_institution=institution,
-                                                               m_hierachie=(hierachie)).first().m_entity_type
-        enums_list = list()
-        enums = entity_type_actual.enum_fields()['result']
-        if entity_type_actual.m_enum_values not in ['', None]:
-            for val in enums:
-                enums_list.append(request.POST["enum_" + val['name']])
-        if enums_list != list():
-            enums_list = "||".join(enums_list)
-        value = request.POST[str(entity_type)]
-    # gestionnaire(request,gest_val,gest_id=0,name=None,structure=None,periode=None)
-    if value != '0':
-        element = Entity.objects.get(id=int(value))
-        if enums_list != list():
-            response = redirect('/gestionnaire/' + str(tmp_hierachie) + '/' + str(element.id) + '/')
-        else:
-            response = gestionnaire(request, str(tmp_hierachie), str(element.id), None, None, None, enums_list)
-    else:
-        response = redirect('/gestionnaire/' + str(hierachie) + '/')
-    return response
-
-
-def search(request):
-    if request.user.is_authenticated == True:
-        template = "search.html"
-        val = request.POST['search']
-        context = basis(request)
-        searches = list()
-        entities = context['actual_institution'].get_entities()
-        for e in entities:
-            lines = e.m_entity_type.lines()
-            hierachie = e.m_hierachie
-            def_color = '#00a2c3'
-            if e.m_entity_type.is_tache:
-                def_color = 'orange'
-            for l in lines:
-                if val in str(l):
-                    searches.append({'nature': 'e', 'label': e, 'value': l, 'hierachie': hierachie, 'color': def_color})
-
-        for s in Structure.objects.filter(nom__contains=val, institution=context['actual_institution']):
-            searches.append({'nature': 's', 'label': 'Structure', 'value': s, 'color': '#9012a1'})
-
-        for s in Personnel.objects.filter(nom__contains=val):
-            searches.append({'nature': 'p', 'label': 'Personnel', 'value': str(s), 'color': '#12c304'})
-
-        context['searches'] = searches
-    else:
-        return redirect("/")
-    return render(request, template, context)
-
-
-def search2(request, menu):
-    search = request.POST["search"]
-    if menu == 'i':
-        response = institutions(request, search)
-    elif menu == 'p2':
-        response = personnels(request, search)
-    elif menu == 'p2_RACI':
-        response = personnels_raci(request, search)
-    elif menu == 'r':
-        response = roles(request, search)
-    elif menu == 'aN':
-        response = alert_notifs(request, search)
-    return response
-
-
-@login_required(login_url='/log_account')
-def messages(request):
-    template = "search.html"
-    context = basis(request)
-    context['msg_view'] = True
-    results = list()
-    personnel = request.user.personnel
-    accounted = personnel.operations_accounted()
-    bool(accounted)
-    """
-	for o in Operation.objects.filter():
-		if  o.rapported() not in [None,'0'] and o.progression()<100 and context['permissions'] > 0:
-			results.append({'value':o,'name':'Operation','link':'o','nature':'r'})
-	"""
-    for o in accounted:
-        if o.rapported() not in [None, '0'] and o.progression() < 100:
-            # and context['permissions'] > 0
-            results.append({'value': o, 'name': 'Operation', 'link': 'o', 'nature': 'r'})
-    entities_type = context['actual_institution'].get_entities()
-    nb_observations = 0
-    """
-	for e in entities_type:
-		lines = e.m_entity_type.lines()
-		for l in lines :
-			if l.is_rapported != True and l.progression() == 100:
-				results.append({'value':l,'name':str(l.m_type_entity),'link':'o','nature':'o'})
-	"""
-    context['msgs'] = True
-    paginator_o = Paginator(results, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def bad_pass(request):
-    mail = request.POST['mail']
-    sent = False
-    try:
-        subject = "Restauration de Mot de Passe"
-        code = ""
-        import random
-        for i in range(0, 6):
-            code += str(random.randint(0, 9))
-        # r_bd_user.set_password('User'+password)
-        message = " Entrez ce code pour restaurer votre Compte "
-        email = r_perso.mail
-        email_from = settings.EMAIL_HOST_USER
-        recipient_list = [email, ]
-        send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-        sent = True
-    except:
-        pass
-    data = {
-        'sent': sent
-    }
-    if sent == True:
-        data['code'] = code
-    return JsonResponse(data)
-
-
-def notifs_rapp(request):
-    user_id = request.GET.get('value')
-    insti_id = request.GET.get('institution')
-    insti_id = Institution.objects.get(id=int(insti_id))
-    # perso = Personnel.objects.get(bd_user__id=int(user_id))
-    operations = Operation.objects.filter(personnel=request.user.personnel)
-    # General_Results
-    nb_is_rapported = 0
-    nb_have_to_report = 0
-    nb_observations = 0
-
-    nb_is_rapported2 = 0
-    nb_have_to_report2 = 0
-    nb_observations2 = 0
-
-    actual_institution = insti_id
-
-    context = basis(request)
-    perso = request.user.personnel
-    for o in operations:
-        if o.etat == '0':
-            nb_have_to_report += 1
-            if o.institution() == actual_institution:
-                nb_have_to_report2 += 1
-        elif o.etat == '1':
-            nb_is_rapported += 1
-            if o.institution() == actual_institution:
-                nb_is_rapported2 += 1
-    entities_type = insti_id.get_entities()
-
-    nb_observations = Operation.objects.filter(etat='1', accountable=perso).count()
-
-    for e in entities_type:
-        lines = e.m_entity_type.lines()
-        for l in lines:
-            if l.is_rapported != True and l.progression() == 100:
-                nb_observations += 1
-
-    personnel = request.user.personnel
-    # for o in operations
-    """
-	for o in accounted:#o.institution() in context['personnel'].all_institutions() and
-		if o.progression() < 100 and o.rapported() not in ['0',None]:
-			# and context['permissions'] > 0
-			nb_observations += 1
-	"""
-    data = {
-        'nb_have_to_report': nb_have_to_report,
-        'nb_is_rapported': nb_is_rapported,
-        'nb_observations': nb_observations,
-        'nb_have_to_report2': nb_have_to_report2,
-        'nb_is_rapported2': nb_is_rapported2,
-        'nb_observations2': nb_observations2
-    }
-    return JsonResponse(data)
-
-
-def valid_observations(request):
-    element_id = request.POST["element_id"]
-    valid_attributes = request.POST['attributes']
-
-    element = Entity.objects.get(id=int(element_id))
-    is_tache = element.m_type_entity.is_tache
-    if is_tache:
-        element = Tache.objects.get(id=int(element_id))
-    element.is_rapported = True
-    element.m_reported_fields = valid_attributes
-    element.save()
-    return redirect('/operations/')
-
-
-def print_mail_file(request):
-    owners = Owner.objects.filter()
-    mail_lists = list()
-    for o in owners:
-        mail_lists.append(o.m_user.email)
-    context = {
-        'mail_lists': mail_lists
-    }
-    template = "csv_template.html"
-    return render(request, template, context)
-
-
-
-
-def ajax_restore(request):
-    import random
-    r_mail = request.GET.get('mail')
-    code = ""
-    for i in range(6):
-        code += str(random.randint(0, 9))
-    message_context = {
-        'code': code,
-    }
-    subject = "de Compte Opera +"
-    message = render_to_string('mails/new_code.html', message_context)
-    email = r_mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    msg = EmailMessage(subject, message, email_from, recipient_list)
-    msg.content_subtype = 'html'
-    try:
-        msg.send()
-        send = '0'
-    except:
-        send = '1'
-    data = {
-        'code': code,
-        'send': send
-    }
-    return JsonResponse(data)
-
-
-def restorepass(request):
-    mail = request.POST['restore']
-    password = request.POST['password']
-    user = User.objects.filter(email=mail).first()
-    user.set_password(password)
-    user.save()
-    login(request, user)
-    return redirect('/')
-
-
-def documentation(request):
-    document = OperaFile.objects.filter(m_name="DOCU").first().m_file.url
-    return redirect(document)
-
-
-# New Updates
-@login_required(login_url='/log_account')
-def chaine_indicateurs(request):
-    template = "chaine_resultat.html"
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    context['menu'] = 'l'
-    context['top_entities'] = actual_institution.top_entity().lines()
-    context['this_entities'] = actual_institution.get_entities()
-    return render(request, template, context)
-
-
-def get_indicateur_value(request):
-    indicateur = Indicateur.objects.get(id=int(request.GET.get('id_indicateur')))
-    fields = indicateur.m_fields
-    periodicite = indicateur.m_periodicite
-    final_cible = indicateur.m_final_cible
-    if final_cible == None:
-        final_cible = ""
-    cibles = indicateur.m_cibles
-    data_verification = indicateur.m_data_verification
-
-    verification_indi = indicateur.m_verification_indi
-
-    data = {
-        'obj': indicateur.m_objectif_indi,
-        'indicateur': indicateur.m_name,
-        'fields': fields,
-        'periodicite': periodicite,
-        'final_cible': final_cible,
-        'cibles': cibles,
-        'verification_indi': verification_indi,
-        'data_verification': data_verification,
-        "data_verificationind": "#",
-        'others': "#"
-    }
-    tmp_verifi = data_verification.split("#")
-    if tmp_verifi[0] == "1":
-        ind_ve = DataSet.objects.get(id=int(tmp_verifi[1]))
-        data["data_verificationind"] = str(ind_ve)
-        data["data_verificationind_url"] = "/data_form/" + str(ind_ve.id) + "/0/"
-    if indicateur.m_others not in [None, ""]:
-        data["others"] = indicateur.m_others
-    return JsonResponse(data, safe=False)
-
-
-def ajax_institution(request):
-    sens = request.GET.get('sens')
-    devise = request.GET.get('devise')
-    institution = request.GET.get('institution')
-    institution = Institution.objects.get(id=int(institution))
-    if int(sens) == 1:
-        institution.default_options = False
-    elif int(sens) == 0:
-        institution.default_options = True
-    elif int(sens) == 3:
-        institution.finan_options = None
-    elif int(sens) == 2:
-        institution.finan_options = devise
-    institution.save()
-    data = {
-        'nada': True
-    }
-    return JsonResponse(data, safe=False)
-
-
-# def save_indicateur(request):
-#     edit_or_create = request.POST["edit_or_create"]
-#     gest_id = request.POST['gest_id']
-#     gest_val = request.POST['gest_val']
-#     name = request.POST["nature_indicateur"]
-
-#     fields = request.POST["indi_adds"]
-#     periodicite = request.POST["periodicite"]
-#     periodicite2 = request.POST["periodicite2"]
-
-#     cibles = request.POST["indi_cibls"]
-#     type_entity = request.POST["entity_id"]
-#     data_verification = request.POST["indi_srcs"]
-
-#     numerateur = request.POST["numerateur"]
-#     denominateur = request.POST["denominateur"]
-
-#     objectif_indi = request.POST["objectif_indi"]
-#     verification_moyen = request.POST["verification_moyen"] + "#" + request.POST["veri_type"]
-
-#     sources_speci = request.POST["specig_form"]
-#     if sources_speci == "1":
-#         try:
-#             sources_speci += "#" + request.POST["dataSt"]
-#         except:
-#             pass
-
-#     codes_colors = request.POST["codes_colors"]
-#     alerts_modals = request.POST["alert_modals"]
-#     others = request.POST["other"]
-
-#     cibles = request.POST["indi_cibls"]
-#     coeficient = int(request.POST["coefficient"])
-
-#     unite = request.POST["unite_indicateur"]
-
-#     try:
-#         default_calcul = request.POST["default_calcul"]
-#     except:
-#         default_calcul = 1
-
-#     if edit_or_create == "c":
-
-#         entity = Entity.objects.get(id=int(type_entity))
-#         indi = Indicateur(m_name=name, m_fields=fields, m_periodicite=periodicite, m_sub_periodicite=periodicite2,
-#                           m_data_verification=data_verification, m_cibles=cibles, m_enti=entity)
-#     else:
-#         edit_id = request.POST["edit_id"]
-#         indi = Indicateur.objects.get(id=int(edit_id))
-#         indi.m_name = name
-#         indi.m_fields = fields
-#         indi.m_periodicite = periodicite
-#         indi.m_sub_periodicite = periodicite2
-#         indi.m_data_verification = data_verification
-#         indi.m_cibles = cibles
-#     indi.m_institution = basis(request)["actual_institution"]
-#     indi.m_cibles = cibles
-#     indi.m_numerateur = numerateur
-#     indi.m_denominateur = denominateur
-#     indi.m_coefficient = coeficient
-#     indi.m_data_verification = sources_speci
-#     indi.m_unite = unite
-
-#     indi.objectif_indi = objectif_indi
-#     indi.m_colors_code = codes_colors
-#     indi.m_verification_indi = verification_moyen
-#     indi.alerts_code = alerts_modals
-#     indi.m_others = others
-
-#     try:
-#         ind.m_secundo_options = request.POST["other_fields"]
-#     except:
-#         pass
-#     if int(default_calcul) == 1:
-#         formula = "$" + str(numerateur) + "$" + " * " + str(coeficient) + " /" + "$" + str(denominateur) + "$"
-#         indi.m_datalets_calcul = formula
-#     indi.save()
-#     return redirect('/evaluer/' + gest_val + '/' + gest_id)
-
-
-# @login_required(login_url='/log_account')
-# def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
-#     context = basis(request)
-#     hierachie = int(hierachie)
-#     if specifi_id == None:
-#         if hierachie != -1:
-#             entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution=context[
-#                 'actual_institution']).first().m_entity_type
-#         else:
-#             entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         if gest_id == 0:
-#             elements = entity.lines()
-#         else:
-#             get_e = Entity.objects.get(id=int(gest_id))
-#             context['base_val'] = get_e
-#             elements = list(get_e.sub_entities())
-#             context['sup_hierachy'] = list()
-#             for t in get_e.sup_hierachie():
-#                 context['sup_hierachy'].append(t)
-#             context['sup_hierachy'].append(get_e)
-#
-#         if search != None:
-#             tmp = elements
-#             elements = list()
-#             for t in tmp:
-#                 if search in t.m_value_fields:
-#                     elements.append(t)
-#
-#     else:
-#         a_entity = Entity.objects.get(id=specifi_id)
-#         entity = a_entity.m_type_entity
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         elements = [a_entity]
-#     paginator_o = Paginator(elements, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     dataelts = DataElement.objects.filter(m_institution=context["actual_institution"])
-#
-#     context["indi_options"] = entity.indicateurs
-#     try:
-#         context["indi_options"][0] == None
-#         context["no_secund"] = False
-#     except:
-#         context["no_secund"] = None
-#
-#     context['menu'] = 'g'
-#     context['g_v'] = 'i2'
-#     context['gest_id'] = gest_id
-#     context['gest_val'] = hierachie
-#     context['gest_val_1'] = hierachie + 1
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['dataelts'] = dataelts
-#     context['dataelts2'] = dataelts.exclude(m_default_value=None)
-#
-#     template = "evaluer.html"
-#     return render(request, template, context)
-
-
-def evaluer_detail(request, gest_id=0):
-    return evaluer(request, "0", 0, None, gest_id)
-
-
-def indic_plus(request, indic_id):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-def data_elements(request):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-
-
-def print_pdf(request):
-    ind = int(request.GET.get('ind'))
-
-    context = basis(request)
-    operations = list()
-    if ind == 1:
-        tmp_ops = Operation.objects.filter()
-    elif ind == 2:
-        p = request.user.personnel
-        tmp_ops = Operation.objects.filter(personnel=p)
-    if ind in [1, 2]:
-        for t in tmp_ops:
-            if t.institution() == context['actual_institution']:
-                operations.append(t)
-        lines = list()
-        taches_lines = list()
-        for o in operations:
-            tmp_line = str(
-                o.tache) + "" + str(
-                o) + "" + str(
-                o.personnel)
-            if o.periodes() != None:
-                tmp_line += "" + str(
-                    o.periodes().details_periode())
-            else:
-                tmp_line += "" + " "
-            if context['actual_institution'].default_options != True:
-                values = o.value_split()
-                agr_fields = o.agr_fields()
-                i = 0
-                for v in agr_fields:
-                    if v != 'file':
-                        try:
-                            tmp_line += "" + str(
-                                values[i])
-                        except:
-                            tmp_line += "" + " "
-                    else:
-                        tmp_line += "" + " -- "
-                    i += 1
-                tmp_line += "" + o.status_op()
-            lines.append(tmp_line)
-    elif ind == 4:
-        taches = context['actual_institution'].last_entity().lines()
-        lines = list()
-        for t in taches:
-            hierachie = ""
-            for h in t.sup_hierachie():
-                hierachie += str(
-                    h.get_name()) + ""
-            fields = ""
-            for f in t.values():
-                fields += str(
-                    f) + ""
-            lines.append(hierachie + fields + str(
-                t.progression()) + "" + str(
-                t.m_date_modif))
-    data = {
-        'lines': lines
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-
-@login_required(login_url='/log_account')
-def dataelts_indic(request):
-    template = "dataelts_indic.html"
-    context = basis(request)
-    context['is_indi'] = True
-    context['indicateurs'] = list()
-    tmps_is = Indicateur.objects.filter()
-    dataelts = DataElement.objects.filter()
-    for i in tmps_is:
-        enti = i.m_enti
-        if enti != None:
-            if enti.m_type_entity.get_institution(context['actual_institution']) != None:
-                context['indicateurs'].append(i)
-    context['dataelts'] = dataelts
-    return render(request, template, context)
-
-
-def ajax_progression(request):
-    plannify = request.GET.get("plannify")
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-
-    year = request.GET.get("year")
-    institution = request.GET.get("institution")
-    institution = Institution.objects.get(id=int(institution))
-    sub_period = institution.default_subperiod
-
-    try:
-        mods = request.GET.get("mods")
-    except:
-        mods = None
-
-    try:
-        entity = request.GET.get("entity")
-    # entity_type =  request.GET.get("entity_type")
-    except:
-        entity = None
-
-    progression = 0
-    t_plannify = list()
-
-    """
-	for t in taches:
-		t_plannify.append(t.plannification())
-	"""
-    result = list()
-    if plannify != "#":
-        cumulate = int(request.GET.get("cumul1"))  # 1 #Mettre une variable
-        nb_ops = 0
-        ops = list()
-        if entity == None:
-            operations = Operation.objects.filter(m_institution=institution)
-        else:
-            operations = Entity.objects.get(id=int(entity)).operations()
-        bool(operations)
-        for o in operations:
-            ops.append(o)
-
-        try:
-            tmp_val = get_period_values(periode, plannify + "_")[0]
-        except:
-            tmp_val = None
-
-        if tmp_val != None:
-            result.append(tmp_val)
-            for o in ops:
-                if o.m_tache_plannification != None:
-                    v = get_period_values(periode, o.m_tache_plannification + "_")
-                    cond1 = (cumulate == 0) and int(v[0]) == int(tmp_val)
-                    cond2 = (cumulate == 1) and int(v[0]) <= int(tmp_val)
-                    if len(v) > 0:
-                        if cond1 or cond2:
-                            progression += o.progression()
-                            nb_ops += 1
-                else:
-                    pass
-        glob_ops = int(request.GET.get("cumul2"))  # 1
-        if glob_ops == 1:
-            nb_ops = operations.count()
-        if nb_ops > 0:
-            progression /= nb_ops
-    else:
-        if mods in [None, "0"]:
-            prs = list()
-            tops = institution.top_entity().lines()
-            plannify_all = request.GET.get("plannify_all")
-            plannify_all = plannify_all.split("#")[:-1]
-            t_plannify2 = t_plannify
-            t_plannify = subperiods_value(periode, year)
-            mrd_t = list()
-            i_t = 0
-            for t in tops:
-                mrd_t.append(list())
-                for p in t_plannify:
-                    mrd_t[i_t].append(0)
-                i_t += 1
-
-            i_t = 0
-
-            for to in tops:
-                nb_jT = 0
-                if to.m_type_entity.is_tache == False:
-                    tach = to.taches()
-                else:
-                    tach = [to]
-                ops = list()
-                for t in tach:
-                    ops += t.operations()
-                t_plannify2 = list()
-                for a in tach:
-                    a = Tache.objects.get(id=a.id)
-                    t_plannify2.append(a.plannification())
-                j_t = 0
-                for p in t_plannify:
-                    progression = 0
-                    nb_jT = 0
-                    nb_ops = 0
-                    if p != None:
-                        for o in ops:
-                            try:
-                                v = get_period_values(periode, o.m_tache_plannification + "_")
-                                if len(v) > 0:
-                                    if int(v[0]) == int(p):
-                                        progression += o.progression()
-                                    nb_ops += 1
-                            except:
-                                pass
-                        if nb_ops != 0:
-                            mrd_t[i_t][j_t] = round(progression / nb_ops, 2)
-                        j_t += 1
-                i_t += 1
-            prs = list()
-            j = 0
-            for t in mrd_t:
-                tmp = ""
-                for s in t:
-                    tmp += str(s) + "#"
-                prs.append(tmp)
-        else:
-            prs = list()
-            tops = institution.top_entity().lines()
-            for t in tops:
-                result = list()
-                operations = t.operations()
-                nb_x = len(institution.default_period.decoup_slip()) * len(
-                    institution.default_subperiod.decoup_desc_slip())
-                if institution.default_period.m_logic_type == 3:
-                    chronogrs = ["0_9_9_9_9_", "9_0_9_9_9_", "9_9_0_9_9_", "9_9_9_0_9_", "9_9_9_9_0_"]
-                    year = request.GET.get("year")
-                    TP1 = subperiods_value(institution.default_period, int(year))
-                    TP2 = list()
-                    dic_ops = dict()
-                    for t in TP1:
-                        a = transform_to_plannify(t)
-                        TP2.append(a)
-                        for c in chronogrs:
-                            dic_ops[a + "-" + c] = {
-                                "progress": 0,
-                                "nb_ops": 0
-                            }
-                    # operations = operations.filter(m_tache_plannification__in=TP2)
-
-                    for o in operations:
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation][
-                            "progress"] += o.progression()
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation]["nb_ops"] += 1
-                    for a in TP2:
-                        for c in chronogrs:
-                            if dic_ops[a + "-" + c]["nb_ops"] > 0:
-                                tmp = str(dic_ops[a + "-" + c]["progress"] / dic_ops[a + "-" + c]["nb_ops"])
-                            else:
-                                tmp = "0"
-                            result.append(tmp)
-                    prs.append("#".join(result))
-    # progression /= len(taches)
-    data = {
-        'plannify': plannify,
-        'result': result,
-        'progression': round(progression, 2)
-    }
-    if plannify == "#":
-        data['progressions'] = prs
-    return JsonResponse(data)
-
-
-def ajax_calcul_date(request):
-    plannify = request.GET.get('plannify')
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-    tmp_val = get_period_values(periode, plannify + "_")[0]
-
-    ta1 = datetime.date(int(tmp_val[:4]), int(tmp_val[4:6]), int(tmp_val[6:8]))
-    ta2 = datetime.date(int(tmp_val[8:12]), int(tmp_val[12:14]), int(tmp_val[14:16]))
-    ta3 = ta2
-    test = ta2.isoweekday()
-    if test > 1:
-        ta2 -= datetime.timedelta(test - 1)
-        ta3 += datetime.timedelta(7 - test)
-    test_dates = list()
-    for i in range(5):
-        test_dates.append("Du " + str(ta2) + " Au " + str(ta3))
-        ta2 += datetime.timedelta(7)
-        ta3 += datetime.timedelta(7)
-    bumps1 = [int(tmp_val[:4]), int(tmp_val[4:6]) - 1, int(tmp_val[6:8])]
-    bumps2 = [int(tmp_val[8:12]), int(tmp_val[12:14]) - 1, int(tmp_val[14:16])]
-    data = {
-        'tmp_val': tmp_val,
-        'test_dates': test_dates,
-        'ta1': str(ta2),
-        'result': tmp_val
-    }
-    return JsonResponse(data)
-
-
-def delete_mul(request):
-    entities = request.POST["multi_values"]
-    hierachy = int(request.POST['hierachy'])
-    g_v = request.POST['g_v']
-    try:
-        g_v_2 = request.POST['g_v_2']
-    except:
-        g_v_2 = None
-
-
-    if g_v != "o":
-        delete_entities(entities)
-        response = '/gestionnaire/' + str(hierachy)
-        if g_v_2 is not None:
-            response = '/gestionnaire/' + str(hierachy - 1)
-            response += '/' + str(g_v_2) + '/'
-    else:
-        a = delete_operations(entities)
-        response = '/taches/' + str(a.id) + '/'
-    return redirect(response)
-
-
-@login_required(login_url='/log_account')
-def data_form(request, nature=-1, elt_id=0):
-    template = "data_form.html"
-    context = basis(request)
-    nature = int(nature)
-    context["nature"] = nature
-    context["elt_id"] = elt_id
-    periode_ok = PeriodeOk.objects.all().distinct('annee')
-    context['periode_ok'] = periode_ok
-    if nature != -1:
-        template = "data_form_plus.html"
-        dataform = DataSet.objects.filter(id=nature, m_institution=context["actual_institution"]).first()
-        context["element"] = dataform
-        if dataform != None:
-            next_nature = nature + 1
-            lines = dataform.dS_values()
-        else:
-            lines = list()
-    else:
-        next_nature = 1
-        lines = DataSet.objects.filter(m_institution=context["actual_institution"])
-        try:
-            if context["permissions"] == 0 or context["no_simple_user"] == False:
-                # role
-                role = request.user.personnel.get_function(context["actual_institution"].id).m_role
-                lines = lines.filter(m_roles=role)
-        except:
-            pass
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "dSV"
-    context["menu"] = "h"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    return render(request, template, context)
-
-
-
-
-def extra(request, name=""):
-    context = basis(request)
-    if request.user.is_authenticated:
-        template = "extra.html"
-        files = OperaFile.objects.filter(m_institution=context["actual_institution"]).select_related("m_institution")
-        bool(files)
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-    else:
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-        template = "extra.html"
-        files = OperaFile.objects.filter(is_public=1)
-        bool(files)
-    if name != None:
-        tmp1 = files.filter(m_name__contains=name)
-        tmp2 = list()  # files.filter(m_file__url__contains=name)
-        files = list()
-        for t in tmp1:
-            files.append(t)
-        for t in tmp2:
-            files.append(t)
-    paginator_o = Paginator(files, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "ex"
-    context["menu"] = "x"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def get_progressions(request):
-    list_ids = request.GET.get('list_ids').split("#")[:-1]
-    list_ids = [int(i) for i in list_ids]
-    entities = Entity.objects.filter(id__in=list_ids)
-
-    result = list()
-    data_ids = list()
-    type_Progression = request.GET.get("type_progression")
-    if type_Progression == "P":
-        for i in entities:
-            result.append(i.progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "T":
-        for i in entities:
-            result.append(i.technical_progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "F":
-        for i in entities:
-            result.append(i.finan_progression())
-            data_ids.append(str(i.id))
-    data = {
-        'result': result,
-        'ids': data_ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_indi_data(request):
-    data_id = request.GET.get('indi_id')
-    ind = Indicateur.objects.get(id=int(data_id))
-    nums = list()
-    ids = list()
-    for i in ind.indi_numerateur():
-        nums.append(str(i))
-        ids.append(i.id)
-    denums = list()
-    for i in ind.indi_denum():
-        denums.append(str(i))
-
-    period = ind.m_periodicite
-    sub_period = ind.m_sub_periodicite
-    cibles = ind.m_cibles
-    data = {
-        'nom': str(ind),
-        'nums': nums,
-        'denums': denums,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-from django.shortcuts import redirect
-from django.contrib import messages  # For displaying user messages
-
 def consult_oper(request):
     if request.method != "POST":
-        messages.error(request, "Invalid request method. Please use POST.")
+        dj_messages.error(request, "Invalid request method. Please use POST.")
         return redirect("/error_page/")  # Redirect to operations page on error
 
     try:
@@ -9038,1100 +2348,12 @@ def consult_oper(request):
         )
         save_avis.save()
 
-        messages.success(request, "Operation successfully consulted and rapport created!")
+        dj_messages.success(request, "Operation successfully consulted and rapport created!")
 
     except (ValueError, Operation.DoesNotExist):
-        messages.error(request, "Invalid operation ID or operation not found.")
+        dj_messages.error(request, "Invalid operation ID or operation not found.")
 
     return redirect("/operations/")
-
-
-
-@login_required(login_url='/log_account')
-def personnels_raci(request, name=None):
-    template = "persos_raci.html"
-    context = basis(request)
-    context['g_vs'] = 'p2'
-    context['g_v'] = 'p2_RACI'
-
-    context['searches'] = []
-    context['searches'].append({'label': 'Fonction', 'values': Role.objects.filter(
-        actual_institution=context['actual_institution']).select_related('actual_institution')})
-    context['searches'].append({'label': 'Structure', 'values': Structure.objects.filter(
-        institution=context['actual_institution']).select_related('institution')})
-
-    ents = list()
-    ieS = list(context['actual_institution'].get_entities())
-    bool(ieS)
-    # n = ieS.count()
-    j = 0
-
-    for i in ieS[:-2]:
-        if True:
-            tmp = {
-                "hierachie": i.m_hierachie,
-                "label": str(i),
-                'entities': list()
-            }
-            if j == 0:
-                tmp["entities"] = ieS[0].m_entity_type.lines()
-            ents.append(tmp)
-            j += 1
-        else:
-            pass
-    context['ents'] = ents
-
-    # context['matieres'] = ies[-2].lines()
-
-    elements = list()
-    tmps = Personnel.objects.filter()
-    for t in tmps:
-        if context['actual_institution'] in t.all_institutions():
-            elements.append(t)
-
-    akas = list()
-    tmp_perso = Personnel.objects.filter()
-    # pFs = Personnel_Function.objects.filter(m_institution=context["actual_institution"]).values("m_personnel")
-
-    if True:
-        for t in tmp_perso:
-            if context['actual_institution'] in t.all_institutions():
-                atmp = {
-                    'id': t.id,
-                    'prenom': t.prenom,
-                    'nom': t.nom,
-                    'photo': t.photo,
-                    'get_function': t.get_function(context['actual_institution'].id),
-                    'RACI_entities': t.RACI_entities()
-                }
-                akas.append(atmp)
-            # lines2.add(t)
-    else:
-        context['lines'] = lis_peros
-
-    if name != None:
-        name = name.lower()
-        tmps = akas
-        akas = list()
-        context['lines'] = list()
-        for tt in tmps:
-            ta = (tt["prenom"].lower() + tt["nom"].lower()).split(" ")
-            for t in ta:
-                if name in str(t):
-                    akas.append(tt)
-                    break
-
-    paginator_o = Paginator(akas, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-
-
-def data_sets_design(request, dS_id):
-    data_set = DataSet.objects.get(id=dS_id)
-    template = "data_sets_design.html"
-    context = basis(request)
-    context["dataset"] = data_set
-    context["design"] = 1
-    return render(request, template, context)
-
-
-# def ajax_form(request):
-#     dF = DataSet.objects.get(id=int(request.GET.get("id_dataset")))
-#     # dF = indicateur.dataset()
-#     structures = list()
-#     structure_id = list()
-#     for s in dF.m_structures.filter():
-#         structures.append(str(s))
-#         structure_id.append(s.id)
-#     data = {
-#         'periode': dF.periodicite_id,
-#         'subperiode': dF.m_sub_periode,
-#         'structures': structures,
-#         'structures_id': structure_id,
-#         'form': dF.m_formulaire
-#     }
-#     return JsonResponse(data, safe=False)
-
-
-def ajax_hiera_struc(request):
-    institution = request.GET.get("institution")
-    logic_strc = request.GET.get("logic_strc")
-    m_institution = Institution.objects.get(id=int(institution))
-    elt_logic = ""
-    for e in logic_strc.split("|")[:-1]:
-        a = e.split("#")
-        if len(a) > 1:
-            elt_logic += a[1] + "|"
-        else:
-            elt_logic += a[0] + "|"
-    structures = Structure.objects.filter(institution=m_institution, values_hierachy__contains=elt_logic)
-    data = {
-        'ids': list(),
-        'names': list()
-    }
-    data["nb_s"] = elt_logic
-    for s in structures:
-        data["ids"].append(s.id)
-        data["names"].append(str(s))
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user(request):
-    type_RACI = request.GET.get("type_RACI")
-    perso = request.GET.get("perso")
-    institution = request.GET.get("institution")
-    entity_filter = request.GET.get("entity_filter")
-
-    data = dict()
-    if type_RACI == "1":
-        personnel = Personnel.objects.get(id=int(perso))
-        rEL = list()
-        data["elts"] = list()
-        data["elts_id"] = list()
-        data["elts_hierachy"] = list()
-
-        if entity_filter not in ["0", None]:
-            entity_filter = int(entity_filter)
-            pR = PersonnelRACI.objects.get(id=entity_filter)
-            data["elt_actu_id"] = str(pR.m_entity)
-            data["elt_actu"] = pR.m_entity.id
-        else:
-            data["elt_actu_id"] = "#"
-            data["elt_actu"] = "#"
-
-        for p in personnel.get_function(institution).m_role.entity_levels():
-            rEL.append(str(p))
-            data["elts_hierachy"].append(p.m_hierachie)
-            tmp_elt = list()
-            tmp_id = list()
-            for p2 in p.m_entity_type.lines():
-                tmp_elt.append(str(p2))
-                tmp_id.append(int(p2.id))
-            data["elts"].append(tmp_elt)
-            data["elts_id"].append(tmp_id)
-        data["roles"] = rEL
-    # data["test_rEL"] = rEL
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user_manage(request):
-    menu = request.GET.get("menu")
-    # entity = Entity.objects.get(id=int(request.GET.get("entity")))
-    if menu == "o":
-        tache = Tache.objects.get(id=int(request.GET.get("entity")))
-        perRACI = tache.personnelRACI()
-        data = {
-            "responsable": perRACI["responsable"],
-            "accounted": perRACI["accounted"],
-            "consulted": perRACI["consulted"],
-            "informed": perRACI["informed"],
-            "test": ""
-        }
-        allis = ["responsable", "accounted", "consulted", "informed"]
-        for s in tache.sup_hierachie():
-            all_none = False
-            perRACI = s.personnelRACI()
-            for al in allis:
-                data["test"] += str(perRACI[al]) + "#"
-                if data[al] == [None]:
-                    all_none = True
-                    if perRACI[al] != [None]:
-                        data[al] = perRACI[al][1].id
-                if all_none == False:
-                    break
-    return JsonResponse(data, safe=False)
-
-
-def assign_RACI(request):
-    personnel = Personnel.objects.get(id=int(request.POST["perso_assign"]))
-    values_assign = request.POST["values_assign"].split("$")
-    try:
-        operations_check = request.POST["operations_recursive"]
-    except:
-        operations_check = None
-    for v in values_assign[:-1]:
-        # entity = Entity.objects.get(id=int(v.split("#")[0]))
-        entity = int(v.split("#")[0].replace("'", ""))
-        entity = Entity.objects.get(id=entity)
-        raci_role = v.split("#")[1]
-        if "1" in raci_role:
-            if operations_check != None:
-                operations = entity.operations()
-                rs = raci_role.split("|")
-                for o in operations:
-                    if rs[0] == "1":
-                        o.personnel = personnel
-                    if rs[1] == "1":
-                        o.accountable = personnel
-                    if rs[2] == "1":
-                        o.consulted = personnel
-                    if rs[3] == "1":
-                        o.informed = personnel
-                    o.save()
-            pR = PersonnelRACI(m_personnel=personnel, m_entity=entity, m_roles=raci_role)
-
-            pR.save()
-    return redirect("/personnels_raci/")
-
-
-def print_pdf(request):
-    name_pdf = request.GET.get("name_pdf")
-    html = request.GET.get("html")
-    html = html.replace("<table", "<table border='1' width='100%' cellpadding='5px'")
-    html = html.replace("<td", "<td width='100' ")
-    html = html.replace("<th", "<th width='100' ")
-
-    data = dict()
-
-    class MyFPDF(FPDF, HTMLMixin):
-        pass
-
-    pdf = MyFPDF()
-    pdf.add_page()
-    pdf.write_html(html)
-    pdf.output('html3.pdf', 'F')
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def List(request):
-#     template = "tache_non.html"
-#     operation = Operation.objects.all()
-#     count = Operation.objects.count()
-#     context = basis(request)
-#     context["operation"] = operation
-#     context["count"] = count
-#     return render(request, template, context)
-
-
-# def taches_effectuee(request):
-#     template = "tache_effectuee.html"
-#     operation_detail = OperationDetails.objects.all()
-#     context = basis(request)
-#     context['operation_detail'] = operation_detail
-#     return render(request, template, context)
-
-
-def Avis(request, id):
-    #  template="avis_raci.html"
-    operation_historic = HistoricRACI.objects.all()
-    operation = Operation.objects.get(id=id)
-    context = basis(request)
-    context['operation_historic'] = operation_historic
-    operation_rapport = operation.get_operation_details_invalid().last()
-    context["operation_rapport"] = operation_rapport
-    try:
-        operation = Operation.objects.get(id=id)
-        context['operation'] = operation
-    except Operation.DoesNotExist:
-        context['error_message'] = ""
-    return render(request, "avis_raci.html", context)
-
-
-def recuperer_personnel(request):
-    result = Personnel.objects.filter(id=request.POST.get('mail')).values('nom', 'prenom', 'tel').first()
-    if result is not None:
-        return JsonResponse(result)
-    else:
-        return JsonResponse({'error': 'Aucun enregistrement trouve'})
-
-
-def design_form(request):
-    context = basis(request)
-    if request.method == "POST":
-        form_name = request.POST['form_name']
-        elements = request.POST.getlist('element')
-        indicateurs = request.POST.getlist('indicateur')
-        periode = request.POST['periode']
-        sub_periode = request.POST['sub_periode']
-        actual_institution = context['actual_institution'].id
-        role = request.POST.getlist('role')
-        structure = request.POST.getlist('structure')
-        # print("role:",role)
-        # print("structure:",structure)
-        # print("indicateur:",indicateurs)
-        dS = DataSet.objects.create(m_name=form_name, m_periode=periode, m_sub_periode=sub_periode,
-                                    m_institution_id=actual_institution)
-
-        dS.save()
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_dataelements.set(elements)
-        dS.m_roles.set(role)
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_structures.set(structure)
-        responsemndjn = "/data_sets/design/" + str(dS.id) + "/"
-        return redirect(responsemndjn)
-
-
-# def edit_dataset(request, id=0):
-#     context = basis(request)
-#     data_set = DataSet.objects.get(id=id)
-#     context['data_set'] = data_set
-#     indicateurs = Indicateur.objects.filter(m_institution=context["actual_institution"])
-#     template = "data_sets_edit.html"
-#     context["dataelts"] = DataElement.objects.filter(m_institution=context["actual_institution"])
-#     context["indicateurs"] = indicateurs
-#     context["menu"] = "h"
-#     if id != 0:
-#         dataset = DataSet.objects.get(id=int(id))
-#         context["dataset"] = dataset
-
-#     return render(request, template, context)
-
-
-def count_operations(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count = Operation.objects.filter(m_institution_id=actual_institution, etat="0").count()
-    return JsonResponse({'count': count})
-
-
-def count_tache_consulted(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    count_tache_consulted = Operation.objects.filter(perso=personnel_id, etat="0").count()
-    return JsonResponse({'count_tache_consulted': count_tache_consulted})
-
-
-def count_informed(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count_informed = OperationDetails.objects.filter(request.user.personnel == personnel.id, etat="2").count()
-
-    return JsonResponse({'count_informed': count_informed})
-
-
-# def Avis_informed(request, id=0):
-#     context = basis(request)
-#     template = "avis_informed.html"
-#     operation = Operation.objects.get(id=int(id))
-#     context['operation'] = operation
-#     operation_historic = HistoricRACI.objects.all()
-#     context['operation_historic'] = operation_historic
-#     operation_rapport = operation.get_operation_details_invalid().last()
-#     context["operation_rapport"] = operation_rapport
-#     return render(request, template, context)
-
-
-# def tache_consulted(request):
-#     context = basis(request)
-#     atual_institution = context['actual_institution']
-#     operation = Operation.objects.all()
-#     context['operation'] = operation
-#     template = "tache_consulted.html"
-#     return render(request, template, context)
-
-
-
-
-
-# def count_persos(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-
-#     count_persos = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="2").count()
-#     return JsonResponse({'count_persos': count_persos})
-
-
-# def count_accountable(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-#     operation = Operation.objects.all()
-#     m_operation_consulted = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-#     return JsonResponse({'m_operation_consulted': m_operation_consulted})
-
-
-def count_effectuee(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    operation = Operation.objects.all()
-    count_effect = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-    return JsonResponse({'count_effect': count_effect})
-
-
-# -*- coding: utf-8 -*-
-from asgiref.sync import sync_to_async
-
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.core.paginator import Paginator
-from django.contrib.auth import authenticate, login, logout
-
-from django.core.mail import send_mail, send_mass_mail
-from django.conf import settings
-from django.core.mail import EmailMessage, EmailMultiAlternatives
-from django.core.cache import cache
-from django.views.decorators.cache import cache_page
-
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.db.models import ProtectedError
-from django.contrib.auth.decorators import login_required
-
-from .models import *
-
-import os
-import datetime
-
-
-
-
-@login_required(login_url='/log_account')
-def contact(request):
-    template = "contact.html"
-    context = {
-        'edit': 0
-    }
-    return render(request, template, context)
-
-
-def edit_institution(request, institution_id):
-    template = "institution_admin.html"
-    context = {
-        'edit': 1,
-        'institution': Institution.objects.get(id=int(institution_id))
-    }
-    return render(request, template, context)
-
-
-def save_edit_institution(request):
-    nom = request.POST["nom"]
-    code = request.POST["code"]
-    try:
-        file = request.FILES["file"]
-    except:
-        file = None
-
-    insti_id = int(request.POST['insti_id'])
-    institution = Institution.objects.get(id=insti_id)
-    institution.sigle = code
-    institution.nom = nom
-    if file != None:
-        institution.img = file
-    institution.save()
-    return redirect('/')
-
-
-# def save_institution(request):
-#     nom = request.POST["nom"]
-#     url= request.POST['url']
-#     response = redirect("/")
-#     try:
-#         code = request.POST["code"]
-#     except:
-#         code = nom
-#     try:
-#         image = request.FILES["file"]
-#     except:
-#         image = OperaFile.objects.filter(m_name="IDF").first().m_file  # Instituti Defaut FIle
-#     try:
-#         desc = request.POST['desc']
-#     except:
-#         desc = " "
-#     try:
-#         app_code = request.POST['app_code']
-#     except:
-#         app_code = "#"
-#     # Informations Savers
-#
-#     owner = Owner.objects.filter(m_code=app_code).first()
-#     if owner == None:
-#         response = specific_log(request, 2)
-#     else:
-#         nb_institutions = owner.nb_institutions()
-#         if (owner.m_bought == False and nb_institutions == 0) or (
-#                 owner.m_bought == True and nb_institutions <= owner.m_type):
-#             institution = Institution(sigle=code, nom=nom, img=image,url=url)
-#             institution.owner = owner
-#             institution.save()
-#             owner.m_user.personnel.actual_institution = institution
-#             owner.m_user.personnel.save()
-#             try:
-#                 check_mail = request.POST['check_mail']
-#             except:
-#                 check_mail = False
-#             if check_mail == True:
-#                 owner.m_mail_notified = True
-#                 owner.save()
-#             # owner.save()
-#             if request.user.is_authenticated == False:
-#                 user = owner.m_user
-#                 login(request, user)
-#
-#             # tache hierachy modifier
-#             entity = EntityType(m_nom="Projet")
-#             entity.m_fields = "Nom du Projet|Objectif du Projet|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=0)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#             # Tache Launcher
-#             entity = EntityType(m_nom="Tache")
-#             entity.is_tache = True
-#             entity.m_fields = "Nom de la Tache|Objectif de la Tache|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=1)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#
-#             personnel = Personnel.objects.get(bd_user__id=request.user.id)
-#             role = Role(nom="Administrateur " + str(institution), description="Supervise la Plateforme",
-#                         actual_institution=institution, permissions=100)
-#             role.save()
-#             function = Personnel_Function(m_institution=institution, m_personnel=personnel, m_role=role)
-#             function.save()
-#             role = Role(
-#                 nom=" " + str(
-#                     institution),
-#                 description="",
-#                 actual_institution=institution, permissions=0)
-#             role.save()
-#
-#             # Initialisation des Structures
-#             structure = Structure(nom=institution.sigle, designation=institution.nom)
-#             structure.institution = institution
-#             structure.save()
-#             pers_struc = Personnel_Structure(m_personnel=personnel, m_structure=structure)
-#             pers_struc.save()
-#
-#             # Initialisation des Periodes
-#             configurations_periodes = Periode.objects.filter(m_initial=True)
-#             for p in configurations_periodes:
-#                 per = Institution_Periodes(m_periode=p, m_institution=institution, m_default=True)
-#                 per.save()
-#             institution.default_period = configurations_periodes.last()
-#             institution.default_subperiod = institution.default_period.sub_periods().first()
-#             institution.save()
-#         else:
-#             request.session['too_much_ins'] = 1
-#             response = redirect('/log_account/')
-#     return response
-
-
-def set_default_period(request, period=0, sub_period="#"):
-    # r_institution = request.COOKIES['institution']
-    r_institution = request.user.personnel.actual_institution
-    if int(period) != 0:
-        r_periode = Periode.objects.get(id=int(period))
-        r_institution.default_period = r_periode
-        r_institution.default_subperiod = r_periode.sub_periods().last()
-    if sub_period != "#":
-        r_sub_period = SubPeriode.objects.get(id=int(sub_period))
-        r_institution.default_subperiod = r_sub_period
-    r_institution.save()
-    return redirect('/configurations/')
-
-
-def authorized_institutions(request):
-    if request.user.is_staff:
-        institutions = Institution.objects.filter()
-    else:
-        institutions = [request.user.personnel.get_institution]
-    return institutions
-
-
-
-
-def agenda(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def log_account(request):
-    template = "login.html"
-    context = dict()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-            request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['new_user'] == 1:
-            # request.session['new_user'] = 0
-            animate = 1
-            context['new_user'] = animate
-            request.session['new_user'] = 0
-    except:
-        pass
-    try:
-        context['bad_log'] = (request.session['bad_log'] != None and request.session['try_log'] != None)
-        request.session['try_log'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-
-
-def index(request, nature=-1):
-    if request.user.is_authenticated:
-
-        return index_log(request, nature)
-    else:
-        context = dict()
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-
-        template = "presentation.html"
-        # context['temoignages'] = Temoignage.objects.filter()[:3]
-        context['institution_count'] = Institution.objects.count()
-        context['projet_count'] = 0
-        tmp1 = InsitutionEntities.objects.filter(m_hierachie=1)
-        for t in tmp1:
-            context['projet_count'] += t.m_entity_type.lines().count()
-        context['operations_count'] = Operation.objects.count()
-        context['personnel_count'] = Personnel.objects.count()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-        # request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['assistance'] == 1:
-            context['assist_send'] = True
-            request.session['assistance'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-def bad_auth(request):
-    template = "bad_auth.html"
-    context = {
-        'error': "Erreur au niveau de l'Adresse/Mot de Passe"
-    }
-    return render(request, template, context)
-
-
-def main(request, menu_main=0):
-    template = "main.html"
-    if menu_main == 1:
-        template = "presentation_framework.html"
-    elif menu_main == 2:
-        template = "presentation_documentation.html"
-    docus = OperaFile.objects.filter(m_category="DOC")
-    apps = OperaApp.objects.filter()
-    context = {
-        "docus": docus,
-        "apps": apps
-    }
-    return render(request, template, context)
-
-
-def gestionnaire_search(request):
-    generator = request.POST['generator']
-    name = request.POST['search']
-    if generator == '0':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = gestionnaire(request, hierachy, gest, name)
-    elif generator == 'o':
-        gest = int(request.POST['gest'])
-        response = ges_taches(request, gest, None, name)
-    elif generator == 's':
-        response = structures(request, name)
-    elif generator == 'r':
-        response = roles(request)
-    elif generator == 'p':
-        response = personnels(request, name)
-    elif generator == 'i2':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = evaluer(request, hierachy, gest, name)
-    elif generator == "ex":
-        response = extra(request, name)
-    elif generator == "dSV":
-        pass
-    return response
-
-
-# @cache_page(60 * 15)
-# @login_required(login_url='/log_account')
-# def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, periode=None, enums="#"):
-#     tmp_gest_val = gest_val
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     bool(actual_institution)
-
-#     context['base_img_val'] = context['actual_institution'].img.url
-
-#     if int(gest_val) == -1:
-#         gest_val = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_hierachie
-#         bool(gest_val)
-#         tmp_gest_val = gest_val
-#     try:
-#         entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,
-#                                                    m_institution=actual_institution).select_related(
-#             'm_institution').first().m_entity_type
-#     except:
-#         entity = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_entity_type
-
-#     is_tache = False
-#     context['is_sub_tache'] = False
-#     context['detail_g_v'] = False
-#     context['sup_hierachy'] = list()
-#     if gest_id != 0:
-#         # gest_val = str(int(gest_val) + 1)
-#         # entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,m_institution=context['actual_institution']).first().m_entity_type
-#         sup_entity = Entity.objects.filter(id=gest_id).first()
-#         if sup_entity != None:
-#             lines = sup_entity.sub_entities()
-#         else:
-#             lines = list()
-#         tmp_gest_val = str(int(gest_val) + 1)
-#         sub_type = InsitutionEntities.objects.filter(m_hierachie=tmp_gest_val,
-#                                                      m_institution=context['actual_institution']).select_related(
-#             'm_institution').first()
-
-#         if context["permissions"] <= 0 and sup_entity in context["my_entities"]:
-#             context["autoE"] = 1
-#         elif context["permissions"] <= 0:
-#             for t in sup_entity.sup_hierachie():
-#                 if t in context["my_entities"]:
-#                     context["autoE"] = 1
-#                     break
-#         if sub_type != None:  # Ce n'est pas une tache
-#             sub_type = sub_type.m_entity_type
-#             fields = sub_type.fields()
-#             context['is_sub_tache'] = sub_type.is_tache
-#             context['sub_entity'] = sub_type
-#             context['base_val'] = sup_entity
-#             context['sub_entities'] = sup_entity.sub_entities()
-#             context['gest_id'] = gest_id
-#             context['objects_field'] = sub_type.objects_field()
-#             context['calculates_field'] = sub_type.calculates_field()
-#             if sup_entity != None:
-#                 if sup_entity.m_type_entity.is_pic_represented == True and sup_entity.m_pic_represented != None:
-#                     try:
-#                         context['base_img_val'] = sup_entity.m_pic_represented.url
-#                     except:
-#                         pass
-#             actu_entity = sub_type
-#         else:
-#             is_tache = True
-#             fields = list()
-#             actu_entity = entity
-#         context['detail_g_v'] = True
-#     else:
-#         actu_entity = entity
-#         enmPT = actu_entity.enum_fields()['result']
-#         """
-# 		test_PT = dict()
-# 		for e in enmPT:
-# 			test_PT[e['name']] = e['lines']
-# 		"""
-#         lines = entity.lines()
-#         is_tache = entity.is_tache
-#         fields = entity.fields()
-#         context['objects_field'] = entity.objects_field()
-#         context['calculates_field'] = entity.calculates_field()
-
-#     if name != None:
-#         tmp = list()
-#         for l in lines:
-#             if name in l.get_name():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if structure != None:
-#         tmp = list()
-#         for l in lines:
-#             if l.structure == structure:
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if periode != None:
-#         tmp = list()
-#         for l in lines:
-#             if periode in l.plannification():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     context['is_tache'] = is_tache
-#     context['hierachy'] = int(tmp_gest_val)
-#     context['next_hierachy'] = int(tmp_gest_val) + 1
-#     context['gest_val'] = int(gest_val)
-#     context['entity'] = entity
-#     context['actu_entity'] = actu_entity
-#     context['sup_zone'] = entity.sup_entity(actual_institution.id)
-#     context['fields'] = fields
-#     # context['lines'] = lines
-#     context['menu'] = 'g'
-#     paginator_o = Paginator(list(lines), 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-
-#     if int(tmp_gest_val) > 0 and gest_id != 0:
-#         context['sup_hierachy'] = sup_entity.sup_hierachie()
-
-#     if (int(tmp_gest_val) - 1 > 0) and InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                          m_institution=context[
-#                                                                              'actual_institution']).select_related(
-#             'm_institution').first() == None:
-#         context['none_search'] = True
-#     else:
-#         context['first_sup_search'] = True
-
-#     if tmp_gest_val == '0' and entity.m_enum_values in ["", None]:
-#         context['none_search'] = True
-#     context['searches'] = list(InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                  m_institution=context[
-#                                                                      'actual_institution']).select_related(
-#         'm_institution'))
-#     """
-# 	if is_tache or context['is_sub_tache']:
-# 		context['searches'].append({'label':'Structure','code':'s','values':context['structures']})
-# 	"""
-#     try:
-#         if context['base_val'] != None:
-#             taches = list()  # context['base_val'].taches()
-#             struc = set()
-#             for t in taches:
-#                 struc.add(t.structure)
-
-#             context['structures_not_null'] = struc
-#     except:
-#         pass
-#     try:
-
-#         if context["entity_manage"] != None:
-#             context["not_add"] = 1
-#             entityd = Entity.objects.get(id=context['base_val'].id)
-#             if entityd in context["my_entities"]:
-
-#                 if context["role"].m_role.permissions >= 0:
-#                     context["permissions"] = 0
-#                 if context["permissions"] >= 0:
-#                     request.session["permissions_valider"] = True
-#             else:
-#                 if request.session["permissions_valider"] == True:
-#                     pass  # context["permissions"] = -100
-#     except:
-#         pass
-#     if context['permissions'] < 0:
-#         template = "entities_simple_user.html"
-#         try:
-#             if context['base_val'].id == context['entity_manage'].id:
-#                 context["auto_simple"] = 1
-#         except:
-#             pass
-#     else:
-#         if is_tache or context['is_sub_tache'] == True:
-#             template = "taches.html"
-#             context['structures'] = Structure.objects.filter(institution=context['actual_institution']).select_related(
-#                 'institution')
-#         else:
-#             template = "entities.html"
-
-#     if enums != "#":
-#         context['da_enums'] = enums
-#     if is_tache and gest_id != 0:
-#         response = redirect('/taches/' + str(gest_id) + '/')
-#     else:
-#         response = render(request, template, context)
-#     return response
-
-
-@login_required(login_url='/log_account')
-def messengers(request):
-    context = basis(request)
-    template = "messengers.html"
-    return render(request, template, context)
-
-
-# @cache_page(60 * 15)
-def ges_taches(request, tache_id, arg_period=None, search=None):
-    context = basis(request)
-    base_val = Tache.objects.get(id=int(tache_id))
-    lines = Operation.objects.filter(tache=base_val).select_related('tache')
-    lines_tache = lines
-    context['sup_hierachy'] = base_val.sup_hierachie()
-
-    if search != None:
-        tmp = lines
-        lines = list()
-        for l in tmp:
-            if search in str(l):
-                lines.append(l)
-    context['arg_period'] = arg_period
-    if arg_period != None:
-        periodes = base_val.plan_months()
-        prd = periodes[(arg_period - 1)]
-        context['periodes'] = prd
-        lines = lines.filter(m_tache_plannification=prd)
-        context['test'] = list()
-        actual_institution = context['actual_institution']
-        week = list()
-        for t in actual_institution.default_subperiod.decoup_desc_slip2():
-            week.append({'per': t, 'val': list()})
-        for l in lines:
-            ps = l.periodes()
-            t_ps = ps.desc_split()
-            i_p = 0
-            for t in t_ps:
-                if int(t) == 0:
-                    week[i_p]['val'].append(l)
-                    break
-                i_p += 1
-        context['test'] = week
-
-    context['none_search'] = True
-    context['entity'] = base_val.m_type_entity
-    context['base_val'] = base_val
-    context['sub_entity'] = context['actual_institution'].operations_name
-    tmp_perso = Personnel.objects.filter()
-    context['personnels'] = set()
-    for t in tmp_perso:
-        if context['actual_institution'] in t.all_institutions():
-            context['personnels'].add(t)
-    context['roles'] = Role.objects.filter(actual_institution=context['actual_institution']).select_related(
-        'actual_institution')
-    plan = base_val.plannification()
-    if plan != None:
-        context['searches'] = [{'label': '', 'values': base_val.plannification().table(), 'not_filter': True}]
-    else:
-        context['searches'] = [{'label': '', 'values': ["Aucune Valeur"], 'not_filter': True}]
-    context['g_v'] = 'o'
-    context['menu'] = 'go'
-    base_valE = Entity.objects.get(id=base_val.id)
-
-    if context["permissions"] <= 0 and base_valE in context["my_entities"]:
-        context["autoE"] = 1
-    elif context["permissions"] <= 0:
-        for t in base_val.sup_hierachie():
-            if t in context["my_entities"]:
-                context["autoE"] = 1
-                break
-
-    if context['permissions'] < 0:
-        template = "operations_simple_user.html"
-        if context['base_val'].id == context['entity_manage'].id:
-            context["auto_simple"] = 1
-            lines = lines_tache
-    else:
-        if arg_period is None:
-            template = "operations.html"
-        else:
-            template = "operations_periodes.html"
-
-    paginator_o = Paginator(lines, 12)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['lines'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    # context['roles_RACI'] =
-    try:
-        if request.session["permissions_valider"] == True:
-            context["permissions"] = 0
-            context["not_add"] = 1
-    except:
-        pass
-    return render(request, template, context)
-
-
-def structure_hie(request):
-    return structures(request, None, 1)
-
-#
-# def structures(request, name=None, hierachie=None):
-#     template = "structure.html"
-#     context = basis(request)
-#     context['entity'] = str(context['actual_institution'].default_struc_name)
-#     context['lines'] = Structure.objects.filter(institution=context['actual_institution']).select_related('institution')
-#     if name != None:
-#         context['lines'] = context['lines'].filter(nom__contains=name)
-#     context['fields'] = ['Logo', 'Nom',
-#                          '',
-#                          'Responsable', 'Total : ' + str(context['actual_institution'].last_entity())]
-#     context['menu'] = 's'
-#     context['personnels'] = Personnel.objects.filter(actual_institution=context['actual_institution']).select_related(
-#         'actual_institution')
-#     context['g_v'] = 's'
-#     context['none_search'] = True
-#     if hierachie != None:
-#         stH = context["actual_institution"].Structure_Hierachy()
-#         vals = ""
-#         for s2 in stH:
-#             s3 = s2.m_levels_fields.split("|")[:-1]
-#             for s in s3:
-#                 vals += str(request.POST[s]) + "|"
-#         tmp = vals.split("#")
-#         re = ""
-#         for tm in tmp:
-#             re += tm.split("|")[0] + "|"
-#         vals = re
-#         context['vals'] = vals
-#         context['lines'] = context['lines'].filter(values_hierachy__contains=vals)
-#         context["stH"] = stH[0].m_levels_fields
-#     return render(request, template, context)
-
-
-def structure_details(request, structure_id=0):
-    template = "structure_details.html"
-    context = basis(request)
-    structure = Structure.objects.get(id=int(structure_id))
-    entity = context['actual_institution'].last_entity()
-    lines = Tache.objects.filter(structure=structure).select_related('structure')
-
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    fields = entity.fields()
-
-    context['structure'] = structure
-    context['base_val'] = structure
-    # context['gest_id']=gest_id
-    context['entity'] = entity
-    context['sub_entity'] = entity
-    context['objects_field'] = entity.objects_field()
-    context['fields'] = fields
-    context['is_tache'] = True
-    return render(request, template, context)
-
-import unicodedata
-from django.db.models import Count, Q
 
 
 # ---------- Outils (← ajout) ----------
@@ -10327,2828 +2549,6 @@ def personnels(request, name=None, lis_peros=None):
     return render(request, template, context)
 
 
-def filter_perso(request, structure_id=0, role_id=0):
-    if structure_id == 0:
-        structure = request.POST["Structure"]
-        tds = structure
-        if str(structure) != '0':
-            structure = Structure.objects.get(id=int(structure))
-    else:
-        structure = Structure.objects.get(id=structure_id)
-
-    if role_id == 0:
-        role = int(request.POST["Fonction"])
-        if str(role) != '0':
-            role = Role.objects.get(id=role)
-    else:
-        role = Role.objects.get(id=role_id)
-    personnel = Personnel.objects.filter()
-    context = basis(request)
-    result = list()
-    if structure != '0':
-        for p in personnel:
-            if p.get_structure() != None and p.get_structure().m_structure == structure:
-                result.append(p)
-    if role != '0':
-
-        if structure == '0':
-            tmp = personnel
-        else:
-            tmp = result
-        result = list()
-        for p in tmp:
-
-            if p.get_function() != None and p.get_function().m_role == role:
-                result.append(p)
-    return personnels(request, None, result)
-
-
-def gestionnaire_id(request, gest_val, gest_id):
-    pass
-
-
-# def log(request, out=False):
-#     if out == False:
-#         response = "/log_account/"
-#         result = False
-#         try:
-#             request.session['bad_log'] += 1
-#             if request.session['bad_log'] > 0:
-#                 response = "/bad_auth/"
-#         except:
-#             request.session['bad_log'] = 1
-#             request.session['try_log'] = True
-#         r_email = request.POST['email']
-#         r_password = request.POST['password']
-#         users = User.objects.filter(email=r_email)
-#         r_username = User.objects.filter(email=r_email).last()
-#         if r_username != None:
-#             r_username = r_username.username
-#             user = authenticate(username=r_username, password=r_password)
-#             if user:
-#                 login(request, user)
-#                 result = True
-#                 response = "/"
-#             else:
-#                 if users.count() > 2:
-#                     for u in users:
-#                         r_username = u.username
-#                         u_tmp = authenticate(username=r_username, password=r_password)
-#                         if u_tmp:
-#                             login(request, u_tmp)
-#                             result = True
-#                             response = "/"
-#             request.session['logged'] = 1
-#             request.session['bad_log'] = None
-#     else:
-#         logout(request)
-#         response = "/"
-#     return redirect(response)
-
-
-def specific_log(request, type_view=0):
-    template = "specific_log.html"
-    context = {
-
-    }
-    if type_view == 2:
-        context['specific'] = 0  # Not Code
-    return render(request, template, context)
-
-
-
-
-# def save_entity_value(request):
-#     institution = int(request.POST['institution'])
-#     hierachie = int(request.POST['hierachie'])
-#     if hierachie != -1:
-#         type_entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution__id=institution).first()
-#     else:
-#         type_entity = InsitutionEntities.objects.filter(m_institution__id=institution).last()
-#     type_entity = type_entity.m_entity_type
-#     fields_value = request.POST['fields']
-#     edit_or_create = request.POST['edit_or_create']
-
-#     is_tache = request.POST['is_tache']
-#     if is_tache == 'True':
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Tache.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Tache(m_value_fields=fields_value, m_type_entity=type_entity)
-#         structures_list = request.POST['structures_list']  # getFieldValues()
-#         structures_roles = request.POST['structures_roles']
-#         try:
-#             entity.montant = float(request.POST["finances"])
-#         except:
-#             pass
-#         entity.save()
-#         r_struc = list()
-#         tmp_struc = list()
-#         r_roles = structures_roles
-#         r_roles = r_roles.split('\n')
-#         i = 0
-
-#         for s in structures_list.split('|')[:-1]:
-#             if s not in tmp_struc:
-#                 tmp_struc.append(s)
-#         for s in tmp_struc:
-#             r_struc.append(Structure.objects.get(id=int(s)))
-#         r_struc.sort(key=lambda x: x.nom)
-#         try:
-#             if edit_or_create == 'e':
-#                 for s in entity.structures.filter():
-#                     s.delete()
-#             for s in r_struc:
-#                 if s == 0:
-#                     pass
-#                 else:
-#                     r_str = StructureRole(m_structure=s, m_role=r_roles[i])
-#                     r_str.save()
-#                     entity.structures.add(r_str)
-#                     i += 1
-#             entity.structure = entity.structures.first().m_structure  # next(iter(r_struc)).m_structure
-#         except:
-#             pass
-
-#         entity.save()
-#         calendar = request.POST['calendar_selected']
-#         periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-#         if edit_or_create == 'e' and calendar != "#":
-#             plani_tche = TachePlannify.objects.filter(m_tache=entity)
-#             for p in plani_tche:
-#                 p.delete()
-#         if calendar != "#":
-#             plani_tche = TachePlannify(m_tache=entity, m_planify=calendar, m_periode=periode)
-#             plani_tche.save()
-#             set_pv_tp(plani_tche)
-#     else:
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Entity.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Entity(m_value_fields=fields_value, m_type_entity=type_entity)
-#         entity.save()
-#     try:
-#         sup_entity = request.POST['sup_entity']
-#     except:
-#         sup_entity = None
-#     # relations_entities
-#     if sup_entity != None:
-#         sup_entity = Entity.objects.get(id=int(sup_entity))
-
-#         if edit_or_create == 'e':
-#             delete_hierachie = EntityHierachie.objects.filter(m_sub_entity=entity).first()
-#             if delete_hierachie != None:
-#                 delete_hierachie.delete()
-#         entity_hierachie = EntityHierachie(m_sub_entity=entity, m_sup_entity=sup_entity)
-#         entity_hierachie.save()
-
-#     # Image de Couverture
-#     try:
-#         entity.m_pic_represented = request.FILES["cover_img"]
-#         entity.save()
-#     except:
-#         pass
-
-#     i_f = 0
-#     fields_name = entity.m_type_entity.fields()
-#     for f in entity.m_type_entity.type_fields():
-#         if f in ['file', 'image']:
-#             try:
-#                 eF = EntityFile(m_entity=entity, m_field=f, m_file=request.FILES[fields_name[i_f]])
-#                 eF.save()
-#                 entity.set_value(fields_name[i_f], str(eF.id))
-#             except:
-#                 entity.set_value(fields_name[i_f], str("Aucun Fichier"))
-#             entity.save()
-#         i_f += 1
-#     base_val = request.POST["base_val"]
-
-#     # Enumerations Values
-#     split_extras1(entity)  # Clean the Error Files
-
-#     if base_val not in ['', ' ', '0', None]:
-#         response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-#     else:
-#         response = "/gestionnaire/" + str(hierachie) + "/"
-#     response = redirect(response)
-#     return response
-
-
-# def save_gestion(request):
-#     context = basis(request)
-#     generator = request.POST['generator']
-#     edit_or_create = request.POST['edit_or_create']
-#     try:
-#         r_redirect = request.POST['redirect']
-#     except:
-#         pass
-#     if generator == 'i':
-#         r_sigle = request.POST['sigle']
-#         r_nom = request.POST['nom']
-#         r_image = request.FILES['image']
-#         institution = Institution(sigle=r_sigle, nom=r_nom, img=r_image)
-#         institution.save()
-#         response = "/gestionnaire/i/"
-#     elif generator == 'eD':
-#         r_nom = request.POST['nom']
-#         # r_fields_type = request.POST['fields_type']
-#         # r_fields = request.POST['fields']
-#         r_domain_type = request.POST['domain_type']
-#         r_value_type = request.POST['value_type']
-#         r_aggregation_type = request.POST['aggregation_type']
-#         r_description = request.POST['description']
-#         try:
-#             r_null_conserv = request.POST['null_conserv']
-#         except:
-#             r_null_conserv = 0
-#         try:
-#             r_fill_valid = request.POST['fill_valid']
-#         except:
-#             r_fill_valid = 0
-#         try:
-#             r_logo = request.FILES['logo']
-#         except:
-#             r_logo = None
-#         r_default_value = request.POST["default_value"]
-
-#         dE = DataElement(m_name=r_nom)
-#         if r_logo != None:
-#             m_logo = r_logo
-#         dE.m_domain_type = r_domain_type
-#         dE.m_value_type = r_value_type
-#         dE.m_aggregation_type = r_aggregation_type
-#         dE.m_description = r_description
-
-#         try:
-#             if int(r_null_conserv) == 1:
-#                 dE.is_zero_collect = True
-#         except:
-#             dE.is_zero_collect = False
-#         try:
-#             if int(r_fill_valid) == 1:
-#                 if request.POST['default_value'] == None:
-#                     tmp = 0
-#                 else:
-#                     tmp = request.POST['default_value']
-#                 dE.m_default_value = int(tmp)
-#         except:
-#             dE.m_default_value = None
-#         actual_institution = context['actual_institution']
-#         dE.m_institution = actual_institution
-#         dE.save()
-#         response = "/dataelts/"
-#     elif generator == 'a0':
-#         r_user = User.objects.get(id=int(request.POST['user']))
-#         r_message = request.POST['message']
-#         a = Assistance(m_user=r_user, m_message=r_message)
-#         a.save()
-#         request.session['assistance'] = 1
-#         response = "/assistance/"
-#     elif generator == "str":
-#         actual_institution = context['actual_institution']
-#         r_value = request.POST['value']
-#         actual_institution.default_struc_name = r_value
-#         actual_institution.save()
-#         response = "/structures/"
-#     elif generator == "p2":
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_tel = request.POST['tel']
-#         personnel_saved = Personnel.objects.filter(mail=r_mail).first()
-#         try:
-#             r_img = request.FILES['photo']
-#         except:
-#             if edit_or_create != 'e':
-#                 r_img = OperaFile.objects.filter(m_name="USR").first().m_file
-#             else:
-#                 r_img = None
-#         if personnel_saved == None:
-#             tes_none = (User.objects.filter(email=r_mail).first())
-#             if tes_none != None:
-#                 try:
-#                     personnel_saved = tes_none.personnel
-#                 except:
-#                     personnel_saved = Personnel(bd_user=tes_none, nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                                 actual_institution=context['actual_institution'],tel=r_tel)
-#                     personnel_saved.save()
-
-#         try:
-#             r_structure = request.POST['Structure']
-#         except:
-#             r_structure = '0'
-#         if r_structure != '0':
-#             r_structure = Structure.objects.get(id=int(r_structure))
-#         else:
-#             r_structure = None
-#         r_role = request.POST['Fonction']
-#         r_role = Role.objects.get(id=int(r_role))
-#         edit_or_create = request.POST['edit_or_create']
-#         if edit_or_create != 'e':
-#             if personnel_saved == None:
-#                 import random
-#                 password = ""
-#                 for i in range(0, 8):
-#                     password += str(random.randint(0, 9))
-#                 usn = str(password) + str(User.objects.count() + 2)
-#                 r_bd_user = User(username=usn, email=r_mail)
-#                 subject = "Nouveau Compte Opera +"
-#                 message_context = {
-#                     'password': password,
-#                     'name': r_nom + "" + r_prenom
-#                 }
-#                 message = render_to_string('mails/new_personnel.html', message_context)
-#                 email = r_mail
-#                 email_from = settings.EMAIL_HOST_USER
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     msg.send()
-#                     r_bd_user.set_password(password)
-#                 except:
-#                     r_bd_user.set_password("user1234")
-#                 # r_bd_user.set_password('User'+password)
-#                 r_bd_user.save()
-#                 personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                       actual_institution=context['actual_institution'])
-#                 personnel.bd_user = r_bd_user
-#             else:
-#                 personnel = personnel_saved
-#         else:
-#             edit_id = request.POST['edit_id']
-#             if personnel_saved == None:
-#                 personnel = Personnel.objects.get(id=int(edit_id))
-#             else:
-#                 personnel = personnel_saved
-#             personnel.nom = r_nom
-#             personnel.prenom = r_prenom
-#             personnel.mail = r_mail
-#             personnel.bd_user.email = r_mail
-#             personnel.m_tel = r_tel
-#             personnel.bd_user.save()
-#             if r_img != None:
-#                 personnel.photo = r_img
-#         if personnel_saved == None:
-#             personnel.save()
-#         else:
-#             request.session['perso_saved'] = personnel_saved.id
-#         try:
-#             simple_user = request.POST['simple_user']
-#         except:
-#             simple_user = '0'
-#         if simple_user == '0':
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             else:
-#                 pf.m_role = r_role
-#             pf.save()
-#         else:
-#             entity = Entity.objects.get(id=int(simple_user))
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             pf.m_entity = entity
-#             pf.save()
-
-#             ps = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#         response = "/personnels/"
-#     elif generator == "r":  # Role
-#         r_nom = request.POST['nom']
-#         r_description = request.POST['description']
-#         r_permission = request.POST['permission']
-#         r_institution = Institution.objects.get(id=int(request.POST['institution']))
-#         r_ros_click = request.POST["ros_click"]
-
-#         if int(r_ros_click) in [1, 2]:
-#             r_permission = "-1"
-
-#         if r_permission == '-1':
-#             r_permission = 0
-#         else:
-#             permissions_hierachie = InsitutionEntities.objects.filter(m_institution=r_institution).last().m_hierachie
-#             if (permissions_hierachie + 1) >= int(r_permission):
-#                 r_permission = 0  # (permissions_hierachie+1) - int(r_permission)
-#             else:
-#                 r_permission = int(r_permission)
-#         if edit_or_create == 'c':
-#             role = Role(actual_institution=r_institution, nom=r_nom, description=r_description,
-#                         permissions=r_permission)
-#         else:
-#             edit_id = request.POST['edit_id']
-#             role = Role.objects.get(id=int(edit_id))
-#             role.nom = r_nom
-#             role.description = r_description
-#             role.permissions = r_permission
-#         if int(r_ros_click) == 1:
-#             r_entity_administr = request.POST["permission_entity"]
-#             eH = InsitutionEntities.objects.filter(id=int(r_entity_administr)).first().m_entity_type
-#             role.m_simple_auth = eH
-#             entities = list()
-#             """
-# 			for e in r_entity_administr.split("#")[:-1]:
-# 				entities.append(Entity.objects.get(id=int(e)))
-# 			"""
-#             role.save()
-#             # role.m_entities.set(entities)
-#             role.m_nature = "1"
-#         elif int(r_ros_click) == 2:
-#             role.permissions = -100
-#             user_simple_entity = request.POST['user_simple_entity']
-#             role.is_simple_user = 1
-#             role.m_simple_auth = EntityType.objects.get(id=int(user_simple_entity))
-#         role.save()
-#         response = "/roles/"
-#     elif generator == "s":
-#         try:
-#             r_pic = request.FILES["logo"]
-#         except:
-#             r_pic = None
-#         r_nom = request.POST['nom']
-#         r_designation = request.POST['designation']
-#         r_institution = request.POST['Institution']
-#         r_institution = Institution.objects.filter(id=int(r_institution)).first()
-#         try:
-#             r_responsable = Personnel.objects.filter(id=int(request.POST['responsable'])).first()
-#         except:
-#             r_responsable = None
-#         if edit_or_create == 'e':
-#             edit_id = int(request.POST['edit_id'])
-#             structure = Structure.objects.get(id=int(edit_id))
-#             structure.photo = r_pic
-#             structure.nom = r_nom
-#             structure.designation = r_designation
-#             structure.institution = r_institution
-#         else:
-#             structure = Structure(nom=r_nom, designation=r_designation,
-#                                   institution=r_institution)  # ,responsable=r_responsable
-#             if r_pic != None:
-#                 structure.photo = r_pic
-#         structure.save()
-
-#         if r_responsable != None:
-#             if edit_or_create == 'c':
-#                 sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#             else:
-#                 edit_id = int(request.POST['edit_id'])
-#                 structure = Structure.objects.get(id=int(edit_id))
-#                 sR = StructureResponsable.objects.filter(m_structure=structure).first()
-#                 if sR == None:
-#                     sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#                 else:
-#                     sR.m_responsable = r_responsable
-#             sR.save()
-#         response = "/structures/"
-#     elif generator == 'd_s_1':
-#         if edit_or_create == "c":
-#             dS = DataSet()
-#             dS.save()
-#             response = "/data_sets/design/" + str(dS.id) + "/"
-#             form_part = False
-#         else:
-#             edit_id = request.POST["edit_id"]
-#             dS = DataSet.objects.get(id=int(edit_id))
-
-#             try:
-#                 form_html = request.POST["form_design"]
-#                 response = "/data_form/-1/0/"
-#                 form_part = True
-#                 for v in dS.m_dataelements.filter():
-#                     form_html = form_html.replace("dE$" + str(v.id) + "$",
-#                                                   "<div class='variableSelector'>  <div><input class='form-control' name='D0elt" + str(
-#                                                       v.id) + "' type='text'></div> </div>")  # <div><label><small>"+str(v)+"</small></label></div>
-#                 for v in dS.m_indicateurs.filter():
-#                     form_html = form_html.replace("dI$" + str(v.id) + "$",
-#                                                   "<div class='indicSelector' data-id='" + str(v.id) + "'> </div>")
-#                 dS.m_formulaire = form_html
-#             except:
-#                 response = "/data_sets/design/" + str(dS.id) + "/"
-#                 form_part = False
-#         if not form_part:
-#             form_name = request.POST["form_name"]
-#             if form_name not in [None, ""]:
-#                 dS.m_name = form_name
-#             dS.m_periode = request.POST["periode"]
-#             dS.m_sub_periode = request.POST["sub_periode"]
-
-#             """
-# 			r_indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-# 			dS.m_indicateur = r_indicateur
-# 			"""
-#             dS.m_institution = context["actual_institution"]
-#             # ephoxVariables_input = request.POST["ephoxVariables_input"]
-#             variables_list = request.POST["variables_list"].split("#")
-#             indicateurs_list = request.POST["indicateurs_list"].split("#")
-#             variables_set = set()
-#             indicateurs_set = set()
-
-#             for v in variables_list[:-1]:
-#                 dE = DataElement.objects.get(id=int(v))
-#                 variables_set.add(dE)
-
-#             for v in indicateurs_list[:-1]:
-#                 dI = Indicateur.objects.get(id=int(v))
-#                 indicateurs_set.add(dI)
-
-#             """
-# 			if ephoxVariables_input != "#":
-# 				id_insert = 1
-# 				ephoxVar = ephoxVariables_input.split("#")
-# 				for v in ephoxVar[1:-1]:
-# 					dE = DataElement.objects.get(id=int(v))
-# 					dS.m_formulaire = dS.m_formulaire.replace("de$"+str(v)+"$","<div class='variableSelector'> <div><label><small>"+str(dE)+"</small></label></div> <div><input class='form-control' name='"+str(id_insert)+"' type='text'></div> </div>")
-# 					id_insert += 1
-# 					variables_set.add(dE)
-# 				dS.save()
-# 			"""
-#             variables_set = list(variables_set)
-#             indicateurs_set = list(indicateurs_set)
-#             dS.m_dataelements.set(variables_set)
-#             dS.m_indicateurs.set(indicateurs_set)
-
-#             r_structure = request.POST["structures_list"].split("$")
-#             structures_set = list()
-#             for r in r_structure[:-1]:
-#                 structures_set.append(Structure.objects.get(id=int(r)))
-#             dS.m_structures.set(structures_set)
-
-#             r_role = request.POST["roles_list"].split("$")
-#             roles_set = list()
-#             for r in r_role[:-1]:
-#                 roles_set.append(Role.objects.get(id=int(r)))
-#             dS.m_roles.set(roles_set)
-
-#         dS.save()
-#     elif generator == 'o':
-#         r_m_tache_plannification = request.POST['tache_periode']
-#         r_tache = request.POST['tache']
-#         response = "/taches/" + r_tache + "/"
-#         r_tache = Tache.objects.get(id=int(r_tache))
-
-#         # r_code = request.POST['code']
-
-#         r_nom = request.POST['nom']
-#         r_perso = request.POST['perso']
-#         r_accountable = request.POST['accountable']
-#         r_consulted = request.POST['consulted']
-#         r_informed = request.POST['informed']
-#         date_echeance_str = request.POST['date_echeance']
-#         try:
-#             r_role = request.POST['role']
-#         except:
-#             pass
-#         if r_perso != "0":
-#             r_perso = Personnel.objects.get(id=int(r_perso))
-#         else:
-#             r_perso = None
-#         if r_accountable != "0":
-#             r_accountable = Personnel.objects.get(id=int(r_accountable))
-#         else:
-#             r_accountable = None
-#         if r_consulted != "0":
-#             r_consulted = Personnel.objects.get(id=int(r_consulted))
-#         else:
-#             r_consulted = None
-#         if r_informed != "0":
-#             r_informed = Personnel.objects.get(id=int(r_informed))
-#         else:
-#             r_informed = None
-
-#         """		try:
-# 			r_perso = Personnel.objects.get(id=int(r_perso))
-# 			r_accountable = Personnel.objects.get(id=int(r_accountable))
-# 			r_consulted = Personnel.objects.get(id=int(r_consulted))
-# 			r_informed	 = Personnel.objects.get(id=int(r_informed))
-# 		except:
-# 			pass"""
-#         try:
-#             r_montant = int(request.POST['montant'])
-#         except:
-#             r_montant = 0
-#         file_oko = None
-#         r_chronogr = request.POST['chronogr']
-#         r_who_assign = int(request.POST['who_assign'])
-#         r_sub_period = request.POST['sub_period']
-#         r_notification = request.POST['notification']
-#         r_priorite = request.POST['priorite']
-#         try:
-#             r_operation_aggregates = request.POST['operation_aggregates']
-#         except:
-#             r_operation_aggregates = None
-#         if edit_or_create == 'c':
-#             operation = Operation(tache=r_tache, nom=r_nom, montant=r_montant, notification=r_notification,
-#                                   priorite=r_priorite, date_echeance=date_echeance_str)
-#             operation.m_value = ""
-#             t2 = r_tache.sup_entity()
-#             tmp = str(r_tache.id) + "#"
-#             while t2 != None:
-#                 tmp = str(t2.id) + "#" + tmp
-#                 t2 = t2.sup_entity()
-#             operation.code = tmp
-
-#             if context['actual_institution'].default_options != True:
-#                 try:
-#                     if r_operation_aggregates is not None:
-#                         operations_values = r_operation_aggregates.split("|")
-#                         i_val = 0
-#                         for val in context['actual_institution'].operations_modules().fill_fields():
-#                             if val["type"] in ['file', 'image']:
-#                                 try:
-#                                     oF = OperationFile(operation=operation, m_field=val['field'],
-#                                                        m_file=request.FILES[val['field'] + '_nam'])
-#                                     operation.save()
-#                                     oF.save()
-#                                 except:
-#                                     pass
-#                             operation.m_value += str(
-#                                 operations_values[i_val]) + "|"  # str(operations_values[i_val]) + "|"
-#                             i_val += 1
-#                     else:
-#                         operation.m_value = r_operation_aggregates
-#                 except:
-#                     pass
-#                 operation.m_value += " "
-#             else:
-#                 try:
-#                     file_oko = request.FILES['file_oko']
-#                     operation.fichier_joint = file_oko
-#                 except:
-#                     pass
-#         else:
-
-#             edit_id = request.POST['edit_id']
-#             operation = Operation.objects.get(id=int(edit_id))
-#             operation.nom = r_nom
-#             operation.montant = r_montant
-#             operation.notification = r_notification
-#             operation.priorite = r_priorite
-#             if r_operation_aggregates is None:
-#                 for val in context['actual_institution'].operations_modules().fields_rapported()[:-1]:
-#                     operation.m_value += " " + "|"
-#             else:
-#                 operation.m_value = r_operation_aggregates
-#         operation.m_tache_plannification = r_m_tache_plannification
-#         # Add Institution to Operation
-#         operation.m_institution = context["actual_institution"]
-
-#         list_operations = list()
-#         if r_who_assign == 0:
-#             if r_perso != "0":
-#                 operation.personnel = r_perso
-#             if r_accountable != "0":
-#                 operation.accountable = r_accountable
-#             if r_consulted != "0":
-#                 operation.consulted = r_consulted
-#             if r_informed != "0":
-#                 operation.informed = r_informed
-#             list_operations.append(operation)
-#         elif r_who_assign == 1:
-#             role = Role.objects.get(id=int(r_role))
-#             for perso in role.persos():
-#                 operation.personnel = perso.m_personnel
-#                 list_operations.append(operation)
-#         else:
-#             list_operations.append(operation)
-
-#         for o in list_operations:
-#             o.save()
-#             if edit_or_create == 'e':
-#                 op = OperationPeriode.objects.filter(m_operation=o).first()
-#                 if op != None:
-#                     tmp_chrono = SubPeriode.objects.filter(id=int(r_sub_period)).first()
-#                     if tmp_chrono != None:
-#                         op.m_chronogramme = tmp_chrono
-#                     op.m_desc_realisation = r_chronogr
-#                     op.save()
-#                 else:
-#                     op = OperationPeriode(m_operation=o,
-#                                           m_desc_realisation=r_chronogr)
-#                     op.save()
-#             else:
-#                 op = OperationPeriode(m_operation=o,
-#                                       m_desc_realisation=r_chronogr)
-#                 op.save()
-#         subject = "Attribution - " + str(operation.institution().operations_name())
-#         email_from = settings.EMAIL_HOST_USER
-#         try:
-#             raci_roles = [operation.personnel, operation.accountable, operation.consulted, operation.informed]
-#             all_emails = list()
-#             msg_emails = list()
-#             i_r = 0
-#             for r in raci_roles:
-#                 i_r += 1
-#                 if r is not None:
-#                     tmp_context = {
-#                         'operation': operation,
-#                         'personnel': r,
-#                         'tache': operation.tache,
-#                         'institution': operation.institution()
-#                     }
-#                     if i_r == 2:
-#                         tmp_context['role'] = 'A'
-#                     elif i_r == 3:
-#                         tmp_context['role'] = 'C'
-
-#                     elif i_r == 4:
-#                         tmp_context['role'] = 'I'
-#                     else:
-#                         tmp_context['role'] = 'Responsable'
-#                     message = render_to_string('mails/new_operation.html', tmp_context)
-#                     # message2 = (subject, message, email_from, [r_role.m_personnel.mail])
-#                     message2 = EmailMessage(subject, message, email_from, [r.mail, ])
-#                     message2.content_subtype = 'html'
-
-#                     msg_emails.append(message2)
-#                     try:
-#                         message2.send()
-#                     except:
-#                         pass
-#         # recipient_list = all_emails
-#         # send_mass_mail((msg_emails), fail_silently=False)
-#         except:
-#             message_context = {
-#                 'operation': operation,
-#                 'personnel': operation.personnel,
-#                 'tache': operation.tache,
-#                 'institution': operation.institution()
-#             }
-#             message = "<html><head></heady><body><b>Vous avez une </b></body></html>"
-#             message = render_to_string('mails/new_operation.html', message_context)
-#             if r_perso != '0':
-#                 email = r_perso.mail
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     if file_oko != None:
-#                         msg.attach(file_oko.name, file_oko.read(), file_oko.content_type)
-#                     msg.send()
-#                 except:
-#                     pass
-#         """
-# 		try:
-# 			send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-# 			msg = EmailMessage(subject, message, email_from, recipient_list)
-# 			msg.content_subtype = 'html'
-# 			msg.send()
-# 		except:
-# 			pass
-# 		"""
-#     elif generator == 'w':
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_password = request.POST['password']
-#         r_username = User.objects.count() + 1
-#         try:
-#             r_user = User(username=r_username, email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-#         except:
-#             r_user = User(username='ngb' + str(r_username + 1000), email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-
-#         # Code generator
-#         code = ""
-#         import random
-#         for i in range(6):
-#             code += str(random.randint(0, 9))
-#         # code = "000111"
-#         owner = Owner(m_user=r_user, m_code=code)
-#         owner.save()
-#         personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, bd_user=r_user)
-#         personnel.photo = OperaFile.objects.filter(m_name="USR").first().m_file
-#         personnel.save()
-#         subject = " d'une Institution Opera +"
-#         message = " Bonjour, utilisez ce code pour renseigner une Institution au sein d'Opera " + str(code)
-#         email = r_mail
-#         email_from = settings.EMAIL_HOST_USER
-#         recipient_list = [email, ]
-#         try:
-#             send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-#         except:
-#             pass  # No cconnexion
-#         response = "/log_account/"
-#         request.session['new_user'] = 1
-#     elif generator == "i2":
-#         id_e = int(request.POST["entity_id"])
-#         entity = Entity.objects.get(id=id_e)
-#         for i in entity.get_indicateurs():
-#             tmp_per = request.POST["period" + str(i.id)]
-#             tmp_num = request.POST["numer" + str(i.id)]
-#             tmp_field = request.POST["id" + str(i.id)]
-#             tmp_field = DataElement.objects.filter(id=int(tmp_field)).first()
-#             # i.m_values = str(tmp_per)+"#"+str(tmp_num)+"\n" + str(i.m_values)
-#             iV = IndicateurVal(m_indicateur=i, m_periode=tmp_per, m_valeur=tmp_num, m_numerateur=tmp_field)
-#             iV.save()
-
-#         entity.is_rapported = True
-#         entity.save()
-#         response = "/chaine_indicateurs/"
-#         context['indique'] = True
-#     elif generator == "dSv":
-#         r_dataset = DataSet.objects.get(id=int(request.POST["dSv_id"]))
-#         r_user = request.user.personnel
-#         r_variables = r_dataset.m_dataelements
-#         r_values = request.POST["variables_value"].split("#")
-#         r_values_names = request.POST["variables_names"].split("#")
-#         r_values_dict = dict()
-
-#         for v in r_variables.filter():
-#             r_values_dict["D0elt" + str(v.id)] = None
-
-#         for i in range(len(r_values)):
-#             r_values_dict[r_values_names[i]] = r_values[i]
-
-#         r_structures = [request.POST["struc_selec"]]
-#         r_period1 = request.POST["period1_saisie"]
-#         r_period2 = request.POST["period2_saisie"]
-#         entity = DataSetValue(m_dataset=r_dataset, m_user=r_user, m_period_value=r_period1,
-#                               m_sub_period_value=r_period2)
-#         entity.save()
-
-#         i = 0
-#         for v in r_variables.filter():
-#             dt = DSet_DElt(m_dataelement=v, m_dataset_value=entity,
-#                            m_value=r_values_dict["D0elt" + str(v.id)])  # r_values[i])
-#             dt.save()
-#             i += 1
-#         for v in r_structures:
-#             stru = Structure.objects.get(id=int(v))
-#             entity.m_structures.add(stru)
-#         entity.save()
-#         response = "/data_form/" + str(r_dataset.id) + "/" + str(0) + "/"
-#     elif generator == "ieD":
-#         formula = request.POST["formule"]
-#         indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-#         indicateur.m_datalets_calcul = formula
-#         indicateur.save()
-#         response = "/dataelts/indic/"
-#     elif generator == "pass":
-#         password = request.POST["password"]
-#         user = request.user
-#         user.set_password(password)
-#         user.save()
-#         response = "/profile/"
-#     elif generator == "ind_va":
-#         entity = EntityType.objects.get(id=int(request.POST["entity_ind_id"]))
-#         entity.indicateur_fields = request.POST["ind_val"]
-#         entity.save()
-#         response = "/configurations/"
-#     elif generator == "cOi":
-#         entity = Tache.objects.get(id=request.POST["configOp_id"])
-#         tA = TacheAggregate.objects.filter(m_tache=entity).first()
-#         if tA == None:
-#             tA = TacheAggregate(m_tache=entity)
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fields():
-#             if request.POST["fiel1" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values1 += request.POST["fiel1" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values1 += "#" + ""
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fill_fields_rapp():
-#             if request.POST["fiel2" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values2 += request.POST["fiel2" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values2 += "#" + ""
-#             i += 1
-#         tA.save()
-#         response = "/taches/" + str(entity.id)
-#     return redirect(response)
-
-
-def planifier2(request, period_id=0):
-    template = "plannifier.html"
-    annees = set()
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-    tasks = entity.lines()
-
-    # actual_period =
-
-    context['searches'] = list()
-    context['g_v'] = '1'
-    context['institution'] = Institution.objects.last()
-    if period_id != 0:
-        context['actual_period'] = Institution_Periodes.objects.get(id=int(period_id))
-    else:
-        period = request.user.personnel.actual_institution.default_period
-        institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                            m_periode=period).first()
-        context['actual_period'] = institutionPe
-    context['taches'] = tasks
-    context['ranges'] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
-    return render(request, template, context)
-
-
-
-def repartir_tache(request):
-    r_tache = request.POST['tache']
-    r_roles_tache = request.POST['roles_tache']
-    r_personnel_tache = request.POST['personnel_tache']
-    roles = r_roles_tache.split("_")
-    personnels = r_personnel_tache.split("_")
-    r_roles = list()
-    r_persos = list()
-    for r in roles:
-        if r != '':
-            r_roles.append(Role.objects.get(id=int(r)))
-    for p in personnels:
-        if p != '':
-            r_persos.append(Personnel.objects.get(id=int(p)))
-    tache = Tache.objects.get(id=int(r_tache))
-    subject = "Attribution de la Tache"
-    message = " Vous avez une Tache qui vouis a ete"
-    email = r_persos[0].mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    # send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-
-    repartition = TacheRepartition(m_tache=tache)
-    repartition.save()
-    repartition.m_personnels.set(r_persos)
-    repartition.m_roles.set(r_roles)
-    repartition.save()
-    return redirect("/gestionnaire/t/")
-
-
-def modify(request, arg_val=""):
-    r_personnel_id = request.POST['personnel']
-    r_role_id = request.POST['role']
-    personnel = Personnel.objects.get(id=int(r_personnel_id))
-    role = Role.objects.get(id=int(r_role_id))
-    r_institution = Institution.objects.get(id=int(request.POST['institution']))
-    p_f = Personnel_Function(m_personnel=personnel, m_role=role, m_institution=r_institution)
-    p_f.save()
-    return redirect('/personnels/')
-
-
-def save_plannify(request):
-    tache_id = request.POST['calendar_tache']
-    calendar = request.POST['calendar_selected']
-    periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-    tache = Tache.objects.get(id=int(tache_id))
-    try:
-        plani_tche = TachePlannify.objects.filter(m_tache__id=int(tache_id)).first()
-        plani_tche.m_planify = calendar
-        plani_tche.m_periode = periode
-    except:
-        plani_tche = TachePlannify(m_tache=tache, m_planify=calendar, m_periode=periode)
-    plani_tche.save()
-    institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                        m_periode=periode)
-    return redirect("/planifier/" + str(institutionPe.first().id) + "/")
-
-
-
-@login_required(login_url='/log_account')
-def notifications(request):
-    template = "index.html"
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-        'm_institution').last().m_entity_type
-    lines = list()
-    for l in entity.lines():
-        if l.progression() < 100:
-            operations = l.operations()
-            appd = False
-            for o in operations:
-                if o.personnel == request.user.personnel:
-                    lines.append(l)
-                    break
-    context['notif'] = True
-    context['entity'] = entity
-
-    # context['lines'] = lines
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    context['fields'] = entity.fields()
-    context['personnel'] = Personnel.objects.filter()
-    context['menu'] = 'o'
-    context['g_v'] = 'o'
-    maintenant = timezone.now()
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt=maintenant, 
-        personnel=request.user.personnel,
-        etat = 0,
-        m_institution = context['actual_institution'],
-    ).count()
-    context['operations_delay'] = operations_delay
-    
-    return render(request, template, context)
-
-
-# @login_required(login_url='/log_account')
-# def alert_notifs(request, search=None, tree=None, report=0):
-#     context = basis(request)
-#     template = "alert_notifs.html"
-#     operation_historic = HistoricRACI.objects.all()
-#     perso = request.user.personnel
-#     context['report'] = report
-#     context['operation_historic'] = operation_historic
-#     repeat_mode = context["actual_institution"].repeat_mode
-#     if repeat_mode:
-#         na_class = OperationDetails
-#         if report == 0:
-#             main_operations = Operation.objects.filter(personnel=perso.id,
-#                                                        etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(m_operation__accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(m_operation__consulted=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(m_operation__informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     else:
-#         na_class = Operation
-#         if report == 0:
-#             main_operations = na_class.objects.filter(personnel=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(consulted=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     bool(main_operations)
-#     if repeat_mode and report != 0:
-#         tmp = list()
-#         for n in main_operations:
-#             tmp.append(n.m_operation.id)
-#         main_operations = Operation.objects.filter(id__in=tmp)
-
-#     main_operations = main_operations.order_by('-date_creation')
-#     if tree == '1':
-#         entHidden = request.POST["entHidden"]
-#         context["entHidden"] = entHidden.split("#")
-#         main_operations = main_operations.filter(code__contains=entHidden)
-#     tmp = list()
-#     try:
-#         n = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).count()
-#     except:
-#         n = 0
-
-#     for i in range(n):
-#         tmp.append(set())
-
-#     for o in main_operations:
-#         if o.code != None:
-#             o2 = o.code.split("#")
-#             try:
-#                 for i in range(n):
-#                     tmp[i].add(o2[i])
-#             except:
-#                 pass
-
-#     ents = list()
-#     for i in range(n):
-#         try:
-#             ents.append({
-#                 "hierachie": i,
-#                 'entities': Entity.objects.filter(id__in=list(tmp[i]))
-#             })
-#         except:
-#             pass
-#     context['ents'] = ents
-#     context['n'] = n
-
-#     main_operations2 = OperationRole.objects.filter(m_personnel=perso.id).values('m_operation')
-#     context['main_operations2'] = main_operations2
-#     # operations = perso.get_taches() #get_operations()
-
-#     results = list()
-#     results = list(main_operations)
-#     """
-# 	for o in operations:
-# 		if o.progression() == 0 and o.rapported() in ['0',None] :
-# 			results.append(o)
-# 	"""
-#     paginator_o = Paginator(results, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['menu'] = 'aN'
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['lines'] = context['pages_o']
-#     return render(request, template, context)
-
-
-# def save_rapport(request):
-#     context = basis(request)
-#     r_operation = Operation.objects.get(id=int(request.POST['operation_id']))
-#     actual_institution = context['actual_institution']
-
-#     r_operation.etat = "1"
-#     r_operation.save()
-#     if request.method == "POST":
-#         operation_comm = request.POST.get('operation_comm')
-#         operation_raci = HistoricRACI.objects.create(m_commentaire=operation_comm,
-#                                                      m_operation_id=request.POST['operation_id'], m_role="R")
-#         operation_raci.save()
-#         if context["actual_institution"].repeat_mode == True:
-#             r_operation = OperationDetails(m_operation=r_operation)
-#             r_operation.personnel = request.user.personnel
-#             r_operation.m_institution_id = actual_institution
-#             r_operation.save()
-#             fil_class = OperationDetailsFile
-#     else:
-#         fil_class = OperationFile
-#     try:
-#         r_commentaire = request.POST['operation_comm']
-#     except:
-#         r_commentaire = None
-#     try:
-#         r_fichier = request.FILES['operation _fichier']
-#     except:
-#         r_fichier = None
-#     if context['actual_institution'].default_options != True:
-#         rapport_input = request.POST['rapport_input']
-#         rapport_values = request.POST['rapport_values']
-#         try:
-#             aggregates = context['actual_institution'].operations_modules().type_fields_rapported()
-#             aggs_fields = context['actual_institution'].operations_modules().fields_rapported()
-#         except:
-#             aggregates = list()
-#         i = 1
-#         for a in aggregates:
-#             if a == 'file':
-#                 delet = fil_class.objects.filter(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 delet.delete()
-#                 oF = fil_class.objects.create(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 try:
-#                     oF.m_file = request.FILES['file_r' + str(i)]
-#                 except:
-#                     pass
-#                 oF.save()
-#             i += 1
-#         r_operation.m_value_reported = rapport_values
-#         r_operation.etat = '1'
-#         r_operation.date_rapported = datetime.datetime.now()
-#         r_operation.m_commentaire = r_commentaire
-#         r_operation.save()
-#     else:
-#         r_operation.etat = '1'
-#         rapport_input = request.POST['rapport_input']
-#         if rapport_input != 'c':
-#             rapport = OperationRapport(operation=r_operation, commentaire=r_commentaire)
-#         else:
-#             # r_nom = request.POST['operation_nom']
-#             rapport = OperationRapport(piece_jointe=r_fichier, operation=r_operation, commentaire=r_commentaire)
-#             # r_operation.etat = '1' #nom_piece_jointe=r_nom
-#             periode = r_operation.periodes()
-#             desc_tmp = periode.desc_split()
-#             desc_tmp.append("")
-#             index = 0
-#             for i in desc_tmp:
-#                 if i == '9':
-#                     pass
-#                 elif i == '0':
-#                     desc_tmp[index] = '1'
-#                     rapport.period = index
-#                     rapport.save()
-#                     request.session['new_rapport'] = 1
-#                     break
-#                 elif i == '1':
-#                     request.session['have_to_done'] = 1
-#                     break
-#                 index += 1
-#             desc_tmp = "_".join(desc_tmp)
-
-#             periode.m_desc_realisation = desc_tmp
-#             periode.save()
-#     try:
-#         finances = request.POST["finances"]
-#         r_operation.montant2 = int(finances)
-#     except:
-#         r_operation.montant2 = 0
-#     r_operation.save()
-#     request.session['new_rapport'] = 1
-#     try:
-#         operation = r_operation
-#         peA = None
-#         tmps = [operation.accountable, operation.consulted]
-#         message_context1 = {
-#             'operation': operation,
-#             'role': 'A',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-#         message_context2 = {
-#             'operation': operation,
-#             'role': 'C',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-
-#         subject = str(operation) + " - attente de validation"
-#         message1 = render_to_string('mails/rapport_operation.html', message_context1)
-#         message2 = render_to_string('mails/rapport_operation.html', message_context2)
-#         recipient_list1 = [operation.accountable.bd_user.email, ]
-#         if operation.consulted != None:
-#             recipient_list2 = [operation.consulted.bd_user.email, ]
-#         else:
-#             recipient_list2 = list()
-#         email_from = settings.EMAIL_HOST_USER
-#         msg1 = EmailMessage(subject, message1, email_from, recipient_list1)
-#         msg1.content_subtype = 'html'
-#         msg2 = EmailMessage(subject, message2, email_from, recipient_list2)
-#         msg2.content_subtype = 'html'
-#         try:
-#             if r_fichier != None:
-#                 msg1.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#                 msg2.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#             msg1.send()
-#             msg2.send()
-#         except:
-#             pass
-#     except:
-#         pass
-#     response = redirect('/operations/')
-#     return response
-
-
-def assign_supervisor(request):
-    tache = Tache.objects.get(id=int(request.POST["assign"]))
-    supervisor = Personnel.objects.get(id=int(request.POST['perso']))
-    tache.superviseur = supervisor
-    tache.save()
-    return redirect('/gestionnaire/t/')
-
-
-# def valid_rapport(request):
-#     opera_valider_id = request.POST['opera_valider_id']
-#     operation = Operation.objects.get(id=int(opera_valider_id))
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     try:
-#         operation_rapport = request.POST["operation_rapport"]
-#         operation_rapport = OperationDetails.objects.get(id=int(operation_rapport))
-#         operation_rapport.etat = "2"
-#         operation_rapport.m_institution_id = actual_institution
-#         operation_rapport.save()
-#     except:
-#         operation.etat = '2'
-
-#     index = 0
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('opera_valider_comment')
-#         # date_realisation = date.today()
-#         # date_realisation = datetime.today().date()
-#         save_historic = HistoricRACI.objects.create(m_commentaire=m_commentaire,
-#                                                     m_operation_id=request.POST['opera_valider_id'], m_role='A')
-#         save_historic.save()
-#     # if defaulted configurations
-#     try:
-#         periode = operation.periodes()
-#         desc_tmp = periode.desc_split()
-#         desc_tmp.append("")
-#         for i in desc_tmp:
-#             if i in ['9', '0']:
-#                 pass
-#             elif i == '1':
-#                 desc_tmp[index] = '2'
-#                 request.session['validation_done'] = 1
-#                 break
-#             index += 1
-#         desc_tmp = "_".join(desc_tmp)
-#         periode.m_desc_realisation = desc_tmp
-#         periode.save()
-#     except:
-#         pass
-#     operation.save()
-
-#     subject = " Evolution " + str(operation)
-#     message_context = {
-#         'operation': operation,
-#     }
-#     message = render_to_string('mails/inform_evolution.html', message_context)
-
-#     email_from = settings.EMAIL_HOST_USER
-#     recipient_list = [operation.personnel.bd_user.email, ]
-#     if operation.informed != None:
-#         recipient_list.append(operation.informed.bd_user.email)
-#     msg = EmailMessage(subject, message, email_from, recipient_list)
-#     msg.content_subtype = 'html'
-#     try:
-#         msg.send()
-#         send = '0'
-#     except:
-#         send = '1'
-
-#     return redirect('/operations/')
-
-
-
-
-def delete(request):
-    id_entity = request.POST['id_entity']
-    generator = request.POST['generator']
-    try:
-        force = False
-        if generator == 'o':
-            entity = Operation.objects.get(id=int(id_entity))
-            response = redirect('/taches/' + str(entity.tache.id) + '/')
-        elif generator == 'eD':
-            entity = DataElement.objects.get(id=int(id_entity))
-            response = redirect('/dataelts/')
-        elif generator == 'p2':
-            entity = Personnel.objects.get(id=int(id_entity))
-            response = redirect('/personnels/')
-        elif generator == 'r':
-            entity = Role.objects.get(id=int(id_entity))
-            response = redirect('/roles/')
-        elif generator == 's':
-            entity = Structure.objects.get(id=int(id_entity))
-            response = redirect('/structures/')
-        elif generator == 'e':
-            entity = InsitutionEntities.objects.get(id=int(id_entity))
-            hierachie = entity.m_hierachie
-            institution = entity.m_institution
-            to_decaler = InsitutionEntities.objects.filter(m_hierachie__gte=hierachie, m_institution=institution)
-            for d in to_decaler:
-                d.m_hierachie -= 1
-                d.save()
-            response = redirect('/configurations/')
-            entity = entity.m_entity_type
-        elif generator == 'i2':
-            entity = Indicateur.objects.get(id=int(id_entity))
-            response = redirect('/evaluer/' + str(entity.m_enti.m_type_entity.hierachie()))
-        elif generator == 'iF3':
-            entity = IndicateurVal.objects.get(id=int(id_entity))
-            sup = entity.m_indicateur.m_enti
-            try:
-                s_sup = sup.sup_entity().id
-                sup_hierachie = sup.m_type_entity.hierachie()
-
-                response = redirect('/data_form/' + str(sup_hierachie) + '/' + str(s_sup) + '/')
-            except:
-                response = redirect('/data_form/-1/0/')
-        elif generator == 'y':
-            entity = Institution_Periodes.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'z':
-            entity = SubPeriode.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'p2_RACI':
-            entity = PersonnelRACI.objects.get(id=int(id_entity))
-            response = redirect('/personnels_raci/')
-        elif generator == "dSV":
-            entity = DataSet.objects.get(id=int(id_entity))
-            response = redirect("/data_form/-1/0/")
-        else:
-            hierachie = int(request.POST['hierachy'])
-            try:
-                base_val = int(request.POST["base_val"])
-            except:
-                base_val = "0"
-            if base_val not in ['', '0', None]:
-                response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-            else:
-                response = "/gestionnaire/" + str(hierachie) + "/"
-
-            entity = Entity.objects.get(id=int(id_entity))
-            response = redirect(response)
-        entity.delete()
-    except ProtectedError:
-        # render the template with your message in the context
-        # or you can use the messages framework to send the message:
-        template = "error_delete.html"
-        context = basis(request)
-        entity = Entity.objects.filter(id=int(id_entity)).first()
-        if entity != None:
-            context["entity"] = entity
-            tmp_hierachie = entity.m_type_entity.hierachie()
-            context['hierachie'] = tmp_hierachie
-            if entity.m_type_entity.is_tache == True:
-                subs = context["actual_institution"].operations_name
-            else:
-                tmp_hierachie += 1
-                subs = InsitutionEntities.objects.filter(m_institution=context["actual_institution"],
-                                                         m_hierachie=tmp_hierachie).first()
-            context['subs'] = subs
-            context['element'] = 1
-        response = render(request, template, context)
-    return response
-
-
-def ajax_lines(request):
-    type_search = request.GET.get('type_search')
-    value_search = request.GET.get('value_search')
-    sub_search = request.GET.get('sub_search')
-    results = list()
-    lines = list()
-    progressions = list()
-    lines_count = 0
-
-    if value_search != "|":
-        results = objets[type_search].objects.filter(nom__contains=value_search)
-    else:
-        pass
-
-    if type_search == 'o':
-        for r in results:
-            progressions.append(r.progression())
-            lines.append(r.nom + "|" + str(r.personnel) + "|" + str(r.montant) + "|" + r.semaines + "|")
-
-    lines_count = results.count()
-    data = {
-        'progressions': progressions,
-        'lines': lines,
-        'lines_count': lines_count
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-# def profile(request):
-#     template = "profile.html"
-#     context = basis(request)
-#     context['institution'] = context['actual_institution']
-#     context["personnel"] = request.user.personnel
-#     return render(request, template, context)
-
-
-def filter_op_search(request):
-    search = request.POST['search']
-    return filter_op(request, search)
-
-
-def filter_op(request, search="#"):
-    try:
-        niveau = int(request.POST['niveau'])
-        periode = request.POST['periode']
-        structure = request.POST['structure']
-    except:
-        niveau = -1
-        periode = "#"
-        structure = "#"
-    try:
-        only_not = int(request.POST["only_not"])
-    except:
-        only_not = 0
-    return operations_home(request, niveau, structure, periode, search, only_not)
-
-
-# def notifs(request):
-#     user_id = request.GET.get('value')
-#     insti_id = request.GET.get('institution')
-#     actual_institution = Institution.objects.get(id=int(insti_id))
-#     perso = Personnel.objects.get(bd_user__id=int(user_id))
-#     if actual_institution.repeat_mode == False:
-#         operations1 = list()
-#         operations = Operation.objects.filter(personnel=perso)
-#         operations_report = Operation.objects.filter(accountable=perso, etat='1')
-#         count_is_consulted = Operation.objects.filter(consulted=perso, etat='1').count()
-#         count_is_informed = Operation.objects.filter(informed=perso, etat='2').count()
-
-
-#     else:
-#         operations1 = Operation.objects.filter(personnel=perso)
-#         operations = OperationDetails.objects.filter(m_operation__personnel=perso)
-#         operations_report = OperationDetails.objects.filter(m_operation__accountable=perso, etat='1')
-#         count_is_consulted = OperationDetails.objects.filter(m_operation__consulted=perso, etat='1').count()
-#         count_is_informed = OperationDetails.objects.filter(m_operation__informed=perso, etat='2').count()
-
-#     # General_Results
-#     nb_taches = 0
-#     nb_have_rapported = 0
-#     nb_is_done = 0
-#     nb_have_to_do = 0
-#     nb_observations = 0
-
-#     nb_have_rapported2 = 0
-#     nb_is_done2 = 0
-#     nb_have_to_do2 = 0
-#     nb_observations2 = 0
-#     if True:
-#         for o in operations1:
-#             if o.etat == '0':
-#                 nb_have_to_do += 1
-#                 nb_taches += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_to_do2 += 1
-#         for o in operations:
-#             if o.etat == '1':
-#                 nb_have_rapported += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_rapported2 += 1
-#             else:
-#                 nb_is_done += 1
-#                 if o.institution() == actual_institution:
-#                     nb_is_done2 += 1
-
-#         for o in operations_report:
-#             nb_observations += 1
-#             if o.institution() == actual_institution:
-#                 nb_observations2 += 1
-
-#     data = {
-#         'result': nb_taches,
-#         'have_to_done': nb_have_to_do,
-#         'is_done': nb_is_done,
-#         'have_rapported': nb_have_rapported,
-#         'have_to_done2': nb_have_to_do2,
-#         'is_done2': nb_is_done2,
-#         'have_rapported2': nb_have_rapported2,
-#         'nb_observations': nb_observations,
-#         'nb_observations2': nb_observations2,
-#         'count_is_consulted': count_is_consulted,
-#         'count_is_informed': count_is_informed
-#     }
-#     # entities = institution.get_entities()
-#     indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution).count()
-#     data["indi_total"] = indicateurs_all
-#     return JsonResponse(data)
-
-
-def indicateurs_ajax(request):
-    actual_institution = request.GET.get("institution")
-    actual_year = request.GET.get("actual_year")
-
-    try:
-        entity_type = int(request.GET.get("entity_type"))
-        type_indic = request.GET.get("type_indic")
-    except:
-        entity_type = None
-
-    try:
-        id_entity = int(request.GET.get("id_entity"))
-        id_entity = Entity.objects.get(id=id_entity)
-    except:
-        id_entity = None
-
-    if entity_type == None:
-        if id_entity != None:
-            indicateurs_all = Indicateur.objects.filter(m_enti=id_entity)
-        else:
-            indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution)
-        nb_all = indicateurs_all.count()
-        indicateurs_renseignes = list()
-        nb_renseignes = 0
-
-        for i in indicateurs_all:
-            if i.actu_value != None:
-                indicateurs_renseignes.append(i)
-                nb_renseignes += 1
-
-        indicateurs_values = list()
-        cibles = list()
-        for i in indicateurs_renseignes:
-            cibles.append(i.get_cibles(actual_year))
-            indicateurs_values.append(i.actu_value())
-        data = {
-            'all': nb_all,
-            'nb_renseignes': nb_renseignes,
-            'cibles': cibles,
-            'indicateurs_values': indicateurs_values
-        }
-    elif type_indic == "F":
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            eT = id_entity.m_type_entity
-            entities = id_entity.sub_entities()
-        resul1 = list()
-        resul2 = list()
-        for e in entities:
-            try:  # it may be Operation
-                operations = e.operations()
-                if eT.is_tache == False:
-                    taches = e.taches()
-                else:
-                    taches = [e]
-                tmp = 0
-                tmp2 = 0
-                for t in taches:
-                    if t.montant != None:
-                        tmp += int(t.montant)
-                for o in operations:
-                    tmp2 += int(o.montant2)
-                resul1.append(tmp)
-                resul2.append(tmp2)
-            except:
-                pass
-
-        data = {
-            'list_montant1': resul1,
-            'list_montant2': resul2
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    else:
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            entities = [id_entity]
-        indicateurs_all = Indicateur.objects.filter(m_enti__in=entities)
-        ens = dict()
-        ens_good = dict()
-        ens_bad = dict()
-        nbE = indicateurs_all.count()
-        for i in entities:
-            ens[str(i.id)] = 0
-            ens_good[str(i.id)] = 0
-            ens_bad[str(i.id)] = 0
-
-        for i in indicateurs_all:
-            ens[str(i.m_enti.id)] += 1
-            try:
-                if int(i.get_cibles(actual_year)) > int(i.actu_value()):
-                    ens_bad[str(i.m_enti.id)] += 1
-                else:
-                    ens_good[str(i.m_enti.id)] += 1
-            except:
-                pass
-
-        if nbE > 0:
-            for i in entities:
-                ens[str(i.id)] = ens[str(i.id)]  # *100/nbE
-                ens_good[str(i.id)] = ens_good[str(i.id)]  # *100/nbE
-                ens_bad[str(i.id)] = ens_bad[str(i.id)]  # *100/nbE
-
-        list_ens = list()
-        list_ens_good = list()
-        list_ens_bad = list()
-        for i in entities:
-            list_ens.append(ens[str(i.id)])
-            list_ens_good.append(ens_good[str(i.id)])
-            list_ens_bad.append(ens_bad[str(i.id)])
-        data = {
-            'list_ens': list_ens,
-            'list_ens_good': list_ens_good,
-            'list_ens_bad': list_ens_bad
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    return JsonResponse(data, safe=False)
-
-
-
-def set_institution(request, institution_id):
-    institution = Institution.objects.get(id=institution_id)
-    request.user.personnel.actual_institution = institution
-    request.user.personnel.save()
-    return redirect("/")
-
-
-def operations_details_list(request, operation_id):
-    template = "operations_details_list.html"
-    context = basis(request)
-    operation = Operation.objects.get(id=operation_id)
-    context["operation"] = operation
-    return render(request, template, context)
-
-
-# def operations_details(request, operation_id):
-#     template = "operations_details.html"
-#     context = basis(request)
-#     operation = Operation.objects.get(id=operation_id)
-#     actual_institution = context['actual_institution']
-#     if operation.institution() != context['actual_institution']:
-#         request.user.personnel.actual_institution = operation.institution()
-#         request.user.personnel.save()
-#         context = basis(request)
-#     lines = list()
-
-#     tache = operation.tache
-#     if actual_institution.default_options != True:
-#         try:
-#             i = 0
-#             for th in actual_institution.operations_modules().fill_fields_rapp():
-#                 a = th
-#                 if a["type"] == "choix":
-#                     a["extras"] = operation.get_value(a["field"])
-#                 lines.append(a)
-#             aggs2 = tache.aggregates2()
-#             for a in aggs2:
-#                 lines[i]["field"] = a
-#                 i += 1
-#         except:
-#             pass
-#     context["lines"] = lines
-
-#     tache = operation.tache
-#     context['operation'] = operation
-#     context['tache'] = tache
-#     context['institutions'] = Institution.objects.filter()
-#     context['menu'] = 'o'
-#     return render(request, template, context)
-
-
-# def history(request, dates="#"):
-#     template = "history.html"
-#     context = basis(request)
-#     entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-#         'm_institution').last().m_entity_type
-#     tasks = entity.lines()
-#     if context['actual_institution'].default_options == True:
-#         context['fields'] = [entity.m_nom, 'Operation', 'Personnel', 'Rapport Technique', 'Date']
-#         unsorted_results = list()
-#         for t in tasks:
-#             for o in t.operations():
-#                 aka = OperationRapport.objects.filter(operation__id=o.id)
-#                 for o2 in aka:
-#                     unsorted_results.append(o2)
-#     else:
-#         if context["actual_institution"].repeat_mode == True:
-#             template = "history_rapport.html"
-#             tasks = context["actual_institution"].taches()
-#             context["taches"] = tasks
-
-#             context['menu'] = 'h'
-#             # context['dates'] = dates
-#             paginator_o = Paginator(tasks, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#             """
-# 			paginator_o = Paginator(sorted_result,10)
-# 			page_number_o = request.GET.get('page')
-# 			elements_page = paginator_o.get_page(page_number_o)
-# 			#oeuvres_date
-# 			context['pages_o']=elements_page
-# 			context['num_pages']=paginator_o.num_pages
-# 			context['page_range']=paginator_o.page_range
-# 			"""
-#         else:
-#             tmpas = context['actual_institution'].operations_modules().fill_fields_rapp()
-#             aggregates = list()
-#             for t in tmpas:
-#                 if t['type'] == 'choix':
-#                     aggregates.append(t['extras'])
-#                 else:
-#                     aggregates.append(t['field'])
-#             context['fields'] = [entity.m_nom, context['actual_institution'].operations_name] + aggregates + [
-#                 'Personnel', 'Date']
-
-#             unsorted_results = list()
-#             for t in tasks:
-#                 for o in t.operations():
-#                     unsorted_results.append(o)
-
-#             sorted_result = sorted(unsorted_results, key=lambda t: t.date_creation)
-#             if dates != "#":
-#                 start_date = request.POST['start_date']
-#                 end_date = request.POST['end_date']
-#                 context['start_date'] = start_date
-#                 context['end_date'] = end_date
-
-#                 start_date = start_date.split("-")
-#                 end_date = end_date.split("-")
-#                 start_date = [int(elt) for elt in start_date]
-#                 end_date = [int(elt) for elt in end_date]
-
-#                 result = list()
-#                 for t in sorted_result:
-#                     start_date_cmp = start_date == list() or (
-#                                 t.date_creation.year > start_date[0] or t.date_creation.year == start_date[
-#                             0] and t.date_creation.month > start_date[1] or t.date_creation.year == start_date[
-#                                     0] and t.date_creation.month == start_date[1] and t.date_creation.day >= start_date[
-#                                     2])
-#                     end_date_cmp = end_date == list() or (
-#                                 t.date_creation.year < end_date[0] or t.date_creation.year == end_date[
-#                             0] and t.date_creation.month < end_date[1] or t.date_creation.year == end_date[
-#                                     0] and t.date_creation.month == end_date[1] and t.date_creation.day <= end_date[2])
-
-#                     if start_date_cmp and end_date_cmp:
-#                         result.append(t)
-#             sorted_result = result
-
-#             context['lines'] = sorted_result
-#             context['nb_lines'] = len(sorted_result)
-#             context['institutions'] = Institution.objects.filter()
-#             context['menu'] = 'h'
-#             context['dates'] = dates
-#             paginator_o = Paginator(sorted_result, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#     return render(request, template, context)
-
-
-def calendar(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def save_period(request):
-    institution = request.POST['institution']
-    periode = request.POST['periode']
-    decoupage = request.POST['decoupage']
-    edit_or_create = request.POST['edit_or_create']
-    try:
-        big_period = request.POST["big_periode"]
-        sub_period = 0
-    except:
-        sub_period = None
-    if sub_period != None:
-        r_big_period = Periode.objects.get(id=int(big_period))
-        sub_period = request.POST["sub_period"]
-        details = request.POST["details"]
-        if edit_or_create != 'e':
-            r_sub_period = SubPeriode(m_periode=r_big_period, m_sub_value=periode, m_decoupage=decoupage,
-                                      m_decoupage_description=details)
-        else:
-            edit_id = request.POST['edit_id']
-            r_sub_period = SubPeriode.objects.get(id=int(edit_id))
-            r_sub_period.m_periode = r_big_period
-            r_sub_period.m_sub_value = periode
-            r_sub_period.m_decoupage = decoupage
-            r_sub_period.m_decoupage_description = details
-        r_sub_period.save()
-    else:
-        if edit_or_create != 'e':
-            r_period = Periode(m_value=periode, m_decoupage=decoupage)
-        else:
-            edit_id = request.POST['edit_id']
-            r_period = Periode.objects.get(id=int(edit_id))
-            r_period.m_value = periode
-            r_period.m_decoupage = decoupage
-        r_period.save()
-        if edit_or_create != 'e':
-            institution = Institution.objects.get(id=int(institution))
-            i_periode = Institution_Periodes(m_institution=institution, m_periode=r_period)
-            i_periode.save()
-    return redirect("/configurations/")
-
-
-def ajax_graphiques(request):
-    data = dict()
-    id_tache = int(request.GET.get('id_graph'))
-    type_graph = request.GET.get('type_graph')
-    nature_graph = int(request.GET.get('nature_graph'))
-    inst_graph = Institution.objects.get(id=int(request.GET.get('inst_graph')))
-    actual_config = inst_graph.default_options
-
-    if nature_graph != -1:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph,
-                                                    m_hierachie=nature_graph).first().m_entity_type
-    else:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph).last().m_entity_type
-
-    if element.is_tache:
-        entity = Tache.objects.get(id=id_tache)
-        operations = entity.operations()
-        nb_operations = len(operations)
-    else:
-        entity = Entity.objects.get(id=id_tache)
-
-    if type_graph == 'eT':
-        if element.is_tache:
-            tache_tmp = Tache.objects.get(id=entity.id)
-            plansT = list()
-            for p in tache_tmp.plannification().table():
-                plansT.append(p)
-            x_abcisses = list()
-            for p in plansT:
-                for xi in inst_graph.default_subperiod.decoup_desc_slip2():
-                    x_abcisses.append(str(p) + "-" + str(xi))
-
-            # Matrice des mois
-            result = list()
-
-            x_interval = tache_tmp.plannification().table()
-            operations = tache_tmp.operations()
-            nb_operations = operations.count()
-            tmp_sum = 0
-            nb_x_abcisses = 0
-            tmp_dict = list()
-            for x in x_interval:
-                # tmp_sum = 0
-                operations_2 = operations.filter(m_tache_plannification=x)
-                all_dict = list()
-                for op in operations_2:
-                    x_dict = list()
-                    for t in op.periodes().desc_split():
-                        x_dict.append(0)
-                    i_x_d = 0
-
-                    for t in op.periodes().desc_split():
-                        if actual_config == True:
-                            if t == '2':
-                                tmp_val = 100
-                            else:
-                                tmp_val = 0
-                        else:
-                            if t != '9':
-                                ds = {'0': 0, '1': 0, '2': 100}
-                                tmp_val = ds[op.etat]
-                            else:
-                                tmp_val = 0
-
-                        x_dict[i_x_d] += tmp_val
-                        i_x_d += 1
-                    all_dict.append(x_dict)
-                # all_dict contient la matrice d'un mois i)
-
-                tmp_dict_result = list()
-                if operations_2.first() != None:
-                    for t in operations_2[0].periodes().desc_split():
-                        tmp_dict_result.append(0)
-                    for a_dict in all_dict:
-                        ia = 0
-                        for a in a_dict:
-                            tmp_dict_result[ia] += a
-                            ia += 1
-                tmp_dict += tmp_dict_result
-            result_tmp = 0
-            result = list()
-            for t in tmp_dict:
-                result_tmp += t
-                result.append((result_tmp / nb_operations))
-        else:
-            x_abcisses = inst_graph.default_period.decoup_slip()
-            tmp = list()
-            taches = entity.taches()
-            discovered = list()
-            index_tmp = 0
-            nb_taches = len(taches)
-            for x in x_abcisses:
-                tmp.append(0)
-                for t in taches:
-                    if x in t.plannification().table() and t not in discovered:
-                        tmp[index_tmp] += t.progression()
-                        discovered.append(t)
-                index_tmp += 1
-            y_abcisses = list()
-            for y in range(index_tmp):
-                if nb_taches > 0:
-                    y_abcisses.append((tmp[y] / nb_taches))
-                else:
-                    y_abcisses.append(0)
-            result = list()
-            rst = 0
-            for y in y_abcisses:
-                rst += y
-                result.append(rst)
-    elif type_graph == 'p':
-        x_abcisses = set()
-        result_x = list()
-        y_abcisses = list()
-        for o in operations:
-            x_abcisses.add(o.personnel)
-        for perso in x_abcisses:
-            y_abcisses.append(perso.progression_taches(inst_graph))
-        for x in x_abcisses:
-            result_x.append(str(x))
-        x_abcisses = result_x
-        result = y_abcisses
-    elif type_graph == 't':
-        x_abcisses = list()
-        result = list()
-        subs = entity.sub_entities()
-        try:
-            sub_name = str(subs[0].m_type_entity)
-        except:
-            sub_name = " "
-        i = 0
-        for x in subs:
-            result.append(x.progression())
-            x_abcisses.append(str(x))
-            i += 1
-        data['nb_sub'] = i
-        data['sub_names'] = sub_name
-    data['x_abcisses'] = x_abcisses
-    data['y_abcisses'] = result
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def decision(request, nature="#", element_id=0, operation_rapport_id=None):
-#     context = basis(request)
-#     if nature == "o":
-#         template = "decision.html"
-#         operation = Operation.objects.get(id=element_id)
-#         if context["actual_institution"].repeat_mode == True:
-#             operation_historic = HistoricRACI.objects.all()
-#             context['operation_historic'] = operation_historic
-#             template = "decision_rapport.html"
-#             operation = Operation.objects.get(id=element_id)
-#             if operation_rapport_id == None:
-#                 operation_rapport = operation.get_operation_details_invalid().last()
-#                 context["operation_rapport"] = operation_rapport
-#         context['operation'] = operation
-#         context['tache'] = operation.tache
-#     else:
-#         context["entity"] = Entity.objects.get(id=int(element_id))
-#         template = "decision_plus.html"
-#     return render(request, template, context)
-
-
-# def get_elements(request):
-#     # Elements can be Entity, Forms
-#     if True:  # try:
-#         other_limk = request.GET.get("other")
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         if other_limk == "dS":
-#             dSs = DataSet.objects.filter(m_institution=institution)
-#             data = {
-#                 "datasets": list(),
-#                 "datasets_id": list()
-#             }
-#             for d in dSs:
-#                 data["datasets"].append(str(d))
-#                 data["datasets_id"].append(str(d.id))
-#         elif other_limk == "dE_code":
-#             data = dict()
-#             codes = request.GET.get("codes").split("#")
-#             result = list()
-#             codes_replace = list()
-#             for code in codes[:-1]:
-#                 res = list()
-#                 j = 0
-#                 n = len(code)
-#                 while j < n:
-#                     if code[j] == "$":
-#                         j += 1
-#                         k = j
-#                         while code[j] != "$":
-#                             j += 1
-#
-#                         res.append(code[k:j])
-#                         j += 2
-#                     else:
-#                         j += 1
-#                 tmp_res = list()
-#                 tmp_res2 = list()
-#                 for r in res:
-#                     tmp_res.append(str(DataElement.objects.get(id=int(r))))
-#                     tmp_res2.append(r)
-#                 result.append(tmp_res)
-#                 codes_replace.append(tmp_res2)
-#             data["data_elts"] = result
-#             data["codes_replace"] = codes_replace
-#         elif other_limk == "dI_formula":
-#             values = request.GET.get("value").split("#")
-#             data_elts = DataSet.objects.get(id=int(request.GET.get("dataset")))
-#             result_formula = list()
-#             for v in values[:-1]:
-#                 ind = Indicateur.objects.get(id=int(v))
-#                 result_formula.append(ind.m_numerateur)
-#             data = dict()
-#             data["data_elts"] = data_elts.join_dataelts()
-#             data["formulas"] = result_formula
-#     else:  # except:
-#         value = int(request.GET.get('value'))
-#         nature = int(request.GET.get('nature'))
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).select_related(
-#             'm_institution').first().m_entity_type
-#         # entity to upload
-#         entity = Entity.objects.get(id=value)
-#         default_fields = entity_type.fields()
-#         default_fields_type = entity_type.type_fields()
-#         default_fields_values = entity.values()
-#         # Default Values to putt
-#         expected_fields = entity_type.fields_rapported()
-#         expected_types_type = entity_type.type_fields_rapported()
-#         results = list()
-#         data = {
-#             'entity': str(entity),
-#             'default_fields': default_fields,
-#             'default_fields_type': default_fields_type,
-#             'default_fields_values': default_fields_values,
-#             'expected_fields': expected_fields,
-#             'expected_types_type': expected_types_type
-#         }
-#     return JsonResponse(data, safe=False)
-
-
-def get_elements_hierachy(request):
-    nature = int(request.GET.get('nature'))
-    institution = Institution.objects.get(id=int(request.GET.get('institution')))
-    if nature == -100:
-        type_entity = request.GET.get('type_entity')
-        role = Role.objects.get(id=int(type_entity))
-        entity_type = role.m_simple_auth
-    elif nature != -1:
-        entity_type = InsitutionEntities.objects.filter(m_hierachie=nature,
-                                                        m_institution=institution).first().m_entity_type
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution).last().m_entity_type
-    try:
-        big_entity = int(request.GET.get('big_entity'))
-        ent = Entity.objects.get(id=int(big_entity))
-        lines = ent.sub_entities()
-    except:
-        lines = entity_type.lines()
-    tmp = list()
-    ids = list()
-    for l in lines:
-        tmp.append(str(l))
-        ids.append(l.id)
-    data = {
-        'lines': tmp,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_entities_subsequency(request):
-    pass
-
-
-def get_elements_subsequency_true(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    if entity != -1:
-        try:
-            entity = Entity.objects.get(id=entity)
-        except:
-            entity = 0
-        elts = entity.child_trees()
-    else:
-        elts = [Institution.objects.get(id=institution).top_entity().lines()]
-
-    data_names = list()
-    data_ids = list()
-    for elt in elts:
-        tmp_id = list()
-        tmp_name = list()
-        for e in elt:
-            tmp_id.append(e.id)
-            tmp_name.append(str(e))
-        data_names.append(tmp_name)
-        data_ids.append(tmp_id)
-
-    data = {
-        'data_ids': data_ids,
-        'data_names': data_names
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_elements_subsequency(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    try:
-        entity = Entity.objects.get(id=entity)
-    except:
-        entity = 0
-
-    if report == 0:
-        operations = Operation.objects.filter(etat='0', personnel=request.user.personnel).values('code')
-    elif report == 1:
-        operations = Operation.objects.filter(etat='1', accountable=request.user.personnel).values('code')
-    elif report == 2:
-        operations = Operation.objects.filter(etat='1', consulted=request.user.personnel).values('code')
-    elif report == 3:
-        operations = Operation.objects.filter(etat='2', informed=request.user.personnel).values('code')
-    else:
-        operations = Operation.objects.filter().values('code')
-
-    if institution != None:
-        institution = Institution.objects.get(id=institution)
-        operations = operations.filter(m_institution=institution)
-
-    bool(operations)
-    result = list()
-    if entity != 0:
-        for o in operations:
-            try:
-                if o['code'] not in ["", None] and o['code'].split("#")[nature] == str(entity.id):
-                    result.append(o)
-            except:
-                pass
-    else:
-        pre_hierachie = int(request.GET.get("pre_hierachy"))
-        if pre_hierachie not in [0, -1]:
-            for o in operations:
-                if o['code'] not in ["", None] and o['code'].split("#")[(nature - 1)] == str(pre_hierachie):
-                    result.append(o)
-        elif nature == 0:
-            result = list(operations)
-    steps = list()
-
-    k = 0
-    if True:
-        if report != 100:
-            for i in operations[0]['code'].split("#"):
-                steps.append(set())
-                k += 1
-        else:
-            for i in list(operations)[-1]['code'].split("#"):
-                steps.append(set())
-                k += 1
-    else:
-        pass
-
-    # Recuperer les Operations
-    i = 0
-    for o in result:
-        i = 0
-        for j in range(k):
-            if o['code'] not in [None, "", " "]:
-                steps[i].add(o['code'].split("#")[j])
-                i += 1
-
-    # Transformer en Liste
-    ajax_steps = list()
-    for s in steps:
-        ajax_steps.append("#".join(list(s)))
-
-    ajax_steps2 = list()
-    for s in steps:
-        s3 = list(s)
-        s2 = list()
-        for t in s3:
-            if t not in ['', None]:
-                s2.append(int(t))
-        a = Entity.objects.filter(id__in=list(s2))
-        a2 = [str(t) for t in list(a)]
-        ajax_steps2.append("#".join(a2))
-
-    data = {
-        'operations': result,
-        'ajax_steps': ajax_steps,
-        'ajax_steps2': ajax_steps2
-    }
-    return JsonResponse(data, safe=False)
-
-
-def save_valid_rapport(request):
-    nature = request.POST['nature']
-    resultat = request.POST['resultat_realise']
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).first().m_entity_type
-    entity = Entity.objects.get(id=int(request.POST['value']))
-    entity.is_rapported = True
-    entity.save()
-    tR = EntityRapport(m_entity=entity, m_resultat_realise=resultat)
-    tR.save()
-    return redirect('/' + nature + '/')
-
-
-def filter_entities(request):
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    sub_value = request.POST['sub_value']
-    hierachie = int(request.POST['hierachie'])
-    tmp_hierachie = hierachie - 1
-    if hierachie <= 0:
-        hierachie = 0
-        value = '0'
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution,
-                                                        m_hierachie=(hierachie - 1)).first().m_entity_type
-        entity_type_actual = InsitutionEntities.objects.filter(m_institution=institution,
-                                                               m_hierachie=(hierachie)).first().m_entity_type
-        enums_list = list()
-        enums = entity_type_actual.enum_fields()['result']
-        if entity_type_actual.m_enum_values not in ['', None]:
-            for val in enums:
-                enums_list.append(request.POST["enum_" + val['name']])
-        if enums_list != list():
-            enums_list = "||".join(enums_list)
-        value = request.POST[str(entity_type)]
-    # gestionnaire(request,gest_val,gest_id=0,name=None,structure=None,periode=None)
-    if value != '0':
-        element = Entity.objects.get(id=int(value))
-        if enums_list != list():
-            response = redirect('/gestionnaire/' + str(tmp_hierachie) + '/' + str(element.id) + '/')
-        else:
-            response = gestionnaire(request, str(tmp_hierachie), str(element.id), None, None, None, enums_list)
-    else:
-        response = redirect('/gestionnaire/' + str(hierachie) + '/')
-    return response
-
-
-def search(request):
-    if request.user.is_authenticated == True:
-        template = "search.html"
-        val = request.POST['search']
-        context = basis(request)
-        searches = list()
-        entities = context['actual_institution'].get_entities()
-        for e in entities:
-            lines = e.m_entity_type.lines()
-            hierachie = e.m_hierachie
-            def_color = '#00a2c3'
-            if e.m_entity_type.is_tache:
-                def_color = 'orange'
-            for l in lines:
-                if val in str(l):
-                    searches.append({'nature': 'e', 'label': e, 'value': l, 'hierachie': hierachie, 'color': def_color})
-
-        for s in Structure.objects.filter(nom__contains=val, institution=context['actual_institution']):
-            searches.append({'nature': 's', 'label': 'Structure', 'value': s, 'color': '#9012a1'})
-
-        for s in Personnel.objects.filter(nom__contains=val):
-            searches.append({'nature': 'p', 'label': 'Personnel', 'value': str(s), 'color': '#12c304'})
-
-        context['searches'] = searches
-    else:
-        return redirect("/")
-    return render(request, template, context)
-
-
-def search2(request, menu):
-    search = request.POST["search"]
-    if menu == 'i':
-        response = institutions(request, search)
-    elif menu == 'p2':
-        response = personnels(request, search)
-    elif menu == 'p2_RACI':
-        response = personnels_raci(request, search)
-    elif menu == 'r':
-        response = roles(request, search)
-    elif menu == 'aN':
-        response = alert_notifs(request, search)
-    return response
-
-
-@login_required(login_url='/log_account')
-def messages(request):
-    template = "search.html"
-    context = basis(request)
-    context['msg_view'] = True
-    results = list()
-    personnel = request.user.personnel
-    accounted = personnel.operations_accounted()
-    bool(accounted)
-    """
-	for o in Operation.objects.filter():
-		if  o.rapported() not in [None,'0'] and o.progression()<100 and context['permissions'] > 0:
-			results.append({'value':o,'name':'Operation','link':'o','nature':'r'})
-	"""
-    for o in accounted:
-        if o.rapported() not in [None, '0'] and o.progression() < 100:
-            # and context['permissions'] > 0
-            results.append({'value': o, 'name': 'Operation', 'link': 'o', 'nature': 'r'})
-    entities_type = context['actual_institution'].get_entities()
-    nb_observations = 0
-    """
-	for e in entities_type:
-		lines = e.m_entity_type.lines()
-		for l in lines :
-			if l.is_rapported != True and l.progression() == 100:
-				results.append({'value':l,'name':str(l.m_type_entity),'link':'o','nature':'o'})
-	"""
-    context['msgs'] = True
-    paginator_o = Paginator(results, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def bad_pass(request):
-    mail = request.POST['mail']
-    sent = False
-    try:
-        subject = "Restauration de Mot de Passe"
-        code = ""
-        import random
-        for i in range(0, 6):
-            code += str(random.randint(0, 9))
-        # r_bd_user.set_password('User'+password)
-        message = " Entrez ce code pour restaurer votre Compte "
-        email = r_perso.mail
-        email_from = settings.EMAIL_HOST_USER
-        recipient_list = [email, ]
-        send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-        sent = True
-    except:
-        pass
-    data = {
-        'sent': sent
-    }
-    if sent == True:
-        data['code'] = code
-    return JsonResponse(data)
-
-
-def notifs_rapp(request):
-    user_id = request.GET.get('value')
-    insti_id = request.GET.get('institution')
-    insti_id = Institution.objects.get(id=int(insti_id))
-    # perso = Personnel.objects.get(bd_user__id=int(user_id))
-    operations = Operation.objects.filter(personnel=request.user.personnel)
-    # General_Results
-    nb_is_rapported = 0
-    nb_have_to_report = 0
-    nb_observations = 0
-
-    nb_is_rapported2 = 0
-    nb_have_to_report2 = 0
-    nb_observations2 = 0
-
-    actual_institution = insti_id
-
-    context = basis(request)
-    perso = request.user.personnel
-    for o in operations:
-        if o.etat == '0':
-            nb_have_to_report += 1
-            if o.institution() == actual_institution:
-                nb_have_to_report2 += 1
-        elif o.etat == '1':
-            nb_is_rapported += 1
-            if o.institution() == actual_institution:
-                nb_is_rapported2 += 1
-    entities_type = insti_id.get_entities()
-
-    nb_observations = Operation.objects.filter(etat='1', accountable=perso).count()
-
-    for e in entities_type:
-        lines = e.m_entity_type.lines()
-        for l in lines:
-            if l.is_rapported != True and l.progression() == 100:
-                nb_observations += 1
-
-    personnel = request.user.personnel
-    # for o in operations
-    """
-	for o in accounted:#o.institution() in context['personnel'].all_institutions() and
-		if o.progression() < 100 and o.rapported() not in ['0',None]:
-			# and context['permissions'] > 0
-			nb_observations += 1
-	"""
-    data = {
-        'nb_have_to_report': nb_have_to_report,
-        'nb_is_rapported': nb_is_rapported,
-        'nb_observations': nb_observations,
-        'nb_have_to_report2': nb_have_to_report2,
-        'nb_is_rapported2': nb_is_rapported2,
-        'nb_observations2': nb_observations2
-    }
-    return JsonResponse(data)
-
-
-def valid_observations(request):
-    element_id = request.POST["element_id"]
-    valid_attributes = request.POST['attributes']
-
-    element = Entity.objects.get(id=int(element_id))
-    is_tache = element.m_type_entity.is_tache
-    if is_tache:
-        element = Tache.objects.get(id=int(element_id))
-    element.is_rapported = True
-    element.m_reported_fields = valid_attributes
-    element.save()
-    return redirect('/operations/')
-
-
-def print_mail_file(request):
-    owners = Owner.objects.filter()
-    mail_lists = list()
-    for o in owners:
-        mail_lists.append(o.m_user.email)
-    context = {
-        'mail_lists': mail_lists
-    }
-    template = "csv_template.html"
-    return render(request, template, context)
-
-
-
-
-def ajax_restore(request):
-    import random
-    r_mail = request.GET.get('mail')
-    code = ""
-    for i in range(6):
-        code += str(random.randint(0, 9))
-    message_context = {
-        'code': code,
-    }
-    subject = "  Compte Opera +"
-    message = render_to_string('mails/new_code.html', message_context)
-    email = r_mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    msg = EmailMessage(subject, message, email_from, recipient_list)
-    msg.content_subtype = 'html'
-    try:
-        msg.send()
-        send = '0'
-    except:
-        send = '1'
-    data = {
-        'code': code,
-        'send': send
-    }
-    return JsonResponse(data)
-
-
-def restorepass(request):
-    mail = request.POST['restore']
-    password = request.POST['password']
-    user = User.objects.filter(email=mail).first()
-    user.set_password(password)
-    user.save()
-    login(request, user)
-    return redirect('/')
-
-
-def documentation(request):
-    document = OperaFile.objects.filter(m_name="DOCU").first().m_file.url
-    return redirect(document)
-
-
-# New Updates
-@login_required(login_url='/log_account')
-def chaine_indicateurs(request):
-    template = "chaine_resultat.html"
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    context['menu'] = 'l'
-    context['top_entities'] = actual_institution.top_entity().lines()
-    context['this_entities'] = actual_institution.get_entities()
-    return render(request, template, context)
-
-
-def get_indicateur_value(request):
-    indicateur = Indicateur.objects.get(id=int(request.GET.get('id_indicateur')))
-    fields = indicateur.m_fields
-    periodicite = indicateur.m_periodicite
-    final_cible = indicateur.m_final_cible
-    if final_cible == None:
-        final_cible = ""
-    cibles = indicateur.m_cibles
-    data_verification = indicateur.m_data_verification
-
-    verification_indi = indicateur.m_verification_indi
-
-    data = {
-        'obj': indicateur.m_objectif_indi,
-        'indicateur': indicateur.m_name,
-        'fields': fields,
-        'periodicite': periodicite,
-        'final_cible': final_cible,
-        'cibles': cibles,
-        'verification_indi': verification_indi,
-        'data_verification': data_verification,
-        "data_verificationind": "#",
-        'others': "#"
-    }
-    tmp_verifi = data_verification.split("#")
-    if tmp_verifi[0] == "1":
-        ind_ve = DataSet.objects.get(id=int(tmp_verifi[1]))
-        data["data_verificationind"] = str(ind_ve)
-        data["data_verificationind_url"] = "/data_form/" + str(ind_ve.id) + "/0/"
-    if indicateur.m_others not in [None, ""]:
-        data["others"] = indicateur.m_others
-    return JsonResponse(data, safe=False)
-
-
-def ajax_institution(request):
-    sens = request.GET.get('sens')
-    devise = request.GET.get('devise')
-    institution = request.GET.get('institution')
-    institution = Institution.objects.get(id=int(institution))
-    if int(sens) == 1:
-        institution.default_options = False
-    elif int(sens) == 0:
-        institution.default_options = True
-    elif int(sens) == 3:
-        institution.finan_options = None
-    elif int(sens) == 2:
-        institution.finan_options = devise
-    institution.save()
-    data = {
-        'nada': True
-    }
-    return JsonResponse(data, safe=False)
-
-
-# def save_indicateur(request):
-#     edit_or_create = request.POST["edit_or_create"]
-#     gest_id = request.POST['gest_id']
-#     gest_val = request.POST['gest_val']
-#     name = request.POST["nature_indicateur"]
-
-#     fields = request.POST["indi_adds"]
-#     periodicite = request.POST["periodicite"]
-#     periodicite2 = request.POST["periodicite2"]
-
-#     cibles = request.POST["indi_cibls"]
-#     type_entity = request.POST["entity_id"]
-#     data_verification = request.POST["indi_srcs"]
-
-#     numerateur = request.POST["numerateur"]
-#     denominateur = request.POST["denominateur"]
-
-#     objectif_indi = request.POST["objectif_indi"]
-#     verification_moyen = request.POST["verification_moyen"] + "#" + request.POST["veri_type"]
-
-#     sources_speci = request.POST["specig_form"]
-#     if sources_speci == "1":
-#         try:
-#             sources_speci += "#" + request.POST["dataSt"]
-#         except:
-#             pass
-
-#     codes_colors = request.POST["codes_colors"]
-#     alerts_modals = request.POST["alert_modals"]
-#     others = request.POST["other"]
-
-#     cibles = request.POST["indi_cibls"]
-#     coeficient = int(request.POST["coefficient"])
-
-#     unite = request.POST["unite_indicateur"]
-
-#     try:
-#         default_calcul = request.POST["default_calcul"]
-#     except:
-#         default_calcul = 1
-
-#     if edit_or_create == "c":
-
-#         entity = Entity.objects.get(id=int(type_entity))
-#         indi = Indicateur(m_name=name, m_fields=fields, m_periodicite=periodicite, m_sub_periodicite=periodicite2,
-#                           m_data_verification=data_verification, m_cibles=cibles, m_enti=entity)
-#     else:
-#         edit_id = request.POST["edit_id"]
-#         indi = Indicateur.objects.get(id=int(edit_id))
-#         indi.m_name = name
-#         indi.m_fields = fields
-#         indi.m_periodicite = periodicite
-#         indi.m_sub_periodicite = periodicite2
-#         indi.m_data_verification = data_verification
-#         indi.m_cibles = cibles
-#     indi.m_institution = basis(request)["actual_institution"]
-#     indi.m_cibles = cibles
-#     indi.m_numerateur = numerateur
-#     indi.m_denominateur = denominateur
-#     indi.m_coefficient = coeficient
-#     indi.m_data_verification = sources_speci
-#     indi.m_unite = unite
-
-#     indi.objectif_indi = objectif_indi
-#     indi.m_colors_code = codes_colors
-#     indi.m_verification_indi = verification_moyen
-#     indi.alerts_code = alerts_modals
-#     indi.m_others = others
-
-#     try:
-#         ind.m_secundo_options = request.POST["other_fields"]
-#     except:
-#         pass
-#     if int(default_calcul) == 1:
-#         formula = "$" + str(numerateur) + "$" + " * " + str(coeficient) + " /" + "$" + str(denominateur) + "$"
-#         indi.m_datalets_calcul = formula
-#     indi.save()
-#     return redirect('/evaluer/' + gest_val + '/' + gest_id)
-
-
-# @login_required(login_url='/log_account')
-# def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
-#     context = basis(request)
-#     hierachie = int(hierachie)
-#     if specifi_id == None:
-#         if hierachie != -1:
-#             entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution=context[
-#                 'actual_institution']).first().m_entity_type
-#         else:
-#             entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         if gest_id == 0:
-#             elements = entity.lines()
-#         else:
-#             get_e = Entity.objects.get(id=int(gest_id))
-#             context['base_val'] = get_e
-#             elements = list(get_e.sub_entities())
-#             context['sup_hierachy'] = list()
-#             for t in get_e.sup_hierachie():
-#                 context['sup_hierachy'].append(t)
-#             context['sup_hierachy'].append(get_e)
-#
-#         if search != None:
-#             tmp = elements
-#             elements = list()
-#             for t in tmp:
-#                 if search in t.m_value_fields:
-#                     elements.append(t)
-#
-#     else:
-#         a_entity = Entity.objects.get(id=specifi_id)
-#         entity = a_entity.m_type_entity
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         elements = [a_entity]
-#     paginator_o = Paginator(elements, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     dataelts = DataElement.objects.filter(m_institution=context["actual_institution"])
-#
-#     context["indi_options"] = entity.indicateurs
-#     try:
-#         context["indi_options"][0] == None
-#         context["no_secund"] = False
-#     except:
-#         context["no_secund"] = None
-#
-#     context['menu'] = 'g'
-#     context['g_v'] = 'i2'
-#     context['gest_id'] = gest_id
-#     context['gest_val'] = hierachie
-#     context['gest_val_1'] = hierachie + 1
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['dataelts'] = dataelts
-#     context['dataelts2'] = dataelts.exclude(m_default_value=None)
-#
-#     template = "evaluer.html"
-#     return render(request, template, context)
-
-
-def evaluer_detail(request, gest_id=0):
-    return evaluer(request, "0", 0, None, gest_id)
-
-
-def indic_plus(request, indic_id):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-def data_elements(request):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
 def duplicate(request):
     generator_d = request.POST['generator_d']
     response = ""
@@ -13262,1074 +2662,6 @@ def duplicate(request):
     return response
 
 
-def print_pdf(request):
-    ind = int(request.GET.get('ind'))
-
-    context = basis(request)
-    operations = list()
-    if ind == 1:
-        tmp_ops = Operation.objects.filter()
-    elif ind == 2:
-        p = request.user.personnel
-        tmp_ops = Operation.objects.filter(personnel=p)
-    if ind in [1, 2]:
-        for t in tmp_ops:
-            if t.institution() == context['actual_institution']:
-                operations.append(t)
-        lines = list()
-        taches_lines = list()
-        for o in operations:
-            tmp_line = str(
-                o.tache) + "" + str(
-                o) + "" + str(
-                o.personnel)
-            if o.periodes() != None:
-                tmp_line += "" + str(
-                    o.periodes().details_periode())
-            else:
-                tmp_line += "" + " "
-            if context['actual_institution'].default_options != True:
-                values = o.value_split()
-                agr_fields = o.agr_fields()
-                i = 0
-                for v in agr_fields:
-                    if v != 'file':
-                        try:
-                            tmp_line += "" + str(
-                                values[i])
-                        except:
-                            tmp_line += "" + " "
-                    else:
-                        tmp_line += "" + " -- "
-                    i += 1
-                tmp_line += "" + o.status_op()
-            lines.append(tmp_line)
-    elif ind == 4:
-        taches = context['actual_institution'].last_entity().lines()
-        lines = list()
-        for t in taches:
-            hierachie = ""
-            for h in t.sup_hierachie():
-                hierachie += str(
-                    h.get_name()) + ""
-            fields = ""
-            for f in t.values():
-                fields += str(
-                    f) + ""
-            lines.append(hierachie + fields + str(
-                t.progression()) + "" + str(
-                t.m_date_modif))
-    data = {
-        'lines': lines
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-
-@login_required(login_url='/log_account')
-def dataelts_indic(request):
-    template = "dataelts_indic.html"
-    context = basis(request)
-    context['is_indi'] = True
-    context['indicateurs'] = list()
-    tmps_is = Indicateur.objects.filter()
-    dataelts = DataElement.objects.filter()
-    for i in tmps_is:
-        enti = i.m_enti
-        if enti != None:
-            if enti.m_type_entity.get_institution(context['actual_institution']) != None:
-                context['indicateurs'].append(i)
-    context['dataelts'] = dataelts
-    return render(request, template, context)
-
-
-def ajax_progression(request):
-    plannify = request.GET.get("plannify")
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-
-    year = request.GET.get("year")
-    institution = request.GET.get("institution")
-    institution = Institution.objects.get(id=int(institution))
-    sub_period = institution.default_subperiod
-
-    try:
-        mods = request.GET.get("mods")
-    except:
-        mods = None
-
-    try:
-        entity = request.GET.get("entity")
-    # entity_type =  request.GET.get("entity_type")
-    except:
-        entity = None
-
-    progression = 0
-    t_plannify = list()
-
-    """
-	for t in taches:
-		t_plannify.append(t.plannification())
-	"""
-    result = list()
-    if plannify != "#":
-        cumulate = int(request.GET.get("cumul1"))  # 1 #Mettre une variable
-        nb_ops = 0
-        ops = list()
-        if entity == None:
-            operations = Operation.objects.filter(m_institution=institution)
-        else:
-            operations = Entity.objects.get(id=int(entity)).operations()
-        bool(operations)
-        for o in operations:
-            ops.append(o)
-
-        try:
-            tmp_val = get_period_values(periode, plannify + "_")[0]
-        except:
-            tmp_val = None
-
-        if tmp_val != None:
-            result.append(tmp_val)
-            for o in ops:
-                if o.m_tache_plannification != None:
-                    v = get_period_values(periode, o.m_tache_plannification + "_")
-                    cond1 = (cumulate == 0) and int(v[0]) == int(tmp_val)
-                    cond2 = (cumulate == 1) and int(v[0]) <= int(tmp_val)
-                    if len(v) > 0:
-                        if cond1 or cond2:
-                            progression += o.progression()
-                            nb_ops += 1
-                else:
-                    pass
-        glob_ops = int(request.GET.get("cumul2"))  # 1
-        if glob_ops == 1:
-            nb_ops = operations.count()
-        if nb_ops > 0:
-            progression /= nb_ops
-    else:
-        if mods in [None, "0"]:
-            prs = list()
-            tops = institution.top_entity().lines()
-            plannify_all = request.GET.get("plannify_all")
-            plannify_all = plannify_all.split("#")[:-1]
-            t_plannify2 = t_plannify
-            t_plannify = subperiods_value(periode, year)
-            mrd_t = list()
-            i_t = 0
-            for t in tops:
-                mrd_t.append(list())
-                for p in t_plannify:
-                    mrd_t[i_t].append(0)
-                i_t += 1
-
-            i_t = 0
-
-            for to in tops:
-                nb_jT = 0
-                if to.m_type_entity.is_tache == False:
-                    tach = to.taches()
-                else:
-                    tach = [to]
-                ops = list()
-                for t in tach:
-                    ops += t.operations()
-                t_plannify2 = list()
-                for a in tach:
-                    a = Tache.objects.get(id=a.id)
-                    t_plannify2.append(a.plannification())
-                j_t = 0
-                for p in t_plannify:
-                    progression = 0
-                    nb_jT = 0
-                    nb_ops = 0
-                    if p != None:
-                        for o in ops:
-                            try:
-                                v = get_period_values(periode, o.m_tache_plannification + "_")
-                                if len(v) > 0:
-                                    if int(v[0]) == int(p):
-                                        progression += o.progression()
-                                    nb_ops += 1
-                            except:
-                                pass
-                        if nb_ops != 0:
-                            mrd_t[i_t][j_t] = round(progression / nb_ops, 2)
-                        j_t += 1
-                i_t += 1
-            prs = list()
-            j = 0
-            for t in mrd_t:
-                tmp = ""
-                for s in t:
-                    tmp += str(s) + "#"
-                prs.append(tmp)
-        else:
-            prs = list()
-            tops = institution.top_entity().lines()
-            for t in tops:
-                result = list()
-                operations = t.operations()
-                nb_x = len(institution.default_period.decoup_slip()) * len(
-                    institution.default_subperiod.decoup_desc_slip())
-                if institution.default_period.m_logic_type == 3:
-                    chronogrs = ["0_9_9_9_9_", "9_0_9_9_9_", "9_9_0_9_9_", "9_9_9_0_9_", "9_9_9_9_0_"]
-                    year = request.GET.get("year")
-                    TP1 = subperiods_value(institution.default_period, int(year))
-                    TP2 = list()
-                    dic_ops = dict()
-                    for t in TP1:
-                        a = transform_to_plannify(t)
-                        TP2.append(a)
-                        for c in chronogrs:
-                            dic_ops[a + "-" + c] = {
-                                "progress": 0,
-                                "nb_ops": 0
-                            }
-                    # operations = operations.filter(m_tache_plannification__in=TP2)
-
-                    for o in operations:
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation][
-                            "progress"] += o.progression()
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation]["nb_ops"] += 1
-                    for a in TP2:
-                        for c in chronogrs:
-                            if dic_ops[a + "-" + c]["nb_ops"] > 0:
-                                tmp = str(dic_ops[a + "-" + c]["progress"] / dic_ops[a + "-" + c]["nb_ops"])
-                            else:
-                                tmp = "0"
-                            result.append(tmp)
-                    prs.append("#".join(result))
-    # progression /= len(taches)
-    data = {
-        'plannify': plannify,
-        'result': result,
-        'progression': round(progression, 2)
-    }
-    if plannify == "#":
-        data['progressions'] = prs
-    return JsonResponse(data)
-
-
-def ajax_calcul_date(request):
-    plannify = request.GET.get('plannify')
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-    tmp_val = get_period_values(periode, plannify + "_")[0]
-
-    ta1 = datetime.date(int(tmp_val[:4]), int(tmp_val[4:6]), int(tmp_val[6:8]))
-    ta2 = datetime.date(int(tmp_val[8:12]), int(tmp_val[12:14]), int(tmp_val[14:16]))
-    ta3 = ta2
-    test = ta2.isoweekday()
-    if test > 1:
-        ta2 -= datetime.timedelta(test - 1)
-        ta3 += datetime.timedelta(7 - test)
-    test_dates = list()
-    for i in range(5):
-        test_dates.append("Du " + str(ta2) + " Au " + str(ta3))
-        ta2 += datetime.timedelta(7)
-        ta3 += datetime.timedelta(7)
-    bumps1 = [int(tmp_val[:4]), int(tmp_val[4:6]) - 1, int(tmp_val[6:8])]
-    bumps2 = [int(tmp_val[8:12]), int(tmp_val[12:14]) - 1, int(tmp_val[14:16])]
-    data = {
-        'tmp_val': tmp_val,
-        'test_dates': test_dates,
-        'ta1': str(ta2),
-        'result': tmp_val
-    }
-    return JsonResponse(data)
-
-
-def delete_mul(request):
-    entities = request.POST["multi_values"]
-    hierachy = int(request.POST['hierachy'])
-    g_v = request.POST['g_v']
-    try:
-        g_v_2 = request.POST['g_v_2']
-    except:
-        g_v_2 = None
-
- 
-    if g_v != "o":
-        delete_entities(entities)
-        response = '/gestionnaire/' + str(hierachy)
-        if g_v_2 is not None:
-            response = '/gestionnaire/' + str(hierachy - 1)
-            response += '/' + str(g_v_2) + '/'
-    else:
-        a = delete_operations(entities)
-        response = '/taches/' + str(a.id) + '/'
-    return redirect(response)
-
-
-@login_required(login_url='/log_account')
-def data_form(request, nature=-1, elt_id=0):
-    template = "data_form.html"
-    context = basis(request)
-    nature = int(nature)
-    context["nature"] = nature
-    context["elt_id"] = elt_id
-    periode_ok = PeriodeOk.objects.all().distinct('annee')
-    context['periode_ok'] = periode_ok
-    if nature != -1:
-        template = "data_form_plus.html"
-        dataform = DataSet.objects.filter(id=nature, m_institution=context["actual_institution"]).first()
-        context["element"] = dataform
-        if dataform != None:
-            next_nature = nature + 1
-            lines = dataform.dS_values()
-        else:
-            lines = list()
-    else:
-        next_nature = 1
-        lines = DataSet.objects.filter(m_institution=context["actual_institution"])
-        try:
-            if context["permissions"] == 0 or context["no_simple_user"] == False:
-                # role
-                role = request.user.personnel.get_function(context["actual_institution"].id).m_role
-                lines = lines.filter(m_roles=role)
-        except:
-            pass
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "dSV"
-    context["menu"] = "h"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    return render(request, template, context)
-
-
-
-
-def extra(request, name=""):
-    context = basis(request)
-    if request.user.is_authenticated:
-        template = "extra.html"
-        files = OperaFile.objects.filter(m_institution=context["actual_institution"]).select_related("m_institution")
-        bool(files)
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-    else:
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-        template = "extra.html"
-        files = OperaFile.objects.filter(is_public=1)
-        bool(files)
-    if name != None:
-        tmp1 = files.filter(m_name__contains=name)
-        tmp2 = list()  # files.filter(m_file__url__contains=name)
-        files = list()
-        for t in tmp1:
-            files.append(t)
-        for t in tmp2:
-            files.append(t)
-    paginator_o = Paginator(files, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "ex"
-    context["menu"] = "x"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def get_progressions(request):
-    list_ids = request.GET.get('list_ids').split("#")[:-1]
-    list_ids = [int(i) for i in list_ids]
-    entities = Entity.objects.filter(id__in=list_ids)
-
-    result = list()
-    data_ids = list()
-    type_Progression = request.GET.get("type_progression")
-    if type_Progression == "P":
-        for i in entities:
-            result.append(i.progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "T":
-        for i in entities:
-            result.append(i.technical_progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "F":
-        for i in entities:
-            result.append(i.finan_progression())
-            data_ids.append(str(i.id))
-    data = {
-        'result': result,
-        'ids': data_ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_indi_data(request):
-    data_id = request.GET.get('indi_id')
-    ind = Indicateur.objects.get(id=int(data_id))
-    nums = list()
-    ids = list()
-    for i in ind.indi_numerateur():
-        nums.append(str(i))
-        ids.append(i.id)
-    denums = list()
-    for i in ind.indi_denum():
-        denums.append(str(i))
-
-    period = ind.m_periodicite
-    sub_period = ind.m_sub_periodicite
-    cibles = ind.m_cibles
-    data = {
-        'nom': str(ind),
-        'nums': nums,
-        'denums': denums,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-# def consult_oper(request):
-#     operation = Operation.objects.get(id=int(request.POST["operation"]))
-
-
-#     request.session['new_rapport'] = 2
-#     observations = request.POST["observations"]
-#     file = request.FILES['file']
-#     oC = OperationConsulted(m_operation=operation,m_observations=observations, file=file)
-
-#     oC.save()
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('observations')
-#         file = request.FILES['file']
-#         save_avis = HistoricRACI.objects.create(m_commentaire=m_commentaire, m_role="C",
-#                                                 m_operation_id=request.POST["operation"], file=file)
-#         save_avis.save()
-#     return redirect("/operations/")
-
-
-@login_required(login_url='/log_account')
-def personnels_raci(request, name=None):
-    template = "persos_raci.html"
-    context = basis(request)
-    context['g_vs'] = 'p2'
-    context['g_v'] = 'p2_RACI'
-
-    context['searches'] = []
-    context['searches'].append({'label': 'Fonction', 'values': Role.objects.filter(
-        actual_institution=context['actual_institution']).select_related('actual_institution')})
-    context['searches'].append({'label': 'Structure', 'values': Structure.objects.filter(
-        institution=context['actual_institution']).select_related('institution')})
-
-    ents = list()
-    ieS = list(context['actual_institution'].get_entities())
-    bool(ieS)
-    # n = ieS.count()
-    j = 0
-
-    for i in ieS[:-2]:
-        if True:
-            tmp = {
-                "hierachie": i.m_hierachie,
-                "label": str(i),
-                'entities': list()
-            }
-            if j == 0:
-                tmp["entities"] = ieS[0].m_entity_type.lines()
-            ents.append(tmp)
-            j += 1
-        else:
-            pass
-    context['ents'] = ents
-
-    # context['matieres'] = ies[-2].lines()
-
-    elements = list()
-    tmps = Personnel.objects.filter()
-    for t in tmps:
-        if context['actual_institution'] in t.all_institutions():
-            elements.append(t)
-
-    akas = list()
-    tmp_perso = Personnel.objects.filter()
-    # pFs = Personnel_Function.objects.filter(m_institution=context["actual_institution"]).values("m_personnel")
-
-    if True:
-        for t in tmp_perso:
-            if context['actual_institution'] in t.all_institutions():
-                atmp = {
-                    'id': t.id,
-                    'prenom': t.prenom,
-                    'nom': t.nom,
-                    'photo': t.photo,
-                    'get_function': t.get_function(context['actual_institution'].id),
-                    'RACI_entities': t.RACI_entities()
-                }
-                akas.append(atmp)
-            # lines2.add(t)
-    else:
-        context['lines'] = lis_peros
-
-    if name != None:
-        name = name.lower()
-        tmps = akas
-        akas = list()
-        context['lines'] = list()
-        for tt in tmps:
-            ta = (tt["prenom"].lower() + tt["nom"].lower()).split(" ")
-            for t in ta:
-                if name in str(t):
-                    akas.append(tt)
-                    break
-
-    paginator_o = Paginator(akas, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-
-
-def data_sets_design(request, dS_id):
-    data_set = DataSet.objects.get(id=dS_id)
-    template = "data_sets_design.html"
-    context = basis(request)
-    context["dataset"] = data_set
-    context["design"] = 1
-    return render(request, template, context)
-
-
-# def ajax_form(request):
-#     dF = DataSet.objects.get(id=int(request.GET.get("id_dataset")))
-#     # dF = indicateur.dataset()
-#     structures = list()
-#     structure_id = list()
-#     for s in dF.m_structures.filter():
-#         structures.append(str(s))
-#         structure_id.append(s.id)
-#     data = {
-#         'periode': dF.periodicite_id,
-#         'subperiode': dF.m_sub_periode,
-#         'structures': structures,
-#         'structures_id': structure_id,
-#         'form': dF.m_formulaire
-#     }
-#     return JsonResponse(data, safe=False)
-
-
-def ajax_hiera_struc(request):
-    institution = request.GET.get("institution")
-    logic_strc = request.GET.get("logic_strc")
-    m_institution = Institution.objects.get(id=int(institution))
-    elt_logic = ""
-    for e in logic_strc.split("|")[:-1]:
-        a = e.split("#")
-        if len(a) > 1:
-            elt_logic += a[1] + "|"
-        else:
-            elt_logic += a[0] + "|"
-    structures = Structure.objects.filter(institution=m_institution, values_hierachy__contains=elt_logic)
-    data = {
-        'ids': list(),
-        'names': list()
-    }
-    data["nb_s"] = elt_logic
-    for s in structures:
-        data["ids"].append(s.id)
-        data["names"].append(str(s))
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user(request):
-    type_RACI = request.GET.get("type_RACI")
-    perso = request.GET.get("perso")
-    institution = request.GET.get("institution")
-    entity_filter = request.GET.get("entity_filter")
-
-    data = dict()
-    if type_RACI == "1":
-        personnel = Personnel.objects.get(id=int(perso))
-        rEL = list()
-        data["elts"] = list()
-        data["elts_id"] = list()
-        data["elts_hierachy"] = list()
-
-        if entity_filter not in ["0", None]:
-            entity_filter = int(entity_filter)
-            pR = PersonnelRACI.objects.get(id=entity_filter)
-            data["elt_actu_id"] = str(pR.m_entity)
-            data["elt_actu"] = pR.m_entity.id
-        else:
-            data["elt_actu_id"] = "#"
-            data["elt_actu"] = "#"
-
-        for p in personnel.get_function(institution).m_role.entity_levels():
-            rEL.append(str(p))
-            data["elts_hierachy"].append(p.m_hierachie)
-            tmp_elt = list()
-            tmp_id = list()
-            for p2 in p.m_entity_type.lines():
-                tmp_elt.append(str(p2))
-                tmp_id.append(int(p2.id))
-            data["elts"].append(tmp_elt)
-            data["elts_id"].append(tmp_id)
-        data["roles"] = rEL
-    # data["test_rEL"] = rEL
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user_manage(request):
-    menu = request.GET.get("menu")
-    # entity = Entity.objects.get(id=int(request.GET.get("entity")))
-    if menu == "o":
-        tache = Tache.objects.get(id=int(request.GET.get("entity")))
-        perRACI = tache.personnelRACI()
-        data = {
-            "responsable": perRACI["responsable"],
-            "accounted": perRACI["accounted"],
-            "consulted": perRACI["consulted"],
-            "informed": perRACI["informed"],
-            "test": ""
-        }
-        allis = ["responsable", "accounted", "consulted", "informed"]
-        for s in tache.sup_hierachie():
-            all_none = False
-            perRACI = s.personnelRACI()
-            for al in allis:
-                data["test"] += str(perRACI[al]) + "#"
-                if data[al] == [None]:
-                    all_none = True
-                    if perRACI[al] != [None]:
-                        data[al] = perRACI[al][1].id
-                if all_none == False:
-                    break
-    return JsonResponse(data, safe=False)
-
-
-def assign_RACI(request):
-    personnel = Personnel.objects.get(id=int(request.POST["perso_assign"]))
-    values_assign = request.POST["values_assign"].split("$")
-    try:
-        operations_check = request.POST["operations_recursive"]
-    except:
-        operations_check = None
-    for v in values_assign[:-1]:
-        # entity = Entity.objects.get(id=int(v.split("#")[0]))
-        entity = int(v.split("#")[0].replace("'", ""))
-        entity = Entity.objects.get(id=entity)
-        raci_role = v.split("#")[1]
-        if "1" in raci_role:
-            if operations_check != None:
-                operations = entity.operations()
-                rs = raci_role.split("|")
-                for o in operations:
-                    if rs[0] == "1":
-                        o.personnel = personnel
-                    if rs[1] == "1":
-                        o.accountable = personnel
-                    if rs[2] == "1":
-                        o.consulted = personnel
-                    if rs[3] == "1":
-                        o.informed = personnel
-                    o.save()
-            pR = PersonnelRACI(m_personnel=personnel, m_entity=entity, m_roles=raci_role)
-
-            pR.save()
-    return redirect("/personnels_raci/")
-
-
-def print_pdf(request):
-    name_pdf = request.GET.get("name_pdf")
-    html = request.GET.get("html")
-    html = html.replace("<table", "<table border='1' width='100%' cellpadding='5px'")
-    html = html.replace("<td", "<td width='100' ")
-    html = html.replace("<th", "<th width='100' ")
-
-    data = dict()
-
-    class MyFPDF(FPDF, HTMLMixin):
-        pass
-
-    pdf = MyFPDF()
-    pdf.add_page()
-    pdf.write_html(html)
-    pdf.output('html3.pdf', 'F')
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def List(request):
-#     template = "tache_non.html"
-#     operation = Operation.objects.all()
-#     count = Operation.objects.count()
-#     context = basis(request)
-#     context["operation"] = operation
-#     context["count"] = count
-#     return render(request, template, context)
-
-
-# def taches_effectuee(request):
-#     template = "tache_effectuee.html"
-#     operation_detail = OperationDetails.objects.all()
-#     context = basis(request)
-#     context['operation_detail'] = operation_detail
-#     return render(request, template, context)
-
-
-def Avis(request, id):
-    #  template="avis_raci.html"
-    operation_historic = HistoricRACI.objects.all()
-    operation = Operation.objects.get(id=id)
-    context = basis(request)
-    context['operation_historic'] = operation_historic
-    operation_rapport = operation.get_operation_details_invalid().last()
-    context["operation_rapport"] = operation_rapport
-    try:
-        operation = Operation.objects.get(id=id)
-        context['operation'] = operation
-    except Operation.DoesNotExist:
-        context['error_message'] = ""
-    return render(request, "avis_raci.html", context)
-
-
-def recuperer_personnel(request):
-    result = Personnel.objects.filter(id=request.POST.get('mail')).values('nom', 'prenom', 'tel').first()
-    if result is not None:
-        return JsonResponse(result)
-    else:
-        return JsonResponse({'error': 'Aucun enregistrement trouve.'})
-
-
-def design_form(request):
-    context = basis(request)
-    if request.method == "POST":
-        form_name = request.POST['form_name']
-        elements = request.POST.getlist('element')
-        indicateurs = request.POST.getlist('indicateur')
-        periode = request.POST['periode']
-        sub_periode = request.POST['sub_periode']
-        actual_institution = context['actual_institution'].id
-        role = request.POST.getlist('role')
-        structure = request.POST.getlist('structure')
-        # print("role:",role)
-        # print("structure:",structure)
-        # print("indicateur:",indicateurs)
-        dS = DataSet.objects.create(m_name=form_name, m_periode=periode, m_sub_periode=sub_periode,
-                                    m_institution_id=actual_institution)
-
-        dS.save()
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_dataelements.set(elements)
-        dS.m_roles.set(role)
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_structures.set(structure)
-        responsemndjn = "/data_sets/design/" + str(dS.id) + "/"
-        return redirect(responsemndjn)
-
-
-# def edit_dataset(request, id=0):
-#     context = basis(request)
-#     data_set = DataSet.objects.get(id=id)
-#     context['data_set'] = data_set
-#     indicateurs = Indicateur.objects.filter(m_institution=context["actual_institution"])
-#     template = "data_sets_edit.html"
-#     context["dataelts"] = DataElement.objects.filter(m_institution=context["actual_institution"])
-#     context["indicateurs"] = indicateurs
-#     context["menu"] = "h"
-#     if id != 0:
-#         dataset = DataSet.objects.get(id=int(id))
-#         context["dataset"] = dataset
-
-#     return render(request, template, context)
-
-
-def count_operations(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count = Operation.objects.filter(m_institution_id=actual_institution, etat="0").count()
-    return JsonResponse({'count': count})
-
-
-def count_tache_consulted(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    count_tache_consulted = Operation.objects.filter(perso=personnel_id, etat="0").count()
-    return JsonResponse({'count_tache_consulted': count_tache_consulted})
-
-
-def count_informed(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count_informed = OperationDetails.objects.filter(request.user.personnel == personnel.id, etat="2").count()
-
-    return JsonResponse({'count_informed': count_informed})
-
-
-# def Avis_informed(request, id=0):
-#     context = basis(request)
-#     template = "avis_informed.html"
-#     operation = Operation.objects.get(id=int(id))
-#     context['operation'] = operation
-#     operation_historic = HistoricRACI.objects.all()
-#     context['operation_historic'] = operation_historic
-#     operation_rapport = operation.get_operation_details_invalid().last()
-#     context["operation_rapport"] = operation_rapport
-#     return render(request, template, context)
-
-
-# def tache_consulted(request):
-#     context = basis(request)
-#     atual_institution = context['actual_institution']
-#     operation = Operation.objects.all()
-#     context['operation'] = operation
-#     template = "tache_consulted.html"
-#     return render(request, template, context)
-
-
-
-# def count_persos(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-
-#     count_persos = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="2").count()
-#     return JsonResponse({'count_persos': count_persos})
-
-
-# def count_accountable(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-#     operation = Operation.objects.all()
-#     m_operation_consulted = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-#     return JsonResponse({'m_operation_consulted': m_operation_consulted})
-
-
-def count_effectuee(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    operation = Operation.objects.all()
-    count_effect = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-    return JsonResponse({'count_effect': count_effect})
-
-
-# -*- coding: utf-8 -*-
-from asgiref.sync import sync_to_async
-
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.core.paginator import Paginator
-from django.contrib.auth import authenticate, login, logout
-
-from django.core.mail import send_mail, send_mass_mail
-from django.conf import settings
-from django.core.mail import EmailMessage, EmailMultiAlternatives
-from django.core.cache import cache
-from django.views.decorators.cache import cache_page
-
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.db.models import ProtectedError
-from django.contrib.auth.decorators import login_required
-
-from .models import *
-from .utilities import get_period_values, set_pv_tp, subperiods_value, transform_to_plannify
-
-import os
-import datetime
-
-
-@login_required(login_url='/log_account')
-def contact(request):
-    template = "contact.html"
-    context = {
-        'edit': 0
-    }
-    return render(request, template, context)
-
-
-def edit_institution(request, institution_id):
-    template = "institution_admin.html"
-    context = {
-        'edit': 1,
-        'institution': Institution.objects.get(id=int(institution_id))
-    }
-    return render(request, template, context)
-
-
-def save_edit_institution(request):
-    nom = request.POST["nom"]
-    code = request.POST["code"]
-    try:
-        file = request.FILES["file"]
-    except:
-        file = None
-
-    insti_id = int(request.POST['insti_id'])
-    institution = Institution.objects.get(id=insti_id)
-    institution.sigle = code
-    institution.nom = nom
-    if file != None:
-        institution.img = file
-    institution.save()
-    return redirect('/')
-
-
-# def save_institution(request):
-#     nom = request.POST["nom"]
-#     url = request.POST['url']
-#     response = redirect("/")
-#     try:
-#         code = request.POST["code"]
-#     except:
-#         code = nom
-#     try:
-#         image = request.FILES["file"]
-#     except:
-#         image = OperaFile.objects.filter(m_name="IDF").first().m_file  # Instituti Defaut FIle
-#     try:
-#         desc = request.POST['desc']
-#     except:
-#         desc = " "
-#     try:
-#         app_code = request.POST['app_code']
-#     except:
-#         app_code = "#"
-#     # Informations Savers
-#
-#     owner = Owner.objects.filter(m_code=app_code).first()
-#     if owner == None:
-#         response = specific_log(request, 2)
-#     else:
-#         nb_institutions = owner.nb_institutions()
-#         if (owner.m_bought == False and nb_institutions == 0) or (
-#                 owner.m_bought == True and nb_institutions <= owner.m_type):
-#             institution = Institution(sigle=code, nom=nom, img=image,url=url)
-#             institution.owner = owner
-#             institution.save()
-#             owner.m_user.personnel.actual_institution = institution
-#             owner.m_user.personnel.save()
-#             try:
-#                 check_mail = request.POST['check_mail']
-#             except:
-#                 check_mail = False
-#             if check_mail == True:
-#                 owner.m_mail_notified = True
-#                 owner.save()
-#             # owner.save()
-#             if request.user.is_authenticated == False:
-#                 user = owner.m_user
-#                 login(request, user)
-#
-#             # tache hierachy modifier
-#             entity = EntityType(m_nom="Projet")
-#             entity.m_fields = "Nom du Projet|Objectif du Projet|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=0)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#             # Tache Launcher
-#             entity = EntityType(m_nom="Tache")
-#             entity.is_tache = True
-#             entity.m_fields = "Nom de la Tache|Objectif de la Tache|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=1)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#
-#             personnel = Personnel.objects.get(bd_user__id=request.user.id)
-#             role = Role(nom="Administrateur " + str(institution), description="Supervise la Plateforme",
-#                         actual_institution=institution, permissions=100)
-#             role.save()
-#             function = Personnel_Function(m_institution=institution, m_personnel=personnel, m_role=role)
-#             function.save()
-#             role = Role(
-#                 nom=" " + str(
-#                     institution),
-#                 description="",
-#                 actual_institution=institution, permissions=0)
-#             role.save()
-#
-#             # Initialisation des Structures
-#             structure = Structure(nom=institution.sigle, designation=institution.nom)
-#             structure.institution = institution
-#             structure.save()
-#             pers_struc = Personnel_Structure(m_personnel=personnel, m_structure=structure)
-#             pers_struc.save()
-#
-#             # Initialisation des Periodes
-#             configurations_periodes = Periode.objects.filter(m_initial=True)
-#             for p in configurations_periodes:
-#                 per = Institution_Periodes(m_periode=p, m_institution=institution, m_default=True)
-#                 per.save()
-#             institution.default_period = configurations_periodes.last()
-#             institution.default_subperiod = institution.default_period.sub_periods().first()
-#             institution.save()
-#         else:
-#             request.session['too_much_ins'] = 1
-#             response = redirect('/log_account/')
-#     return response
-
-
-def set_default_period(request, period=0, sub_period="#"):
-    # r_institution = request.COOKIES['institution']
-    r_institution = request.user.personnel.actual_institution
-    if int(period) != 0:
-        r_periode = Periode.objects.get(id=int(period))
-        r_institution.default_period = r_periode
-        r_institution.default_subperiod = r_periode.sub_periods().last()
-    if sub_period != "#":
-        r_sub_period = SubPeriode.objects.get(id=int(sub_period))
-        r_institution.default_subperiod = r_sub_period
-    r_institution.save()
-    return redirect('/configurations/')
-
-
-def authorized_institutions(request):
-    if request.user.is_staff:
-        institutions = Institution.objects.filter()
-    else:
-        institutions = [request.user.personnel.get_institution]
-    return institutions
-
-# =====================================================================
-#  OperaPlus — VOTRE fonction basis(request), corrigée sans changer ce qu'elle renvoie.
-#  Mêmes clés de contexte. Chaque modification est marquée « ← corrigé » ou « ← ajout ».
-#  basis() est appelée par presque toutes les vues : un plantage ici fait tomber tout le site.
-#  Imports déjà présents chez vous : import datetime  (le module) · Aggregate
-# =====================================================================
-
-
 def _semaine_du_mois(jour):
     """← ajout : n° de la semaine dans le mois (semaines du lundi au dimanche ; la 1re contient le 1er du mois)."""
     premier = jour.replace(day=1)
@@ -14439,524 +2771,6 @@ def basis(request):
     return context
 
 
-def agenda(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def log_account(request):
-    template = "login.html"
-    context = dict()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-            request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['new_user'] == 1:
-            # request.session['new_user'] = 0
-            animate = 1
-            context['new_user'] = animate
-            request.session['new_user'] = 0
-    except:
-        pass
-    try:
-        context['bad_log'] = (request.session['bad_log'] != None and request.session['try_log'] != None)
-        request.session['try_log'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-
-
-def index(request, nature=-1):
-    if request.user.is_authenticated:
-
-        return index_log(request, nature)
-    else:
-        context = dict()
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-
-        template = "presentation.html"
-        # context['temoignages'] = Temoignage.objects.filter()[:3]
-        context['institution_count'] = Institution.objects.count()
-        context['projet_count'] = 0
-        tmp1 = InsitutionEntities.objects.filter(m_hierachie=1)
-        for t in tmp1:
-            context['projet_count'] += t.m_entity_type.lines().count()
-        context['operations_count'] = Operation.objects.count()
-        context['personnel_count'] = Personnel.objects.count()
-    try:
-        if request.session['too_much_ins'] == 1:
-            context['too_much_ins'] = True
-        # request.session['too_much_ins'] = None
-    except:
-        pass
-    try:
-        if request.session['assistance'] == 1:
-            context['assist_send'] = True
-            request.session['assistance'] = None
-    except:
-        pass
-    return render(request, template, context)
-
-
-def bad_auth(request):
-    template = "bad_auth.html"
-    context = {
-        'error': "Erreur au niveau de l'Adresse/Mot de Passe"
-    }
-    return render(request, template, context)
-
-
-def main(request, menu_main=0):
-    template = "main.html"
-    if menu_main == 1:
-        template = "presentation_framework.html"
-    elif menu_main == 2:
-        template = "presentation_documentation.html"
-    docus = OperaFile.objects.filter(m_category="DOC")
-    apps = OperaApp.objects.filter()
-    context = {
-        "docus": docus,
-        "apps": apps
-    }
-    return render(request, template, context)
-
-
-def gestionnaire_search(request):
-    generator = request.POST['generator']
-    name = request.POST['search']
-    if generator == '0':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = gestionnaire(request, hierachy, gest, name)
-    elif generator == 'o':
-        gest = int(request.POST['gest'])
-        response = ges_taches(request, gest, None, name)
-    elif generator == 's':
-        response = structures(request, name)
-    elif generator == 'r':
-        response = roles(request)
-    elif generator == 'p':
-        response = personnels(request, name)
-    elif generator == 'i2':
-        hierachy = int(request.POST['hierachy'])
-        gest = int(request.POST['gest'])
-        response = evaluer(request, hierachy, gest, name)
-    elif generator == "ex":
-        response = extra(request, name)
-    elif generator == "dSV":
-        pass
-    return response
-
-
-# @cache_page(60 * 15)
-# @login_required(login_url='/log_account')
-# def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, periode=None, enums="#"):
-#     tmp_gest_val = gest_val
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     bool(actual_institution)
-
-#     context['base_img_val'] = context['actual_institution'].img.url
-
-#     if int(gest_val) == -1:
-#         gest_val = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_hierachie
-#         bool(gest_val)
-#         tmp_gest_val = gest_val
-#     try:
-#         entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,
-#                                                    m_institution=actual_institution).select_related(
-#             'm_institution').first().m_entity_type
-#     except:
-#         entity = InsitutionEntities.objects.filter(m_institution=actual_institution).select_related(
-#             'm_institution').last().m_entity_type
-
-#     is_tache = False
-#     context['is_sub_tache'] = False
-#     context['detail_g_v'] = False
-#     context['sup_hierachy'] = list()
-#     if gest_id != 0:
-#         # gest_val = str(int(gest_val) + 1)
-#         # entity = InsitutionEntities.objects.filter(m_hierachie=gest_val,m_institution=context['actual_institution']).first().m_entity_type
-#         sup_entity = Entity.objects.filter(id=gest_id).first()
-#         if sup_entity != None:
-#             lines = sup_entity.sub_entities()
-#         else:
-#             lines = list()
-#         tmp_gest_val = str(int(gest_val) + 1)
-#         sub_type = InsitutionEntities.objects.filter(m_hierachie=tmp_gest_val,
-#                                                      m_institution=context['actual_institution']).select_related(
-#             'm_institution').first()
-
-#         if context["permissions"] <= 0 and sup_entity in context["my_entities"]:
-#             context["autoE"] = 1
-#         elif context["permissions"] <= 0:
-#             for t in sup_entity.sup_hierachie():
-#                 if t in context["my_entities"]:
-#                     context["autoE"] = 1
-#                     break
-#         if sub_type != None:  # Ce n'est pas une tache
-#             sub_type = sub_type.m_entity_type
-#             fields = sub_type.fields()
-#             context['is_sub_tache'] = sub_type.is_tache
-#             context['sub_entity'] = sub_type
-#             context['base_val'] = sup_entity
-#             context['sub_entities'] = sup_entity.sub_entities()
-#             context['gest_id'] = gest_id
-#             context['objects_field'] = sub_type.objects_field()
-#             context['calculates_field'] = sub_type.calculates_field()
-#             if sup_entity != None:
-#                 if sup_entity.m_type_entity.is_pic_represented == True and sup_entity.m_pic_represented != None:
-#                     try:
-#                         context['base_img_val'] = sup_entity.m_pic_represented.url
-#                     except:
-#                         pass
-#             actu_entity = sub_type
-#         else:
-#             is_tache = True
-#             fields = list()
-#             actu_entity = entity
-#         context['detail_g_v'] = True
-#     else:
-#         actu_entity = entity
-#         enmPT = actu_entity.enum_fields()['result']
-#         """
-# 		test_PT = dict()
-# 		for e in enmPT:
-# 			test_PT[e['name']] = e['lines']
-# 		"""
-#         lines = entity.lines()
-#         is_tache = entity.is_tache
-#         fields = entity.fields()
-#         context['objects_field'] = entity.objects_field()
-#         context['calculates_field'] = entity.calculates_field()
-
-#     if name != None:
-#         tmp = list()
-#         for l in lines:
-#             if name in l.get_name():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if structure != None:
-#         tmp = list()
-#         for l in lines:
-#             if l.structure == structure:
-#                 tmp.append(l)
-#         lines = tmp
-
-#     if periode != None:
-#         tmp = list()
-#         for l in lines:
-#             if periode in l.plannification():
-#                 tmp.append(l)
-#         lines = tmp
-
-#     context['is_tache'] = is_tache
-#     context['hierachy'] = int(tmp_gest_val)
-#     context['next_hierachy'] = int(tmp_gest_val) + 1
-#     context['gest_val'] = int(gest_val)
-#     context['entity'] = entity
-#     context['actu_entity'] = actu_entity
-#     context['sup_zone'] = entity.sup_entity(actual_institution.id)
-#     context['fields'] = fields
-#     # context['lines'] = lines
-#     context['menu'] = 'g'
-#     paginator_o = Paginator(list(lines), 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-
-#     if int(tmp_gest_val) > 0 and gest_id != 0:
-#         context['sup_hierachy'] = sup_entity.sup_hierachie()
-
-#     if (int(tmp_gest_val) - 1 > 0) and InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                          m_institution=context[
-#                                                                              'actual_institution']).select_related(
-#             'm_institution').first() == None:
-#         context['none_search'] = True
-#     else:
-#         context['first_sup_search'] = True
-
-#     if tmp_gest_val == '0' and entity.m_enum_values in ["", None]:
-#         context['none_search'] = True
-#     context['searches'] = list(InsitutionEntities.objects.filter(m_hierachie=(int(tmp_gest_val) - 1),
-#                                                                  m_institution=context[
-#                                                                      'actual_institution']).select_related(
-#         'm_institution'))
-#     """
-# 	if is_tache or context['is_sub_tache']:
-# 		context['searches'].append({'label':'Structure','code':'s','values':context['structures']})
-# 	"""
-#     try:
-#         if context['base_val'] != None:
-#             taches = list()  # context['base_val'].taches()
-#             struc = set()
-#             for t in taches:
-#                 struc.add(t.structure)
-
-#             context['structures_not_null'] = struc
-#     except:
-#         pass
-#     try:
-
-#         if context["entity_manage"] != None:
-#             context["not_add"] = 1
-#             entityd = Entity.objects.get(id=context['base_val'].id)
-#             if entityd in context["my_entities"]:
-
-#                 if context["role"].m_role.permissions >= 0:
-#                     context["permissions"] = 0
-#                 if context["permissions"] >= 0:
-#                     request.session["permissions_valider"] = True
-#             else:
-#                 if request.session["permissions_valider"] == True:
-#                     pass  # context["permissions"] = -100
-#     except:
-#         pass
-#     if context['permissions'] < 0:
-#         template = "entities_simple_user.html"
-#         try:
-#             if context['base_val'].id == context['entity_manage'].id:
-#                 context["auto_simple"] = 1
-#         except:
-#             pass
-#     else:
-#         if is_tache or context['is_sub_tache'] == True:
-#             template = "taches.html"
-#             context['structures'] = Structure.objects.filter(institution=context['actual_institution']).select_related(
-#                 'institution')
-#         else:
-#             template = "entities.html"
-
-#     if enums != "#":
-#         context['da_enums'] = enums
-#     if is_tache and gest_id != 0:
-#         response = redirect('/taches/' + str(gest_id) + '/')
-#     else:
-#         response = render(request, template, context)
-#     return response
-
-
-@login_required(login_url='/log_account')
-def messengers(request):
-    context = basis(request)
-    template = "messengers.html"
-    return render(request, template, context)
-
-
-# @cache_page(60 * 15)
-def ges_taches(request, tache_id, arg_period=None, search=None):
-    context = basis(request)
-    base_val = Tache.objects.get(id=int(tache_id))
-    lines = Operation.objects.filter(tache=base_val).select_related('tache')
-    lines_tache = lines
-    context['sup_hierachy'] = base_val.sup_hierachie()
-
-    if search != None:
-        tmp = lines
-        lines = list()
-        for l in tmp:
-            if search in str(l):
-                lines.append(l)
-    context['arg_period'] = arg_period
-    if arg_period != None:
-        periodes = base_val.plan_months()
-        prd = periodes[(arg_period - 1)]
-        context['periodes'] = prd
-        lines = lines.filter(m_tache_plannification=prd)
-        context['test'] = list()
-        actual_institution = context['actual_institution']
-        week = list()
-        for t in actual_institution.default_subperiod.decoup_desc_slip2():
-            week.append({'per': t, 'val': list()})
-        for l in lines:
-            ps = l.periodes()
-            t_ps = ps.desc_split()
-            i_p = 0
-            for t in t_ps:
-                if int(t) == 0:
-                    week[i_p]['val'].append(l)
-                    break
-                i_p += 1
-        context['test'] = week
-
-    context['none_search'] = True
-    context['entity'] = base_val.m_type_entity
-    context['base_val'] = base_val
-    context['sub_entity'] = context['actual_institution'].operations_name
-    tmp_perso = Personnel.objects.filter()
-    context['personnels'] = set()
-    for t in tmp_perso:
-        if context['actual_institution'] in t.all_institutions():
-            context['personnels'].add(t)
-    context['roles'] = Role.objects.filter(actual_institution=context['actual_institution']).select_related(
-        'actual_institution')
-    plan = base_val.plannification()
-    if plan != None:
-        context['searches'] = [{'label': '', 'values': base_val.plannification().table(), 'not_filter': True}]
-    else:
-        context['searches'] = [{'label': '', 'values': ["Aucune Valeur"], 'not_filter': True}]
-    context['g_v'] = 'o'
-    context['menu'] = 'go'
-    base_valE = Entity.objects.get(id=base_val.id)
-
-    if context["permissions"] <= 0 and base_valE in context["my_entities"]:
-        context["autoE"] = 1
-    elif context["permissions"] <= 0:
-        for t in base_val.sup_hierachie():
-            if t in context["my_entities"]:
-                context["autoE"] = 1
-                break
-
-    if context['permissions'] < 0:
-        template = "operations_simple_user.html"
-        if context['base_val'].id == context['entity_manage'].id:
-            context["auto_simple"] = 1
-            lines = lines_tache
-    else:
-        if arg_period is None:
-            template = "operations.html"
-        else:
-            template = "operations_periodes.html"
-
-    paginator_o = Paginator(lines, 12)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['lines'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    # context['roles_RACI'] =
-    try:
-        if request.session["permissions_valider"] == True:
-            context["permissions"] = 0
-            context["not_add"] = 1
-    except:
-        pass
-    return render(request, template, context)
-
-
-def structure_hie(request):
-    return structures(request, None, 1)
-
-#
-# def structures(request, name=None, hierachie=None):
-#     template = "structure.html"
-#     context = basis(request)
-#     context['entity'] = str(context['actual_institution'].default_struc_name)
-#     lines = Structure.objects.filter(institution=actual_institution).select_related('parent')
-#
-#     context['lines'] = lines
-#
-#     if name != None:
-#         context['lines'] = context['lines'].filter(nom__contains=name)
-#     context['fields'] = ['Logo', 'Nom',
-#                          '',
-#                          'Responsable', 'Total : ' + str(context['actual_institution'].last_entity())]
-#     context['menu'] = 's'
-#     context['personnels'] = Personnel.objects.filter(actual_institution=context['actual_institution']).select_related(
-#         'actual_institution')
-#     context['g_v'] = 's'
-#     context['none_search'] = True
-#     if hierachie != None:
-#         stH = context["actual_institution"].Structure_Hierachy()
-#         vals = ""
-#         for s2 in stH:
-#             s3 = s2.m_levels_fields.split("|")[:-1]
-#             for s in s3:
-#                 vals += str(request.POST[s]) + "|"
-#         tmp = vals.split("#")
-#         re = ""
-#         for tm in tmp:
-#             re += tm.split("|")[0] + "|"
-#         vals = re
-#         context['vals'] = vals
-#         context['lines'] = context['lines'].filter(values_hierachy__contains=vals)
-#         context["stH"] = stH[0].m_levels_fields
-#     return render(request, template, context)
-
-
-def structure_details(request, structure_id=0):
-    template = "structure_details.html"
-    context = basis(request)
-    structure = Structure.objects.get(id=int(structure_id))
-    entity = context['actual_institution'].last_entity()
-    lines = Tache.objects.filter(structure=structure).select_related('structure')
-
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    fields = entity.fields()
-
-    context['structure'] = structure
-    context['base_val'] = structure
-    # context['gest_id']=gest_id
-    context['entity'] = entity
-    context['sub_entity'] = entity
-    context['objects_field'] = entity.objects_field()
-    context['fields'] = fields
-    context['is_tache'] = True
-    return render(request, template, context)
-
-
-
-
-def filter_perso(request, structure_id=0, role_id=0):
-    if structure_id == 0:
-        structure = request.POST["Structure"]
-        tds = structure
-        if str(structure) != '0':
-            structure = Structure.objects.get(id=int(structure))
-    else:
-        structure = Structure.objects.get(id=structure_id)
-
-    if role_id == 0:
-        role = int(request.POST["Fonction"])
-        if str(role) != '0':
-            role = Role.objects.get(id=role)
-    else:
-        role = Role.objects.get(id=role_id)
-    personnel = Personnel.objects.filter()
-    context = basis(request)
-    result = list()
-    if structure != '0':
-        for p in personnel:
-            if p.get_structure() != None and p.get_structure().m_structure == structure:
-                result.append(p)
-    if role != '0':
-
-        if structure == '0':
-            tmp = personnel
-        else:
-            tmp = result
-        result = list()
-        for p in tmp:
-
-            if p.get_function() != None and p.get_function().m_role == role:
-                result.append(p)
-    return personnels(request, None, result)
-
-
-def gestionnaire_id(request, gest_val, gest_id):
-    pass
 def log(request, out=False):
     if out == False:
         response = "/log_account/"
@@ -14973,8 +2787,14 @@ def log(request, out=False):
         r_email = request.POST.get('email')
         r_password = request.POST.get('password')
 
-        users = User.objects.filter(email=r_email)
-        r_username = users.last()
+        # ← corrigé : plusieurs comptes peuvent avoir le même e-mail (ex. compte créé à la main + compte Google).
+        # Avant, on prenait le DERNIER créé, souvent celui sans fiche Personnel ni institution → /no_institution/.
+        # On essaie désormais d'abord les comptes rattachés à une institution, puis ceux qui ont une fiche Personnel.
+        users = User.objects.filter(email__iexact=(r_email or '').strip(), is_active=True).order_by(
+            F('personnel__actual_institution').desc(nulls_last=True),
+            F('personnel').desc(nulls_last=True),
+            '-last_login', '-id')
+        r_username = users.first()
 
         if r_username is not None:
             r_username = r_username.username
@@ -14986,7 +2806,7 @@ def log(request, out=False):
                 request.session['bad_log'] = None
 
                 # MODIFICATION ICI : On ajoute le tag "premiere_connexion" pour le JS
-                messages.success(request, "premiere_connexion")
+                dj_messages.success(request, "premiere_connexion")
                 return redirect("/institution/")
 
             else:
@@ -14996,3561 +2816,20 @@ def log(request, out=False):
                         if user:
                             login(request, user)
                             # MODIFICATION ICI AUSSI (pour le multi-compte)
-                            messages.success(request, "premiere_connexion")
+                            dj_messages.success(request, "premiere_connexion")
                             return redirect("/institution/")
 
-                messages.error(request, "Email ou mot de passe incorrect ")
+                dj_messages.error(request, "Email ou mot de passe incorrect ")
 
         else:
-            messages.error(request, "Aucun compte trouvé avec cet email ")
+            dj_messages.error(request, "Aucun compte trouvé avec cet email ")
 
         return redirect(response)
 
     else:
         logout(request)
-        messages.success(request, "Déconnexion réussie ")
+        dj_messages.success(request, "Déconnexion réussie ")
         return redirect("/")
-
-
-def specific_log(request, type_view=0):
-    template = "specific_log.html"
-    context = {
-
-    }
-    if type_view == 2:
-        context['specific'] = 0  # Not Code
-    return render(request, template, context)
-
-
-
-
-# def save_entity_value(request):
-#     institution = int(request.POST['institution'])
-#     hierachie = int(request.POST['hierachie'])
-#     if hierachie != -1:
-#         type_entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution__id=institution).first()
-#     else:
-#         type_entity = InsitutionEntities.objects.filter(m_institution__id=institution).last()
-#     type_entity = type_entity.m_entity_type
-#     fields_value = request.POST['fields']
-#     edit_or_create = request.POST['edit_or_create']
-
-#     is_tache = request.POST['is_tache']
-#     if is_tache == 'True':
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Tache.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Tache(m_value_fields=fields_value, m_type_entity=type_entity)
-#         structures_list = request.POST['structures_list']  # getFieldValues()
-#         structures_roles = request.POST['structures_roles']
-#         try:
-#             entity.montant = float(request.POST["finances"])
-#         except:
-#             pass
-#         entity.save()
-#         r_struc = list()
-#         tmp_struc = list()
-#         r_roles = structures_roles
-#         r_roles = r_roles.split('\n')
-#         i = 0
-
-#         for s in structures_list.split('|')[:-1]:
-#             if s not in tmp_struc:
-#                 tmp_struc.append(s)
-#         for s in tmp_struc:
-#             r_struc.append(Structure.objects.get(id=int(s)))
-#         r_struc.sort(key=lambda x: x.nom)
-#         try:
-#             if edit_or_create == 'e':
-#                 for s in entity.structures.filter():
-#                     s.delete()
-#             for s in r_struc:
-#                 if s == 0:
-#                     pass
-#                 else:
-#                     r_str = StructureRole(m_structure=s, m_role=r_roles[i])
-#                     r_str.save()
-#                     entity.structures.add(r_str)
-#                     i += 1
-#             entity.structure = entity.structures.first().m_structure  # next(iter(r_struc)).m_structure
-#         except:
-#             pass
-
-#         entity.save()
-#         calendar = request.POST['calendar_selected']
-#         periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-#         if edit_or_create == 'e' and calendar != "#":
-#             plani_tche = TachePlannify.objects.filter(m_tache=entity)
-#             for p in plani_tche:
-#                 p.delete()
-#         if calendar != "#":
-#             plani_tche = TachePlannify(m_tache=entity, m_planify=calendar, m_periode=periode)
-#             plani_tche.save()
-#             set_pv_tp(plani_tche)
-#     else:
-#         if edit_or_create == 'e':
-#             edit_id = request.POST['edit_id']
-#             entity = Entity.objects.get(id=int(edit_id))
-#             entity.m_value_fields = fields_value
-#             entity.m_type_entity = type_entity
-#         else:
-#             entity = Entity(m_value_fields=fields_value, m_type_entity=type_entity)
-#         entity.save()
-#     try:
-#         sup_entity = request.POST['sup_entity']
-#     except:
-#         sup_entity = None
-#     # relations_entities
-#     if sup_entity != None:
-#         sup_entity = Entity.objects.get(id=int(sup_entity))
-
-#         if edit_or_create == 'e':
-#             delete_hierachie = EntityHierachie.objects.filter(m_sub_entity=entity).first()
-#             if delete_hierachie != None:
-#                 delete_hierachie.delete()
-#         entity_hierachie = EntityHierachie(m_sub_entity=entity, m_sup_entity=sup_entity)
-#         entity_hierachie.save()
-
-#     # Image de Couverture
-#     try:
-#         entity.m_pic_represented = request.FILES["cover_img"]
-#         entity.save()
-#     except:
-#         pass
-
-#     i_f = 0
-#     fields_name = entity.m_type_entity.fields()
-#     for f in entity.m_type_entity.type_fields():
-#         if f in ['file', 'image']:
-#             try:
-#                 eF = EntityFile(m_entity=entity, m_field=f, m_file=request.FILES[fields_name[i_f]])
-#                 eF.save()
-#                 entity.set_value(fields_name[i_f], str(eF.id))
-#             except:
-#                 entity.set_value(fields_name[i_f], str("Aucun Fichier"))
-#             entity.save()
-#         i_f += 1
-#     base_val = request.POST["base_val"]
-
-#     # Enumerations Values
-#     split_extras1(entity)  # Clean the Error Files
-
-#     if base_val not in ['', ' ', '0', None]:
-#         response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-#     else:
-#         response = "/gestionnaire/" + str(hierachie) + "/"
-#     response = redirect(response)
-#     return response
-
-
-# def save_gestion(request):
-#     context = basis(request)
-#     generator = request.POST['generator']
-#     edit_or_create = request.POST['edit_or_create']
-#     try:
-#         r_redirect = request.POST['redirect']
-#     except:
-#         pass
-#     if generator == 'i':
-#         r_sigle = request.POST['sigle']
-#         r_nom = request.POST['nom']
-#         r_image = request.FILES['image']
-#         institution = Institution(sigle=r_sigle, nom=r_nom, img=r_image)
-#         institution.save()
-#         response = "/gestionnaire/i/"
-#     elif generator == 'eD':
-#         r_nom = request.POST['nom']
-#         # r_fields_type = request.POST['fields_type']
-#         # r_fields = request.POST['fields']
-#         r_domain_type = request.POST['domain_type']
-#         r_value_type = request.POST['value_type']
-#         r_aggregation_type = request.POST['aggregation_type']
-#         r_description = request.POST['description']
-#         try:
-#             r_null_conserv = request.POST['null_conserv']
-#         except:
-#             r_null_conserv = 0
-#         try:
-#             r_fill_valid = request.POST['fill_valid']
-#         except:
-#             r_fill_valid = 0
-#         try:
-#             r_logo = request.FILES['logo']
-#         except:
-#             r_logo = None
-#         r_default_value = request.POST["default_value"]
-
-#         dE = DataElement(m_name=r_nom)
-#         if r_logo != None:
-#             m_logo = r_logo
-#         dE.m_domain_type = r_domain_type
-#         dE.m_value_type = r_value_type
-#         dE.m_aggregation_type = r_aggregation_type
-#         dE.m_description = r_description
-
-#         try:
-#             if int(r_null_conserv) == 1:
-#                 dE.is_zero_collect = True
-#         except:
-#             dE.is_zero_collect = False
-#         try:
-#             if int(r_fill_valid) == 1:
-#                 if request.POST['default_value'] == None:
-#                     tmp = 0
-#                 else:
-#                     tmp = request.POST['default_value']
-#                 dE.m_default_value = int(tmp)
-#         except:
-#             dE.m_default_value = None
-#         actual_institution = context['actual_institution']
-#         dE.m_institution = actual_institution
-#         dE.save()
-#         response = "/dataelts/"
-#     elif generator == 'a0':
-#         r_user = User.objects.get(id=int(request.POST['user']))
-#         r_message = request.POST['message']
-#         a = Assistance(m_user=r_user, m_message=r_message)
-#         a.save()
-#         request.session['assistance'] = 1
-#         response = "/assistance/"
-#     elif generator == "str":
-#         actual_institution = context['actual_institution']
-#         r_value = request.POST['value']
-#         actual_institution.default_struc_name = r_value
-#         actual_institution.save()
-#         response = "/structures/"
-#     elif generator == "p2":
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_tel = request.POST['tel']
-#         personnel_saved = Personnel.objects.filter(mail=r_mail).first()
-#         try:
-#             r_img = request.FILES['photo']
-#         except:
-#             if edit_or_create != 'e':
-#                 r_img = OperaFile.objects.filter(m_name="USR").first().m_file
-#             else:
-#                 r_img = None
-#         if personnel_saved == None:
-#             tes_none = (User.objects.filter(email=r_mail).first())
-#             if tes_none != None:
-#                 try:
-#                     personnel_saved = tes_none.personnel
-#                 except:
-#                     personnel_saved = Personnel(bd_user=tes_none, nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                                 actual_institution=context['actual_institution'],tel=r_tel)
-#                     personnel_saved.save()
-
-#         try:
-#             r_structure = request.POST['Structure']
-#         except:
-#             r_structure = '0'
-#         if r_structure != '0':
-#             r_structure = Structure.objects.get(id=int(r_structure))
-#         else:
-#             r_structure = None
-#         r_role = request.POST['Fonction']
-#         r_role = Role.objects.get(id=int(r_role))
-#         edit_or_create = request.POST['edit_or_create']
-#         if edit_or_create != 'e':
-#             if personnel_saved == None:
-#                 import random
-#                 password = ""
-#                 for i in range(0, 8):
-#                     password += str(random.randint(0, 9))
-#                 usn = str(password) + str(User.objects.count() + 2)
-#                 r_bd_user = User(username=usn, email=r_mail)
-#                 subject = "Nouveau Compte Opera +"
-#                 message_context = {
-#                     'password': password,
-#                     'name': r_nom + "" + r_prenom
-#                 }
-#                 message = render_to_string('mails/new_personnel.html', message_context)
-#                 email = r_mail
-#                 email_from = settings.EMAIL_HOST_USER
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     msg.send()
-#                     r_bd_user.set_password(password)
-#                 except:
-#                     r_bd_user.set_password("user1234")
-#                 # r_bd_user.set_password('User'+password)
-#                 r_bd_user.save()
-#                 personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                       actual_institution=context['actual_institution'])
-#                 personnel.bd_user = r_bd_user
-#             else:
-#                 personnel = personnel_saved
-#         else:
-#             edit_id = request.POST['edit_id']
-#             if personnel_saved == None:
-#                 personnel = Personnel.objects.get(id=int(edit_id))
-#             else:
-#                 personnel = personnel_saved
-#             personnel.nom = r_nom
-#             personnel.prenom = r_prenom
-#             personnel.mail = r_mail
-#             personnel.bd_user.email = r_mail
-#             personnel.m_tel = r_tel
-#             personnel.bd_user.save()
-#             if r_img != None:
-#                 personnel.photo = r_img
-#         if personnel_saved == None:
-#             personnel.save()
-#         else:
-#             request.session['perso_saved'] = personnel_saved.id
-#         try:
-#             simple_user = request.POST['simple_user']
-#         except:
-#             simple_user = '0'
-#         if simple_user == '0':
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             else:
-#                 pf.m_role = r_role
-#             pf.save()
-#         else:
-#             entity = Entity.objects.get(id=int(simple_user))
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             pf.m_entity = entity
-#             pf.save()
-
-#             ps = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#         response = "/personnels/"
-#     elif generator == "r":  # Role
-#         r_nom = request.POST['nom']
-#         r_description = request.POST['description']
-#         r_permission = request.POST['permission']
-#         r_institution = Institution.objects.get(id=int(request.POST['institution']))
-#         r_ros_click = request.POST["ros_click"]
-
-#         if int(r_ros_click) in [1, 2]:
-#             r_permission = "-1"
-
-#         if r_permission == '-1':
-#             r_permission = 0
-#         else:
-#             permissions_hierachie = InsitutionEntities.objects.filter(m_institution=r_institution).last().m_hierachie
-#             if (permissions_hierachie + 1) >= int(r_permission):
-#                 r_permission = 0  # (permissions_hierachie+1) - int(r_permission)
-#             else:
-#                 r_permission = int(r_permission)
-#         if edit_or_create == 'c':
-#             role = Role(actual_institution=r_institution, nom=r_nom, description=r_description,
-#                         permissions=r_permission)
-#         else:
-#             edit_id = request.POST['edit_id']
-#             role = Role.objects.get(id=int(edit_id))
-#             role.nom = r_nom
-#             role.description = r_description
-#             role.permissions = r_permission
-#         if int(r_ros_click) == 1:
-#             r_entity_administr = request.POST["permission_entity"]
-#             eH = InsitutionEntities.objects.filter(id=int(r_entity_administr)).first().m_entity_type
-#             role.m_simple_auth = eH
-#             entities = list()
-#             """
-# 			for e in r_entity_administr.split("#")[:-1]:
-# 				entities.append(Entity.objects.get(id=int(e)))
-# 			"""
-#             role.save()
-#             # role.m_entities.set(entities)
-#             role.m_nature = "1"
-#         elif int(r_ros_click) == 2:
-#             role.permissions = -100
-#             user_simple_entity = request.POST['user_simple_entity']
-#             role.is_simple_user = 1
-#             role.m_simple_auth = EntityType.objects.get(id=int(user_simple_entity))
-#         role.save()
-#         response = "/roles/"
-#     elif generator == "s":
-#         try:
-#             r_pic = request.FILES["logo"]
-#         except:
-#             r_pic = None
-#         r_nom = request.POST['nom']
-#         r_designation = request.POST['designation']
-#         r_institution = request.POST['Institution']
-#         r_institution = Institution.objects.filter(id=int(r_institution)).first()
-#         try:
-#             r_responsable = Personnel.objects.filter(id=int(request.POST['responsable'])).first()
-#         except:
-#             r_responsable = None
-#         if edit_or_create == 'e':
-#             edit_id = int(request.POST['edit_id'])
-#             structure = Structure.objects.get(id=int(edit_id))
-#             structure.photo = r_pic
-#             structure.nom = r_nom
-#             structure.designation = r_designation
-#             structure.institution = r_institution
-#         else:
-#             structure = Structure(nom=r_nom, designation=r_designation,
-#                                   institution=r_institution)  # ,responsable=r_responsable
-#             if r_pic != None:
-#                 structure.photo = r_pic
-#         structure.save()
-
-#         if r_responsable != None:
-#             if edit_or_create == 'c':
-#                 sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#             else:
-#                 edit_id = int(request.POST['edit_id'])
-#                 structure = Structure.objects.get(id=int(edit_id))
-#                 sR = StructureResponsable.objects.filter(m_structure=structure).first()
-#                 if sR == None:
-#                     sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#                 else:
-#                     sR.m_responsable = r_responsable
-#             sR.save()
-#         response = "/structures/"
-#     elif generator == 'd_s_1':
-#         if edit_or_create == "c":
-#             dS = DataSet()
-#             dS.save()
-#             response = "/data_sets/design/" + str(dS.id) + "/"
-#             form_part = False
-#         else:
-#             edit_id = request.POST["edit_id"]
-#             dS = DataSet.objects.get(id=int(edit_id))
-
-#             try:
-#                 form_html = request.POST["form_design"]
-#                 response = "/data_form/-1/0/"
-#                 form_part = True
-#                 for v in dS.m_dataelements.filter():
-#                     form_html = form_html.replace("dE$" + str(v.id) + "$",
-#                                                   "<div class='variableSelector'>  <div><input class='form-control' name='D0elt" + str(
-#                                                       v.id) + "' type='text'></div> </div>")  # <div><label><small>"+str(v)+"</small></label></div>
-#                 for v in dS.m_indicateurs.filter():
-#                     form_html = form_html.replace("dI$" + str(v.id) + "$",
-#                                                   "<div class='indicSelector' data-id='" + str(v.id) + "'> </div>")
-#                 dS.m_formulaire = form_html
-#             except:
-#                 response = "/data_sets/design/" + str(dS.id) + "/"
-#                 form_part = False
-#         if not form_part:
-#             form_name = request.POST["form_name"]
-#             if form_name not in [None, ""]:
-#                 dS.m_name = form_name
-#             dS.m_periode = request.POST["periode"]
-#             dS.m_sub_periode = request.POST["sub_periode"]
-
-#             """
-# 			r_indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-# 			dS.m_indicateur = r_indicateur
-# 			"""
-#             dS.m_institution = context["actual_institution"]
-#             # ephoxVariables_input = request.POST["ephoxVariables_input"]
-#             variables_list = request.POST["variables_list"].split("#")
-#             indicateurs_list = request.POST["indicateurs_list"].split("#")
-#             variables_set = set()
-#             indicateurs_set = set()
-
-#             for v in variables_list[:-1]:
-#                 dE = DataElement.objects.get(id=int(v))
-#                 variables_set.add(dE)
-
-#             for v in indicateurs_list[:-1]:
-#                 dI = Indicateur.objects.get(id=int(v))
-#                 indicateurs_set.add(dI)
-
-#             """
-# 			if ephoxVariables_input != "#":
-# 				id_insert = 1
-# 				ephoxVar = ephoxVariables_input.split("#")
-# 				for v in ephoxVar[1:-1]:
-# 					dE = DataElement.objects.get(id=int(v))
-# 					dS.m_formulaire = dS.m_formulaire.replace("de$"+str(v)+"$","<div class='variableSelector'> <div><label><small>"+str(dE)+"</small></label></div> <div><input class='form-control' name='"+str(id_insert)+"' type='text'></div> </div>")
-# 					id_insert += 1
-# 					variables_set.add(dE)
-# 				dS.save()
-# 			"""
-#             variables_set = list(variables_set)
-#             indicateurs_set = list(indicateurs_set)
-#             dS.m_dataelements.set(variables_set)
-#             dS.m_indicateurs.set(indicateurs_set)
-
-#             r_structure = request.POST["structures_list"].split("$")
-#             structures_set = list()
-#             for r in r_structure[:-1]:
-#                 structures_set.append(Structure.objects.get(id=int(r)))
-#             dS.m_structures.set(structures_set)
-
-#             r_role = request.POST["roles_list"].split("$")
-#             roles_set = list()
-#             for r in r_role[:-1]:
-#                 roles_set.append(Role.objects.get(id=int(r)))
-#             dS.m_roles.set(roles_set)
-
-#         dS.save()
-#     elif generator == 'o':
-#         r_m_tache_plannification = request.POST['tache_periode']
-#         r_tache = request.POST['tache']
-#         response = "/taches/" + r_tache + "/"
-#         r_tache = Tache.objects.get(id=int(r_tache))
-
-#         # r_code = request.POST['code']
-
-#         r_nom = request.POST['nom']
-#         r_perso = request.POST['perso']
-#         r_accountable = request.POST['accountable']
-#         r_consulted = request.POST['consulted']
-#         r_informed = request.POST['informed']
-#         date_echeance_str = request.POST['date_echeance']
-#         try:
-#             r_role = request.POST['role']
-#         except:
-#             pass
-#         if r_perso != "0":
-#             r_perso = Personnel.objects.get(id=int(r_perso))
-#         else:
-#             r_perso = None
-#         if r_accountable != "0":
-#             r_accountable = Personnel.objects.get(id=int(r_accountable))
-#         else:
-#             r_accountable = None
-#         if r_consulted != "0":
-#             r_consulted = Personnel.objects.get(id=int(r_consulted))
-#         else:
-#             r_consulted = None
-#         if r_informed != "0":
-#             r_informed = Personnel.objects.get(id=int(r_informed))
-#         else:
-#             r_informed = None
-
-#         """		try:
-# 			r_perso = Personnel.objects.get(id=int(r_perso))
-# 			r_accountable = Personnel.objects.get(id=int(r_accountable))
-# 			r_consulted = Personnel.objects.get(id=int(r_consulted))
-# 			r_informed	 = Personnel.objects.get(id=int(r_informed))
-# 		except:
-# 			pass"""
-#         try:
-#             r_montant = int(request.POST['montant'])
-#         except:
-#             r_montant = 0
-#         file_oko = None
-#         r_chronogr = request.POST['chronogr']
-#         r_who_assign = int(request.POST['who_assign'])
-#         r_sub_period = request.POST['sub_period']
-#         r_notification = request.POST['notification']
-#         r_priorite = request.POST['priorite']
-#         try:
-#             r_operation_aggregates = request.POST['operation_aggregates']
-#         except:
-#             r_operation_aggregates = None
-#         if edit_or_create == 'c':
-#             operation = Operation(tache=r_tache, nom=r_nom, montant=r_montant, notification=r_notification,
-#                                   priorite=r_priorite, date_echeance=date_echeance_str)
-#             operation.m_value = ""
-#             t2 = r_tache.sup_entity()
-#             tmp = str(r_tache.id) + "#"
-#             while t2 != None:
-#                 tmp = str(t2.id) + "#" + tmp
-#                 t2 = t2.sup_entity()
-#             operation.code = tmp
-
-#             if context['actual_institution'].default_options != True:
-#                 try:
-#                     if r_operation_aggregates is not None:
-#                         operations_values = r_operation_aggregates.split("|")
-#                         i_val = 0
-#                         for val in context['actual_institution'].operations_modules().fill_fields():
-#                             if val["type"] in ['file', 'image']:
-#                                 try:
-#                                     oF = OperationFile(operation=operation, m_field=val['field'],
-#                                                        m_file=request.FILES[val['field'] + '_nam'])
-#                                     operation.save()
-#                                     oF.save()
-#                                 except:
-#                                     pass
-#                             operation.m_value += str(
-#                                 operations_values[i_val]) + "|"  # str(operations_values[i_val]) + "|"
-#                             i_val += 1
-#                     else:
-#                         operation.m_value = r_operation_aggregates
-#                 except:
-#                     pass
-#                 operation.m_value += " "
-#             else:
-#                 try:
-#                     file_oko = request.FILES['file_oko']
-#                     operation.fichier_joint = file_oko
-#                 except:
-#                     pass
-#         else:
-
-#             edit_id = request.POST['edit_id']
-#             operation = Operation.objects.get(id=int(edit_id))
-#             operation.nom = r_nom
-#             operation.montant = r_montant
-#             operation.notification = r_notification
-#             operation.priorite = r_priorite
-#             if r_operation_aggregates is None:
-#                 for val in context['actual_institution'].operations_modules().fields_rapported()[:-1]:
-#                     operation.m_value += " " + "|"
-#             else:
-#                 operation.m_value = r_operation_aggregates
-#         operation.m_tache_plannification = r_m_tache_plannification
-#         # Add Institution to Operation
-#         operation.m_institution = context["actual_institution"]
-
-#         list_operations = list()
-#         if r_who_assign == 0:
-#             if r_perso != "0":
-#                 operation.personnel = r_perso
-#             if r_accountable != "0":
-#                 operation.accountable = r_accountable
-#             if r_consulted != "0":
-#                 operation.consulted = r_consulted
-#             if r_informed != "0":
-#                 operation.informed = r_informed
-#             list_operations.append(operation)
-#         elif r_who_assign == 1:
-#             role = Role.objects.get(id=int(r_role))
-#             for perso in role.persos():
-#                 operation.personnel = perso.m_personnel
-#                 list_operations.append(operation)
-#         else:
-#             list_operations.append(operation)
-
-#         for o in list_operations:
-#             o.save()
-#             if edit_or_create == 'e':
-#                 op = OperationPeriode.objects.filter(m_operation=o).first()
-#                 if op != None:
-#                     tmp_chrono = SubPeriode.objects.filter(id=int(r_sub_period)).first()
-#                     if tmp_chrono != None:
-#                         op.m_chronogramme = tmp_chrono
-#                     op.m_desc_realisation = r_chronogr
-#                     op.save()
-#                 else:
-#                     op = OperationPeriode(m_operation=o,
-#                                           m_desc_realisation=r_chronogr)
-#                     op.save()
-#             else:
-#                 op = OperationPeriode(m_operation=o,
-#                                       m_desc_realisation=r_chronogr)
-#                 op.save()
-#         subject = "Attribution - " + str(operation.institution().operations_name())
-#         email_from = settings.EMAIL_HOST_USER
-#         try:
-#             raci_roles = [operation.personnel, operation.accountable, operation.consulted, operation.informed]
-#             all_emails = list()
-#             msg_emails = list()
-#             i_r = 0
-#             for r in raci_roles:
-#                 i_r += 1
-#                 if r is not None:
-#                     tmp_context = {
-#                         'operation': operation,
-#                         'personnel': r,
-#                         'tache': operation.tache,
-#                         'institution': operation.institution()
-#                     }
-#                     if i_r == 2:
-#                         tmp_context['role'] = 'A'
-#                     elif i_r == 3:
-#                         tmp_context['role'] = 'C'
-
-#                     elif i_r == 4:
-#                         tmp_context['role'] = 'I'
-#                     else:
-#                         tmp_context['role'] = 'Responsable'
-#                     message = render_to_string('mails/new_operation.html', tmp_context)
-#                     # message2 = (subject, message, email_from, [r_role.m_personnel.mail])
-#                     message2 = EmailMessage(subject, message, email_from, [r.mail, ])
-#                     message2.content_subtype = 'html'
-
-#                     msg_emails.append(message2)
-#                     try:
-#                         message2.send()
-#                     except:
-#                         pass
-#         # recipient_list = all_emails
-#         # send_mass_mail((msg_emails), fail_silently=False)
-#         except:
-#             message_context = {
-#                 'operation': operation,
-#                 'personnel': operation.personnel,
-#                 'tache': operation.tache,
-#                 'institution': operation.institution()
-#             }
-#             message = "<html><head></heady><body><b>Vous avez une</b></body></html>"
-#             message = render_to_string('mails/new_operation.html', message_context)
-#             if r_perso != '0':
-#                 email = r_perso.mail
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     if file_oko != None:
-#                         msg.attach(file_oko.name, file_oko.read(), file_oko.content_type)
-#                     msg.send()
-#                 except:
-#                     pass
-#         """
-# 		try:
-# 			send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-# 			msg = EmailMessage(subject, message, email_from, recipient_list)
-# 			msg.content_subtype = 'html'
-# 			msg.send()
-# 		except:
-# 			pass
-# 		"""
-#     elif generator == 'w':
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_password = request.POST['password']
-#         r_username = User.objects.count() + 1
-#         try:
-#             r_user = User(username=r_username, email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-#         except:
-#             r_user = User(username='ngb' + str(r_username + 1000), email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-
-#         # Code generator
-#         code = ""
-#         import random
-#         for i in range(6):
-#             code += str(random.randint(0, 9))
-#         # code = "000111"
-#         owner = Owner(m_user=r_user, m_code=code)
-#         owner.save()
-#         personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, bd_user=r_user)
-#         personnel.photo = OperaFile.objects.filter(m_name="USR").first().m_file
-#         personnel.save()
-#         subject = "d'une Institution Opera +"
-#         message = " Bonjour, utilisez ce code pour renseigner une Institution au sein d'Opera " + str(code)
-#         email = r_mail
-#         email_from = settings.EMAIL_HOST_USER
-#         recipient_list = [email, ]
-#         try:
-#             send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-#         except:
-#             pass  # No cconnexion
-#         response = "/log_account/"
-#         request.session['new_user'] = 1
-#     elif generator == "i2":
-#         id_e = int(request.POST["entity_id"])
-#         entity = Entity.objects.get(id=id_e)
-#         for i in entity.get_indicateurs():
-#             tmp_per = request.POST["period" + str(i.id)]
-#             tmp_num = request.POST["numer" + str(i.id)]
-#             tmp_field = request.POST["id" + str(i.id)]
-#             tmp_field = DataElement.objects.filter(id=int(tmp_field)).first()
-#             # i.m_values = str(tmp_per)+"#"+str(tmp_num)+"\n" + str(i.m_values)
-#             iV = IndicateurVal(m_indicateur=i, m_periode=tmp_per, m_valeur=tmp_num, m_numerateur=tmp_field)
-#             iV.save()
-
-#         entity.is_rapported = True
-#         entity.save()
-#         response = "/chaine_indicateurs/"
-#         context['indique'] = True
-#     elif generator == "dSv":
-#         r_dataset = DataSet.objects.get(id=int(request.POST["dSv_id"]))
-#         r_user = request.user.personnel
-#         r_variables = r_dataset.m_dataelements
-#         r_values = request.POST["variables_value"].split("#")
-#         r_values_names = request.POST["variables_names"].split("#")
-#         r_values_dict = dict()
-
-#         for v in r_variables.filter():
-#             r_values_dict["D0elt" + str(v.id)] = None
-
-#         for i in range(len(r_values)):
-#             r_values_dict[r_values_names[i]] = r_values[i]
-
-#         r_structures = [request.POST["struc_selec"]]
-#         r_period1 = request.POST["period1_saisie"]
-#         r_period2 = request.POST["period2_saisie"]
-#         entity = DataSetValue(m_dataset=r_dataset, m_user=r_user, m_period_value=r_period1,
-#                               m_sub_period_value=r_period2)
-#         entity.save()
-
-#         i = 0
-#         for v in r_variables.filter():
-#             dt = DSet_DElt(m_dataelement=v, m_dataset_value=entity,
-#                            m_value=r_values_dict["D0elt" + str(v.id)])  # r_values[i])
-#             dt.save()
-#             i += 1
-#         for v in r_structures:
-#             stru = Structure.objects.get(id=int(v))
-#             entity.m_structures.add(stru)
-#         entity.save()
-#         response = "/data_form/" + str(r_dataset.id) + "/" + str(0) + "/"
-#     elif generator == "ieD":
-#         formula = request.POST["formule"]
-#         indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-#         indicateur.m_datalets_calcul = formula
-#         indicateur.save()
-#         response = "/dataelts/indic/"
-#     elif generator == "pass":
-#         password = request.POST["password"]
-#         user = request.user
-#         user.set_password(password)
-#         user.save()
-#         response = "/profile/"
-#     elif generator == "ind_va":
-#         entity = EntityType.objects.get(id=int(request.POST["entity_ind_id"]))
-#         entity.indicateur_fields = request.POST["ind_val"]
-#         entity.save()
-#         response = "/configurations/"
-#     elif generator == "cOi":
-#         entity = Tache.objects.get(id=request.POST["configOp_id"])
-#         tA = TacheAggregate.objects.filter(m_tache=entity).first()
-#         if tA == None:
-#             tA = TacheAggregate(m_tache=entity)
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fields():
-#             if request.POST["fiel1" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values1 += request.POST["fiel1" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values1 += "#" + ""
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fill_fields_rapp():
-#             if request.POST["fiel2" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values2 += request.POST["fiel2" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values2 += "#" + ""
-#             i += 1
-#         tA.save()
-#         response = "/taches/" + str(entity.id)
-#     return redirect(response)
-
-
-def planifier2(request, period_id=0):
-    template = "plannifier.html"
-    annees = set()
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-    tasks = entity.lines()
-
-    # actual_period =
-
-    context['searches'] = list()
-    context['g_v'] = '1'
-    context['institution'] = Institution.objects.last()
-    if period_id != 0:
-        context['actual_period'] = Institution_Periodes.objects.get(id=int(period_id))
-    else:
-        period = request.user.personnel.actual_institution.default_period
-        institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                            m_periode=period).first()
-        context['actual_period'] = institutionPe
-    context['taches'] = tasks
-    context['ranges'] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
-    return render(request, template, context)
-
-
-
-def repartir_tache(request):
-    r_tache = request.POST['tache']
-    r_roles_tache = request.POST['roles_tache']
-    r_personnel_tache = request.POST['personnel_tache']
-    roles = r_roles_tache.split("_")
-    personnels = r_personnel_tache.split("_")
-    r_roles = list()
-    r_persos = list()
-    for r in roles:
-        if r != '':
-            r_roles.append(Role.objects.get(id=int(r)))
-    for p in personnels:
-        if p != '':
-            r_persos.append(Personnel.objects.get(id=int(p)))
-    tache = Tache.objects.get(id=int(r_tache))
-    subject = "Attribution de la Tache"
-    message = " Vous avez une Tache qui vouis a ete "
-    email = r_persos[0].mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    # send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-
-    repartition = TacheRepartition(m_tache=tache)
-    repartition.save()
-    repartition.m_personnels.set(r_persos)
-    repartition.m_roles.set(r_roles)
-    repartition.save()
-    return redirect("/gestionnaire/t/")
-
-
-def modify(request, arg_val=""):
-    r_personnel_id = request.POST['personnel']
-    r_role_id = request.POST['role']
-    personnel = Personnel.objects.get(id=int(r_personnel_id))
-    role = Role.objects.get(id=int(r_role_id))
-    r_institution = Institution.objects.get(id=int(request.POST['institution']))
-    p_f = Personnel_Function(m_personnel=personnel, m_role=role, m_institution=r_institution)
-    p_f.save()
-    return redirect('/personnels/')
-
-
-def save_plannify(request):
-    tache_id = request.POST['calendar_tache']
-    calendar = request.POST['calendar_selected']
-    periode = Periode.objects.get(id=int(request.POST['calendar_periode']))
-    tache = Tache.objects.get(id=int(tache_id))
-    try:
-        plani_tche = TachePlannify.objects.filter(m_tache__id=int(tache_id)).first()
-        plani_tche.m_planify = calendar
-        plani_tche.m_periode = periode
-    except:
-        plani_tche = TachePlannify(m_tache=tache, m_planify=calendar, m_periode=periode)
-    plani_tche.save()
-    institutionPe = Institution_Periodes.objects.filter(m_institution=request.user.personnel.actual_institution,
-                                                        m_periode=periode)
-    return redirect("/planifier/" + str(institutionPe.first().id) + "/")
-
-
-
-@login_required(login_url='/log_account')
-def notifications(request):
-    template = "index.html"
-    context = basis(request)
-    entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-        'm_institution').last().m_entity_type
-    lines = list()
-    for l in entity.lines():
-        if l.progression() < 100:
-            operations = l.operations()
-            appd = False
-            for o in operations:
-                if o.personnel == request.user.personnel:
-                    lines.append(l)
-                    break
-    context['notif'] = True
-    context['entity'] = entity
-
-    # context['lines'] = lines
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    context['fields'] = entity.fields()
-    context['personnel'] = Personnel.objects.filter()
-    context['menu'] = 'o'
-    context['g_v'] = 'o'
-    maintenant = timezone.now()
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt=maintenant, 
-        personnel=request.user.personnel,
-        etat = 0,
-        m_institution = context['actual_institution'],
-    ).count()
-    context['operations_delay'] = operations_delay
-    
-    return render(request, template, context)
-
-
-# @login_required(login_url='/log_account')
-# def alert_notifs(request, search=None, tree=None, report=0):
-#     context = basis(request)
-#     template = "alert_notifs.html"
-#     operation_historic = HistoricRACI.objects.all()
-#     perso = request.user.personnel
-#     context['report'] = report
-#     context['operation_historic'] = operation_historic
-#     repeat_mode = context["actual_institution"].repeat_mode
-#     if repeat_mode:
-#         na_class = OperationDetails
-#         if report == 0:
-#             main_operations = Operation.objects.filter(personnel=perso.id,
-#                                                        etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(m_operation__accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(m_operation__consulted=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(m_operation__informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     else:
-#         na_class = Operation
-#         if report == 0:
-#             main_operations = na_class.objects.filter(personnel=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(consulted=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     bool(main_operations)
-#     if repeat_mode and report != 0:
-#         tmp = list()
-#         for n in main_operations:
-#             tmp.append(n.m_operation.id)
-#         main_operations = Operation.objects.filter(id__in=tmp)
-
-#     main_operations = main_operations.order_by('-date_creation')
-#     if tree == '1':
-#         entHidden = request.POST["entHidden"]
-#         context["entHidden"] = entHidden.split("#")
-#         main_operations = main_operations.filter(code__contains=entHidden)
-#     tmp = list()
-#     try:
-#         n = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).count()
-#     except:
-#         n = 0
-
-#     for i in range(n):
-#         tmp.append(set())
-
-#     for o in main_operations:
-#         if o.code != None:
-#             o2 = o.code.split("#")
-#             try:
-#                 for i in range(n):
-#                     tmp[i].add(o2[i])
-#             except:
-#                 pass
-
-#     ents = list()
-#     for i in range(n):
-#         try:
-#             ents.append({
-#                 "hierachie": i,
-#                 'entities': Entity.objects.filter(id__in=list(tmp[i]))
-#             })
-#         except:
-#             pass
-#     context['ents'] = ents
-#     context['n'] = n
-
-#     main_operations2 = OperationRole.objects.filter(m_personnel=perso.id).values('m_operation')
-#     context['main_operations2'] = main_operations2
-#     # operations = perso.get_taches() #get_operations()
-
-#     results = list()
-#     results = list(main_operations)
-#     """
-# 	for o in operations:
-# 		if o.progression() == 0 and o.rapported() in ['0',None] :
-# 			results.append(o)
-# 	"""
-#     paginator_o = Paginator(results, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['menu'] = 'aN'
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['lines'] = context['pages_o']
-#     return render(request, template, context)
-
-
-# def save_rapport(request):
-#     context = basis(request)
-#     r_operation = Operation.objects.get(id=int(request.POST['operation_id']))
-#     actual_institution = context['actual_institution']
-
-#     r_operation.etat = "1"
-#     r_operation.save()
-#     if request.method == "POST":
-#         operation_comm = request.POST.get('operation_comm')
-#         operation_raci = HistoricRACI.objects.create(m_commentaire=operation_comm,
-#                                                      m_operation_id=request.POST['operation_id'], m_role="R")
-#         operation_raci.save()
-#         if context["actual_institution"].repeat_mode == True:
-#             r_operation = OperationDetails(m_operation=r_operation)
-#             r_operation.personnel = request.user.personnel
-#             r_operation.m_institution_id = actual_institution
-#             r_operation.save()
-#             fil_class = OperationDetailsFile
-#     else:
-#         fil_class = OperationFile
-#     try:
-#         r_commentaire = request.POST['operation_comm']
-#     except:
-#         r_commentaire = None
-#     try:
-#         r_fichier = request.FILES['operation _fichier']
-#     except:
-#         r_fichier = None
-#     if context['actual_institution'].default_options != True:
-#         rapport_input = request.POST['rapport_input']
-#         rapport_values = request.POST['rapport_values']
-#         try:
-#             aggregates = context['actual_institution'].operations_modules().type_fields_rapported()
-#             aggs_fields = context['actual_institution'].operations_modules().fields_rapported()
-#         except:
-#             aggregates = list()
-#         i = 1
-#         for a in aggregates:
-#             if a == 'file':
-#                 delet = fil_class.objects.filter(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 delet.delete()
-#                 oF = fil_class.objects.create(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 try:
-#                     oF.m_file = request.FILES['file_r' + str(i)]
-#                 except:
-#                     pass
-#                 oF.save()
-#             i += 1
-#         r_operation.m_value_reported = rapport_values
-#         r_operation.etat = '1'
-#         r_operation.date_rapported = datetime.datetime.now()
-#         r_operation.m_commentaire = r_commentaire
-#         r_operation.save()
-#     else:
-#         r_operation.etat = '1'
-#         rapport_input = request.POST['rapport_input']
-#         if rapport_input != 'c':
-#             rapport = OperationRapport(operation=r_operation, commentaire=r_commentaire)
-#         else:
-#             # r_nom = request.POST['operation_nom']
-#             rapport = OperationRapport(piece_jointe=r_fichier, operation=r_operation, commentaire=r_commentaire)
-#             # r_operation.etat = '1' #nom_piece_jointe=r_nom
-#             periode = r_operation.periodes()
-#             desc_tmp = periode.desc_split()
-#             desc_tmp.append("")
-#             index = 0
-#             for i in desc_tmp:
-#                 if i == '9':
-#                     pass
-#                 elif i == '0':
-#                     desc_tmp[index] = '1'
-#                     rapport.period = index
-#                     rapport.save()
-#                     request.session['new_rapport'] = 1
-#                     break
-#                 elif i == '1':
-#                     request.session['have_to_done'] = 1
-#                     break
-#                 index += 1
-#             desc_tmp = "_".join(desc_tmp)
-
-#             periode.m_desc_realisation = desc_tmp
-#             periode.save()
-#     try:
-#         finances = request.POST["finances"]
-#         r_operation.montant2 = int(finances)
-#     except:
-#         r_operation.montant2 = 0
-#     r_operation.save()
-#     request.session['new_rapport'] = 1
-#     try:
-#         operation = r_operation
-#         peA = None
-#         tmps = [operation.accountable, operation.consulted]
-#         message_context1 = {
-#             'operation': operation,
-#             'role': 'A',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-#         message_context2 = {
-#             'operation': operation,
-#             'role': 'C',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-
-#         subject = str(operation) + " - attente de validation"
-#         message1 = render_to_string('mails/rapport_operation.html', message_context1)
-#         message2 = render_to_string('mails/rapport_operation.html', message_context2)
-#         recipient_list1 = [operation.accountable.bd_user.email, ]
-#         if operation.consulted != None:
-#             recipient_list2 = [operation.consulted.bd_user.email, ]
-#         else:
-#             recipient_list2 = list()
-#         email_from = settings.EMAIL_HOST_USER
-#         msg1 = EmailMessage(subject, message1, email_from, recipient_list1)
-#         msg1.content_subtype = 'html'
-#         msg2 = EmailMessage(subject, message2, email_from, recipient_list2)
-#         msg2.content_subtype = 'html'
-#         try:
-#             if r_fichier != None:
-#                 msg1.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#                 msg2.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#             msg1.send()
-#             msg2.send()
-#         except:
-#             pass
-#     except:
-#         pass
-#     response = redirect('/operations/')
-#     return response
-
-
-def assign_supervisor(request):
-    tache = Tache.objects.get(id=int(request.POST["assign"]))
-    supervisor = Personnel.objects.get(id=int(request.POST['perso']))
-    tache.superviseur = supervisor
-    tache.save()
-    return redirect('/gestionnaire/t/')
-
-
-# def valid_rapport(request):
-#     opera_valider_id = request.POST['opera_valider_id']
-#     operation = Operation.objects.get(id=int(opera_valider_id))
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     try:
-#         operation_rapport = request.POST["operation_rapport"]
-#         operation_rapport = OperationDetails.objects.get(id=int(operation_rapport))
-#         operation_rapport.etat = "2"
-#         operation_rapport.m_institution_id = actual_institution
-#         operation_rapport.save()
-#     except:
-#         operation.etat = '2'
-
-#     index = 0
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('opera_valider_comment')
-#         # date_realisation = date.today()
-#         # date_realisation = datetime.today().date()
-#         save_historic = HistoricRACI.objects.create(m_commentaire=m_commentaire,
-#                                                     m_operation_id=request.POST['opera_valider_id'], m_role='A')
-#         save_historic.save()
-#     # if defaulted configurations
-#     try:
-#         periode = operation.periodes()
-#         desc_tmp = periode.desc_split()
-#         desc_tmp.append("")
-#         for i in desc_tmp:
-#             if i in ['9', '0']:
-#                 pass
-#             elif i == '1':
-#                 desc_tmp[index] = '2'
-#                 request.session['validation_done'] = 1
-#                 break
-#             index += 1
-#         desc_tmp = "_".join(desc_tmp)
-#         periode.m_desc_realisation = desc_tmp
-#         periode.save()
-#     except:
-#         pass
-#     operation.save()
-
-#     subject = " Evolution " + str(operation)
-#     message_context = {
-#         'operation': operation,
-#     }
-#     message = render_to_string('mails/inform_evolution.html', message_context)
-
-#     email_from = settings.EMAIL_HOST_USER
-#     recipient_list = [operation.personnel.bd_user.email, ]
-#     if operation.informed != None:
-#         recipient_list.append(operation.informed.bd_user.email)
-#     msg = EmailMessage(subject, message, email_from, recipient_list)
-#     msg.content_subtype = 'html'
-#     try:
-#         msg.send()
-#         send = '0'
-#     except:
-#         send = '1'
-
-#     return redirect('/operations/')
-
-
-
-def delete(request):
-    id_entity = request.POST['id_entity']
-    generator = request.POST['generator']
-    try:
-        force = False
-        if generator == 'o':
-            entity = Operation.objects.get(id=int(id_entity))
-            response = redirect('/taches/' + str(entity.tache.id) + '/')
-        elif generator == 'eD':
-            entity = DataElement.objects.get(id=int(id_entity))
-            response = redirect('/dataelts/')
-        elif generator == 'p2':
-            entity = Personnel.objects.get(id=int(id_entity))
-            response = redirect('/personnels/')
-        elif generator == 'r':
-            entity = Role.objects.get(id=int(id_entity))
-            response = redirect('/roles/')
-        elif generator == 's':
-            entity = Structure.objects.get(id=int(id_entity))
-            response = redirect('/structures/')
-        elif generator == 'e':
-            entity = InsitutionEntities.objects.get(id=int(id_entity))
-            hierachie = entity.m_hierachie
-            institution = entity.m_institution
-            to_decaler = InsitutionEntities.objects.filter(m_hierachie__gte=hierachie, m_institution=institution)
-            for d in to_decaler:
-                d.m_hierachie -= 1
-                d.save()
-            response = redirect('/configurations/')
-            entity = entity.m_entity_type
-        elif generator == 'i2':
-            entity = Indicateur.objects.get(id=int(id_entity))
-            response = redirect('/evaluer/' + str(entity.m_enti.m_type_entity.hierachie()))
-        elif generator == 'iF3':
-            entity = IndicateurVal.objects.get(id=int(id_entity))
-            sup = entity.m_indicateur.m_enti
-            try:
-                s_sup = sup.sup_entity().id
-                sup_hierachie = sup.m_type_entity.hierachie()
-
-                response = redirect('/data_form/' + str(sup_hierachie) + '/' + str(s_sup) + '/')
-            except:
-                response = redirect('/data_form/-1/0/')
-        elif generator == 'y':
-            entity = Institution_Periodes.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'z':
-            entity = SubPeriode.objects.get(id=int(id_entity))
-            response = redirect('/configurations/')
-        elif generator == 'p2_RACI':
-            entity = PersonnelRACI.objects.get(id=int(id_entity))
-            response = redirect('/personnels_raci/')
-        elif generator == "dSV":
-            entity = DataSet.objects.get(id=int(id_entity))
-            response = redirect("/data_form/-1/0/")
-        else:
-            hierachie = int(request.POST['hierachy'])
-            try:
-                base_val = int(request.POST["base_val"])
-            except:
-                base_val = "0"
-            if base_val not in ['', '0', None]:
-                response = "/gestionnaire/" + str(hierachie - 1) + "/" + str(base_val) + "/"
-            else:
-                response = "/gestionnaire/" + str(hierachie) + "/"
-
-            entity = Entity.objects.get(id=int(id_entity))
-            response = redirect(response)
-        entity.delete()
-    except ProtectedError:
-        # render the template with your message in the context
-        # or you can use the messages framework to send the message:
-        template = "error_delete.html"
-        context = basis(request)
-        entity = Entity.objects.filter(id=int(id_entity)).first()
-        if entity != None:
-            context["entity"] = entity
-            tmp_hierachie = entity.m_type_entity.hierachie()
-            context['hierachie'] = tmp_hierachie
-            if entity.m_type_entity.is_tache == True:
-                subs = context["actual_institution"].operations_name
-            else:
-                tmp_hierachie += 1
-                subs = InsitutionEntities.objects.filter(m_institution=context["actual_institution"],
-                                                         m_hierachie=tmp_hierachie).first()
-            context['subs'] = subs
-            context['element'] = 1
-        response = render(request, template, context)
-    return response
-
-
-def ajax_lines(request):
-    type_search = request.GET.get('type_search')
-    value_search = request.GET.get('value_search')
-    sub_search = request.GET.get('sub_search')
-    results = list()
-    lines = list()
-    progressions = list()
-    lines_count = 0
-
-    if value_search != "|":
-        results = objets[type_search].objects.filter(nom__contains=value_search)
-    else:
-        pass
-
-    if type_search == 'o':
-        for r in results:
-            progressions.append(r.progression())
-            lines.append(r.nom + "|" + str(r.personnel) + "|" + str(r.montant) + "|" + r.semaines + "|")
-
-    lines_count = results.count()
-    data = {
-        'progressions': progressions,
-        'lines': lines,
-        'lines_count': lines_count
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-# def profile(request):
-#     template = "profile.html"
-#     context = basis(request)
-#     context['institution'] = context['actual_institution']
-#     context["personnel"] = request.user.personnel
-#     return render(request, template, context)
-
-
-def filter_op_search(request):
-    search = request.POST['search']
-    return filter_op(request, search)
-
-
-def filter_op(request, search="#"):
-    try:
-        niveau = int(request.POST['niveau'])
-        periode = request.POST['periode']
-        structure = request.POST['structure']
-    except:
-        niveau = -1
-        periode = "#"
-        structure = "#"
-    try:
-        only_not = int(request.POST["only_not"])
-    except:
-        only_not = 0
-    return operations_home(request, niveau, structure, periode, search, only_not)
-
-
-# def notifs(request):
-#     user_id = request.GET.get('value')
-#     insti_id = request.GET.get('institution')
-#     actual_institution = Institution.objects.get(id=int(insti_id))
-#     perso = Personnel.objects.get(bd_user__id=int(user_id))
-#     if actual_institution.repeat_mode == False:
-#         operations1 = list()
-#         operations = Operation.objects.filter(personnel=perso)
-#         operations_report = Operation.objects.filter(accountable=perso, etat='1')
-#         count_is_consulted = Operation.objects.filter(consulted=perso, etat='1').count()
-#         count_is_informed = Operation.objects.filter(informed=perso, etat='2').count()
-
-
-#     else:
-#         operations1 = Operation.objects.filter(personnel=perso)
-#         operations = OperationDetails.objects.filter(m_operation__personnel=perso)
-#         operations_report = OperationDetails.objects.filter(m_operation__accountable=perso, etat='1')
-#         count_is_consulted = OperationDetails.objects.filter(m_operation__consulted=perso, etat='1').count()
-#         count_is_informed = OperationDetails.objects.filter(m_operation__informed=perso, etat='2').count()
-
-#     # General_Results
-#     nb_taches = 0
-#     nb_have_rapported = 0
-#     nb_is_done = 0
-#     nb_have_to_do = 0
-#     nb_observations = 0
-
-#     nb_have_rapported2 = 0
-#     nb_is_done2 = 0
-#     nb_have_to_do2 = 0
-#     nb_observations2 = 0
-#     if True:
-#         for o in operations1:
-#             if o.etat == '0':
-#                 nb_have_to_do += 1
-#                 nb_taches += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_to_do2 += 1
-#         for o in operations:
-#             if o.etat == '1':
-#                 nb_have_rapported += 1
-#                 if o.institution() == actual_institution:
-#                     nb_have_rapported2 += 1
-#             else:
-#                 nb_is_done += 1
-#                 if o.institution() == actual_institution:
-#                     nb_is_done2 += 1
-
-#         for o in operations_report:
-#             nb_observations += 1
-#             if o.institution() == actual_institution:
-#                 nb_observations2 += 1
-
-#     data = {
-#         'result': nb_taches,
-#         'have_to_done': nb_have_to_do,
-#         'is_done': nb_is_done,
-#         'have_rapported': nb_have_rapported,
-#         'have_to_done2': nb_have_to_do2,
-#         'is_done2': nb_is_done2,
-#         'have_rapported2': nb_have_rapported2,
-#         'nb_observations': nb_observations,
-#         'nb_observations2': nb_observations2,
-#         'count_is_consulted': count_is_consulted,
-#         'count_is_informed': count_is_informed
-#     }
-#     # entities = institution.get_entities()
-#     indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution).count()
-#     data["indi_total"] = indicateurs_all
-#     return JsonResponse(data)
-
-
-def indicateurs_ajax(request):
-    actual_institution = request.GET.get("institution")
-    actual_year = request.GET.get("actual_year")
-
-    try:
-        entity_type = int(request.GET.get("entity_type"))
-        type_indic = request.GET.get("type_indic")
-    except:
-        entity_type = None
-
-    try:
-        id_entity = int(request.GET.get("id_entity"))
-        id_entity = Entity.objects.get(id=id_entity)
-    except:
-        id_entity = None
-
-    if entity_type == None:
-        if id_entity != None:
-            indicateurs_all = Indicateur.objects.filter(m_enti=id_entity)
-        else:
-            indicateurs_all = Indicateur.objects.filter(m_institution=actual_institution)
-        nb_all = indicateurs_all.count()
-        indicateurs_renseignes = list()
-        nb_renseignes = 0
-
-        for i in indicateurs_all:
-            if i.actu_value != None:
-                indicateurs_renseignes.append(i)
-                nb_renseignes += 1
-
-        indicateurs_values = list()
-        cibles = list()
-        for i in indicateurs_renseignes:
-            cibles.append(i.get_cibles(actual_year))
-            indicateurs_values.append(i.actu_value())
-        data = {
-            'all': nb_all,
-            'nb_renseignes': nb_renseignes,
-            'cibles': cibles,
-            'indicateurs_values': indicateurs_values
-        }
-    elif type_indic == "F":
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            eT = id_entity.m_type_entity
-            entities = id_entity.sub_entities()
-        resul1 = list()
-        resul2 = list()
-        for e in entities:
-            try:  # it may be Operation
-                operations = e.operations()
-                if eT.is_tache == False:
-                    taches = e.taches()
-                else:
-                    taches = [e]
-                tmp = 0
-                tmp2 = 0
-                for t in taches:
-                    if t.montant != None:
-                        tmp += int(t.montant)
-                for o in operations:
-                    tmp2 += int(o.montant2)
-                resul1.append(tmp)
-                resul2.append(tmp2)
-            except:
-                pass
-
-        data = {
-            'list_montant1': resul1,
-            'list_montant2': resul2
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    else:
-        if id_entity == None:
-            eT = EntityType.objects.filter(id=entity_type).first()
-            entities = eT.lines()
-        else:
-            entities = [id_entity]
-        indicateurs_all = Indicateur.objects.filter(m_enti__in=entities)
-        ens = dict()
-        ens_good = dict()
-        ens_bad = dict()
-        nbE = indicateurs_all.count()
-        for i in entities:
-            ens[str(i.id)] = 0
-            ens_good[str(i.id)] = 0
-            ens_bad[str(i.id)] = 0
-
-        for i in indicateurs_all:
-            ens[str(i.m_enti.id)] += 1
-            try:
-                if int(i.get_cibles(actual_year)) > int(i.actu_value()):
-                    ens_bad[str(i.m_enti.id)] += 1
-                else:
-                    ens_good[str(i.m_enti.id)] += 1
-            except:
-                pass
-
-        if nbE > 0:
-            for i in entities:
-                ens[str(i.id)] = ens[str(i.id)]  # *100/nbE
-                ens_good[str(i.id)] = ens_good[str(i.id)]  # *100/nbE
-                ens_bad[str(i.id)] = ens_bad[str(i.id)]  # *100/nbE
-
-        list_ens = list()
-        list_ens_good = list()
-        list_ens_bad = list()
-        for i in entities:
-            list_ens.append(ens[str(i.id)])
-            list_ens_good.append(ens_good[str(i.id)])
-            list_ens_bad.append(ens_bad[str(i.id)])
-        data = {
-            'list_ens': list_ens,
-            'list_ens_good': list_ens_good,
-            'list_ens_bad': list_ens_bad
-        }
-        entq = list()
-        entq_id = list()
-        for e in entities:
-            entq.append(str(e))
-            entq_id.append(str(e.id))
-        data['entities'] = entq
-        data["entities_id"] = entq_id
-    return JsonResponse(data, safe=False)
-
-
-
-
-def set_institution(request, institution_id):
-    institution = Institution.objects.get(id=institution_id)
-    request.user.personnel.actual_institution = institution
-    request.user.personnel.save()
-    return redirect("/")
-
-
-def operations_details_list(request, operation_id):
-    template = "operations_details_list.html"
-    context = basis(request)
-    operation = Operation.objects.get(id=operation_id)
-    context["operation"] = operation
-    return render(request, template, context)
-
-
-# def operations_details(request, operation_id):
-#     template = "operations_details.html"
-#     context = basis(request)
-#     operation = Operation.objects.get(id=operation_id)
-#     actual_institution = context['actual_institution']
-#     if operation.institution() != context['actual_institution']:
-#         request.user.personnel.actual_institution = operation.institution()
-#         request.user.personnel.save()
-#         context = basis(request)
-#     lines = list()
-
-#     tache = operation.tache
-#     if actual_institution.default_options != True:
-#         try:
-#             i = 0
-#             for th in actual_institution.operations_modules().fill_fields_rapp():
-#                 a = th
-#                 if a["type"] == "choix":
-#                     a["extras"] = operation.get_value(a["field"])
-#                 lines.append(a)
-#             aggs2 = tache.aggregates2()
-#             for a in aggs2:
-#                 lines[i]["field"] = a
-#                 i += 1
-#         except:
-#             pass
-#     context["lines"] = lines
-
-#     tache = operation.tache
-#     context['operation'] = operation
-#     context['tache'] = tache
-#     context['institutions'] = Institution.objects.filter()
-#     context['menu'] = 'o'
-#     return render(request, template, context)
-
-
-# def history(request, dates="#"):
-#     template = "history.html"
-#     context = basis(request)
-#     entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-#         'm_institution').last().m_entity_type
-#     tasks = entity.lines()
-#     if context['actual_institution'].default_options == True:
-#         context['fields'] = [entity.m_nom, 'Operation', 'Personnel', 'Rapport Technique', 'Date']
-#         unsorted_results = list()
-#         for t in tasks:
-#             for o in t.operations():
-#                 aka = OperationRapport.objects.filter(operation__id=o.id)
-#                 for o2 in aka:
-#                     unsorted_results.append(o2)
-#     else:
-#         if context["actual_institution"].repeat_mode == True:
-#             template = "history_rapport.html"
-#             tasks = context["actual_institution"].taches()
-#             context["taches"] = tasks
-
-#             context['menu'] = 'h'
-#             # context['dates'] = dates
-#             paginator_o = Paginator(tasks, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#             """
-# 			paginator_o = Paginator(sorted_result,10)
-# 			page_number_o = request.GET.get('page')
-# 			elements_page = paginator_o.get_page(page_number_o)
-# 			#oeuvres_date
-# 			context['pages_o']=elements_page
-# 			context['num_pages']=paginator_o.num_pages
-# 			context['page_range']=paginator_o.page_range
-# 			"""
-#         else:
-#             tmpas = context['actual_institution'].operations_modules().fill_fields_rapp()
-#             aggregates = list()
-#             for t in tmpas:
-#                 if t['type'] == 'choix':
-#                     aggregates.append(t['extras'])
-#                 else:
-#                     aggregates.append(t['field'])
-#             context['fields'] = [entity.m_nom, context['actual_institution'].operations_name] + aggregates + [
-#                 'Personnel', 'Date']
-
-#             unsorted_results = list()
-#             for t in tasks:
-#                 for o in t.operations():
-#                     unsorted_results.append(o)
-
-#             sorted_result = sorted(unsorted_results, key=lambda t: t.date_creation)
-#             if dates != "#":
-#                 start_date = request.POST['start_date']
-#                 end_date = request.POST['end_date']
-#                 context['start_date'] = start_date
-#                 context['end_date'] = end_date
-
-#                 start_date = start_date.split("-")
-#                 end_date = end_date.split("-")
-#                 start_date = [int(elt) for elt in start_date]
-#                 end_date = [int(elt) for elt in end_date]
-
-#                 result = list()
-#                 for t in sorted_result:
-#                     start_date_cmp = start_date == list() or (
-#                                 t.date_creation.year > start_date[0] or t.date_creation.year == start_date[
-#                             0] and t.date_creation.month > start_date[1] or t.date_creation.year == start_date[
-#                                     0] and t.date_creation.month == start_date[1] and t.date_creation.day >= start_date[
-#                                     2])
-#                     end_date_cmp = end_date == list() or (
-#                                 t.date_creation.year < end_date[0] or t.date_creation.year == end_date[
-#                             0] and t.date_creation.month < end_date[1] or t.date_creation.year == end_date[
-#                                     0] and t.date_creation.month == end_date[1] and t.date_creation.day <= end_date[2])
-
-#                     if start_date_cmp and end_date_cmp:
-#                         result.append(t)
-#             sorted_result = result
-
-#             context['lines'] = sorted_result
-#             context['nb_lines'] = len(sorted_result)
-#             context['institutions'] = Institution.objects.filter()
-#             context['menu'] = 'h'
-#             context['dates'] = dates
-#             paginator_o = Paginator(sorted_result, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#     return render(request, template, context)
-
-
-def calendar(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
-def save_period(request):
-    institution = request.POST['institution']
-    periode = request.POST['periode']
-    decoupage = request.POST['decoupage']
-    edit_or_create = request.POST['edit_or_create']
-    try:
-        big_period = request.POST["big_periode"]
-        sub_period = 0
-    except:
-        sub_period = None
-    if sub_period != None:
-        r_big_period = Periode.objects.get(id=int(big_period))
-        sub_period = request.POST["sub_period"]
-        details = request.POST["details"]
-        if edit_or_create != 'e':
-            r_sub_period = SubPeriode(m_periode=r_big_period, m_sub_value=periode, m_decoupage=decoupage,
-                                      m_decoupage_description=details)
-        else:
-            edit_id = request.POST['edit_id']
-            r_sub_period = SubPeriode.objects.get(id=int(edit_id))
-            r_sub_period.m_periode = r_big_period
-            r_sub_period.m_sub_value = periode
-            r_sub_period.m_decoupage = decoupage
-            r_sub_period.m_decoupage_description = details
-        r_sub_period.save()
-    else:
-        if edit_or_create != 'e':
-            r_period = Periode(m_value=periode, m_decoupage=decoupage)
-        else:
-            edit_id = request.POST['edit_id']
-            r_period = Periode.objects.get(id=int(edit_id))
-            r_period.m_value = periode
-            r_period.m_decoupage = decoupage
-        r_period.save()
-        if edit_or_create != 'e':
-            institution = Institution.objects.get(id=int(institution))
-            i_periode = Institution_Periodes(m_institution=institution, m_periode=r_period)
-            i_periode.save()
-    return redirect("/configurations/")
-
-
-def ajax_graphiques(request):
-    data = dict()
-    id_tache = int(request.GET.get('id_graph'))
-    type_graph = request.GET.get('type_graph')
-    nature_graph = int(request.GET.get('nature_graph'))
-    inst_graph = Institution.objects.get(id=int(request.GET.get('inst_graph')))
-    actual_config = inst_graph.default_options
-
-    if nature_graph != -1:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph,
-                                                    m_hierachie=nature_graph).first().m_entity_type
-    else:
-        element = InsitutionEntities.objects.filter(m_institution=inst_graph).last().m_entity_type
-
-    if element.is_tache:
-        entity = Tache.objects.get(id=id_tache)
-        operations = entity.operations()
-        nb_operations = len(operations)
-    else:
-        entity = Entity.objects.get(id=id_tache)
-
-    if type_graph == 'eT':
-        if element.is_tache:
-            tache_tmp = Tache.objects.get(id=entity.id)
-            plansT = list()
-            for p in tache_tmp.plannification().table():
-                plansT.append(p)
-            x_abcisses = list()
-            for p in plansT:
-                for xi in inst_graph.default_subperiod.decoup_desc_slip2():
-                    x_abcisses.append(str(p) + "-" + str(xi))
-
-            # Matrice des mois
-            result = list()
-
-            x_interval = tache_tmp.plannification().table()
-            operations = tache_tmp.operations()
-            nb_operations = operations.count()
-            tmp_sum = 0
-            nb_x_abcisses = 0
-            tmp_dict = list()
-            for x in x_interval:
-                # tmp_sum = 0
-                operations_2 = operations.filter(m_tache_plannification=x)
-                all_dict = list()
-                for op in operations_2:
-                    x_dict = list()
-                    for t in op.periodes().desc_split():
-                        x_dict.append(0)
-                    i_x_d = 0
-
-                    for t in op.periodes().desc_split():
-                        if actual_config == True:
-                            if t == '2':
-                                tmp_val = 100
-                            else:
-                                tmp_val = 0
-                        else:
-                            if t != '9':
-                                ds = {'0': 0, '1': 0, '2': 100}
-                                tmp_val = ds[op.etat]
-                            else:
-                                tmp_val = 0
-
-                        x_dict[i_x_d] += tmp_val
-                        i_x_d += 1
-                    all_dict.append(x_dict)
-                # all_dict contient la matrice d'un mois i)
-
-                tmp_dict_result = list()
-                if operations_2.first() != None:
-                    for t in operations_2[0].periodes().desc_split():
-                        tmp_dict_result.append(0)
-                    for a_dict in all_dict:
-                        ia = 0
-                        for a in a_dict:
-                            tmp_dict_result[ia] += a
-                            ia += 1
-                tmp_dict += tmp_dict_result
-            result_tmp = 0
-            result = list()
-            for t in tmp_dict:
-                result_tmp += t
-                result.append((result_tmp / nb_operations))
-        else:
-            x_abcisses = inst_graph.default_period.decoup_slip()
-            tmp = list()
-            taches = entity.taches()
-            discovered = list()
-            index_tmp = 0
-            nb_taches = len(taches)
-            for x in x_abcisses:
-                tmp.append(0)
-                for t in taches:
-                    if x in t.plannification().table() and t not in discovered:
-                        tmp[index_tmp] += t.progression()
-                        discovered.append(t)
-                index_tmp += 1
-            y_abcisses = list()
-            for y in range(index_tmp):
-                if nb_taches > 0:
-                    y_abcisses.append((tmp[y] / nb_taches))
-                else:
-                    y_abcisses.append(0)
-            result = list()
-            rst = 0
-            for y in y_abcisses:
-                rst += y
-                result.append(rst)
-    elif type_graph == 'p':
-        x_abcisses = set()
-        result_x = list()
-        y_abcisses = list()
-        for o in operations:
-            x_abcisses.add(o.personnel)
-        for perso in x_abcisses:
-            y_abcisses.append(perso.progression_taches(inst_graph))
-        for x in x_abcisses:
-            result_x.append(str(x))
-        x_abcisses = result_x
-        result = y_abcisses
-    elif type_graph == 't':
-        x_abcisses = list()
-        result = list()
-        subs = entity.sub_entities()
-        try:
-            sub_name = str(subs[0].m_type_entity)
-        except:
-            sub_name = " "
-        i = 0
-        for x in subs:
-            result.append(x.progression())
-            x_abcisses.append(str(x))
-            i += 1
-        data['nb_sub'] = i
-        data['sub_names'] = sub_name
-    data['x_abcisses'] = x_abcisses
-    data['y_abcisses'] = result
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def decision(request, nature="#", element_id=0, operation_rapport_id=None):
-#     context = basis(request)
-#     if nature == "o":
-#         template = "decision.html"
-#         operation = Operation.objects.get(id=element_id)
-#         if context["actual_institution"].repeat_mode == True:
-#             operation_historic = HistoricRACI.objects.all()
-#             context['operation_historic'] = operation_historic
-#             template = "decision_rapport.html"
-#             operation = Operation.objects.get(id=element_id)
-#             if operation_rapport_id == None:
-#                 operation_rapport = operation.get_operation_details_invalid().last()
-#                 context["operation_rapport"] = operation_rapport
-#         context['operation'] = operation
-#         context['tache'] = operation.tache
-#     else:
-#         context["entity"] = Entity.objects.get(id=int(element_id))
-#         template = "decision_plus.html"
-#     return render(request, template, context)
-
-
-# def get_elements(request):
-#     # Elements can be Entity, Forms
-#     if True:  # try:
-#         other_limk = request.GET.get("other")
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         if other_limk == "dS":
-#             dSs = DataSet.objects.filter(m_institution=institution)
-#             data = {
-#                 "datasets": list(),
-#                 "datasets_id": list()
-#             }
-#             for d in dSs:
-#                 data["datasets"].append(str(d))
-#                 data["datasets_id"].append(str(d.id))
-#         elif other_limk == "dE_code":
-#             data = dict()
-#             codes = request.GET.get("codes").split("#")
-#             result = list()
-#             codes_replace = list()
-#             for code in codes[:-1]:
-#                 res = list()
-#                 j = 0
-#                 n = len(code)
-#                 while j < n:
-#                     if code[j] == "$":
-#                         j += 1
-#                         k = j
-#                         while code[j] != "$":
-#                             j += 1
-
-#                         res.append(code[k:j])
-#                         j += 2
-#                     else:
-#                         j += 1
-#                 tmp_res = list()
-#                 tmp_res2 = list()
-#                 for r in res:
-#                     tmp_res.append(str(DataElement.objects.get(id=int(r))))
-#                     tmp_res2.append(r)
-#                 result.append(tmp_res)
-#                 codes_replace.append(tmp_res2)
-#             data["data_elts"] = result
-#             data["codes_replace"] = codes_replace
-#         elif other_limk == "dI_formula":
-#             values = request.GET.get("value").split("#")
-#             data_elts = DataSet.objects.get(id=int(request.GET.get("dataset")))
-#             result_formula = list()
-#             for v in values[:-1]:
-#                 ind = Indicateur.objects.get(id=int(v))
-#                 result_formula.append(ind.m_numerateur)
-#             data = dict()
-#             data["data_elts"] = data_elts.join_dataelts()
-#             data["formulas"] = result_formula
-#     else:  # except:
-#         value = int(request.GET.get('value'))
-#         nature = int(request.GET.get('nature'))
-#         institution = Institution.objects.get(id=int(request.GET.get('institution')))
-#         entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).select_related(
-#             'm_institution').first().m_entity_type
-#         # entity to upload
-#         entity = Entity.objects.get(id=value)
-#         default_fields = entity_type.fields()
-#         default_fields_type = entity_type.type_fields()
-#         default_fields_values = entity.values()
-#         # Default Values to putt
-#         expected_fields = entity_type.fields_rapported()
-#         expected_types_type = entity_type.type_fields_rapported()
-#         results = list()
-#         data = {
-#             'entity': str(entity),
-#             'default_fields': default_fields,
-#             'default_fields_type': default_fields_type,
-#             'default_fields_values': default_fields_values,
-#             'expected_fields': expected_fields,
-#             'expected_types_type': expected_types_type
-#         }
-#     return JsonResponse(data, safe=False)
-
-
-def get_elements_hierachy(request):
-    nature = int(request.GET.get('nature'))
-    institution = Institution.objects.get(id=int(request.GET.get('institution')))
-    if nature == -100:
-        type_entity = request.GET.get('type_entity')
-        role = Role.objects.get(id=int(type_entity))
-        entity_type = role.m_simple_auth
-    elif nature != -1:
-        entity_type = InsitutionEntities.objects.filter(m_hierachie=nature,
-                                                        m_institution=institution).first().m_entity_type
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution).last().m_entity_type
-    try:
-        big_entity = int(request.GET.get('big_entity'))
-        ent = Entity.objects.get(id=int(big_entity))
-        lines = ent.sub_entities()
-    except:
-        lines = entity_type.lines()
-    tmp = list()
-    ids = list()
-    for l in lines:
-        tmp.append(str(l))
-        ids.append(l.id)
-    data = {
-        'lines': tmp,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_entities_subsequency(request):
-    pass
-
-
-def get_elements_subsequency_true(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    if entity != -1:
-        try:
-            entity = Entity.objects.get(id=entity)
-        except:
-            entity = 0
-        elts = entity.child_trees()
-    else:
-        elts = [Institution.objects.get(id=institution).top_entity().lines()]
-
-    data_names = list()
-    data_ids = list()
-    for elt in elts:
-        tmp_id = list()
-        tmp_name = list()
-        for e in elt:
-            tmp_id.append(e.id)
-            tmp_name.append(str(e))
-        data_names.append(tmp_name)
-        data_ids.append(tmp_id)
-
-    data = {
-        'data_ids': data_ids,
-        'data_names': data_names
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_elements_subsequency(request):
-    nature = int(request.GET.get('nature'))
-    entity = int(request.GET.get('entity'))
-    report = int(request.GET.get('report'))
-    try:
-        institution = int(request.GET.get("institution"))
-    except:
-        institution = None
-    try:
-        entity = Entity.objects.get(id=entity)
-    except:
-        entity = 0
-
-    if report == 0:
-        operations = Operation.objects.filter(etat='0', personnel=request.user.personnel).values('code')
-    elif report == 1:
-        operations = Operation.objects.filter(etat='1', accountable=request.user.personnel).values('code')
-    elif report == 2:
-        operations = Operation.objects.filter(etat='1', consulted=request.user.personnel).values('code')
-    elif report == 3:
-        operations = Operation.objects.filter(etat='2', informed=request.user.personnel).values('code')
-    else:
-        operations = Operation.objects.filter().values('code')
-
-    if institution != None:
-        institution = Institution.objects.get(id=institution)
-        operations = operations.filter(m_institution=institution)
-
-    bool(operations)
-    result = list()
-    if entity != 0:
-        for o in operations:
-            try:
-                if o['code'] not in ["", None] and o['code'].split("#")[nature] == str(entity.id):
-                    result.append(o)
-            except:
-                pass
-    else:
-        pre_hierachie = int(request.GET.get("pre_hierachy"))
-        if pre_hierachie not in [0, -1]:
-            for o in operations:
-                if o['code'] not in ["", None] and o['code'].split("#")[(nature - 1)] == str(pre_hierachie):
-                    result.append(o)
-        elif nature == 0:
-            result = list(operations)
-    steps = list()
-
-    k = 0
-    if True:
-        if report != 100:
-            for i in operations[0]['code'].split("#"):
-                steps.append(set())
-                k += 1
-        else:
-            for i in list(operations)[-1]['code'].split("#"):
-                steps.append(set())
-                k += 1
-    else:
-        pass
-
-    # Recuperer les Operations
-    i = 0
-    for o in result:
-        i = 0
-        for j in range(k):
-            if o['code'] not in [None, "", " "]:
-                steps[i].add(o['code'].split("#")[j])
-                i += 1
-
-    # Transformer en Liste
-    ajax_steps = list()
-    for s in steps:
-        ajax_steps.append("#".join(list(s)))
-
-    ajax_steps2 = list()
-    for s in steps:
-        s3 = list(s)
-        s2 = list()
-        for t in s3:
-            if t not in ['', None]:
-                s2.append(int(t))
-        a = Entity.objects.filter(id__in=list(s2))
-        a2 = [str(t) for t in list(a)]
-        ajax_steps2.append("#".join(a2))
-
-    data = {
-        'operations': result,
-        'ajax_steps': ajax_steps,
-        'ajax_steps2': ajax_steps2
-    }
-    return JsonResponse(data, safe=False)
-
-
-def save_valid_rapport(request):
-    nature = request.POST['nature']
-    resultat = request.POST['resultat_realise']
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    entity_type = InsitutionEntities.objects.filter(m_hierachie=nature, m_institution=institution).first().m_entity_type
-    entity = Entity.objects.get(id=int(request.POST['value']))
-    entity.is_rapported = True
-    entity.save()
-    tR = EntityRapport(m_entity=entity, m_resultat_realise=resultat)
-    tR.save()
-    return redirect('/' + nature + '/')
-
-
-def filter_entities(request):
-    institution = Institution.objects.get(id=int(request.POST['institution']))
-    sub_value = request.POST['sub_value']
-    hierachie = int(request.POST['hierachie'])
-    tmp_hierachie = hierachie - 1
-    if hierachie <= 0:
-        hierachie = 0
-        value = '0'
-    else:
-        entity_type = InsitutionEntities.objects.filter(m_institution=institution,
-                                                        m_hierachie=(hierachie - 1)).first().m_entity_type
-        entity_type_actual = InsitutionEntities.objects.filter(m_institution=institution,
-                                                               m_hierachie=(hierachie)).first().m_entity_type
-        enums_list = list()
-        enums = entity_type_actual.enum_fields()['result']
-        if entity_type_actual.m_enum_values not in ['', None]:
-            for val in enums:
-                enums_list.append(request.POST["enum_" + val['name']])
-        if enums_list != list():
-            enums_list = "||".join(enums_list)
-        value = request.POST[str(entity_type)]
-    # gestionnaire(request,gest_val,gest_id=0,name=None,structure=None,periode=None)
-    if value != '0':
-        element = Entity.objects.get(id=int(value))
-        if enums_list != list():
-            response = redirect('/gestionnaire/' + str(tmp_hierachie) + '/' + str(element.id) + '/')
-        else:
-            response = gestionnaire(request, str(tmp_hierachie), str(element.id), None, None, None, enums_list)
-    else:
-        response = redirect('/gestionnaire/' + str(hierachie) + '/')
-    return response
-
-
-def search(request):
-    if request.user.is_authenticated == True:
-        template = "search.html"
-        val = request.POST['search']
-        context = basis(request)
-        searches = list()
-        entities = context['actual_institution'].get_entities()
-        for e in entities:
-            lines = e.m_entity_type.lines()
-            hierachie = e.m_hierachie
-            def_color = '#00a2c3'
-            if e.m_entity_type.is_tache:
-                def_color = 'orange'
-            for l in lines:
-                if val in str(l):
-                    searches.append({'nature': 'e', 'label': e, 'value': l, 'hierachie': hierachie, 'color': def_color})
-
-        for s in Structure.objects.filter(nom__contains=val, institution=context['actual_institution']):
-            searches.append({'nature': 's', 'label': 'Structure', 'value': s, 'color': '#9012a1'})
-
-        for s in Personnel.objects.filter(nom__contains=val):
-            searches.append({'nature': 'p', 'label': 'Personnel', 'value': str(s), 'color': '#12c304'})
-
-        context['searches'] = searches
-    else:
-        return redirect("/")
-    return render(request, template, context)
-
-
-def search2(request, menu):
-    search = request.POST["search"]
-    if menu == 'i':
-        response = institutions(request, search)
-    elif menu == 'p2':
-        response = personnels(request, search)
-    elif menu == 'p2_RACI':
-        response = personnels_raci(request, search)
-    elif menu == 'r':
-        response = roles(request, search)
-    elif menu == 'aN':
-        response = alert_notifs(request, search)
-    return response
-
-
-@login_required(login_url='/log_account')
-def messages(request):
-    template = "search.html"
-    context = basis(request)
-    context['msg_view'] = True
-    results = list()
-    personnel = request.user.personnel
-    accounted = personnel.operations_accounted()
-    bool(accounted)
-    """
-	for o in Operation.objects.filter():
-		if  o.rapported() not in [None,'0'] and o.progression()<100 and context['permissions'] > 0:
-			results.append({'value':o,'name':'Operation','link':'o','nature':'r'})
-	"""
-    for o in accounted:
-        if o.rapported() not in [None, '0'] and o.progression() < 100:
-            # and context['permissions'] > 0
-            results.append({'value': o, 'name': 'Operation', 'link': 'o', 'nature': 'r'})
-    entities_type = context['actual_institution'].get_entities()
-    nb_observations = 0
-    """
-	for e in entities_type:
-		lines = e.m_entity_type.lines()
-		for l in lines :
-			if l.is_rapported != True and l.progression() == 100:
-				results.append({'value':l,'name':str(l.m_type_entity),'link':'o','nature':'o'})
-	"""
-    context['msgs'] = True
-    paginator_o = Paginator(results, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def bad_pass(request):
-    mail = request.POST['mail']
-    sent = False
-    try:
-        subject = "Restauration de Mot de Passe"
-        code = ""
-        import random
-        for i in range(0, 6):
-            code += str(random.randint(0, 9))
-        # r_bd_user.set_password('User'+password)
-        message = " Entrez ce code pour restaurer votre Compte "
-        email = r_perso.mail
-        email_from = settings.EMAIL_HOST_USER
-        recipient_list = [email, ]
-        send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-        sent = True
-    except:
-        pass
-    data = {
-        'sent': sent
-    }
-    if sent == True:
-        data['code'] = code
-    return JsonResponse(data)
-
-
-def notifs_rapp(request):
-    user_id = request.GET.get('value')
-    insti_id = request.GET.get('institution')
-    insti_id = Institution.objects.get(id=int(insti_id))
-    # perso = Personnel.objects.get(bd_user__id=int(user_id))
-    operations = Operation.objects.filter(personnel=request.user.personnel)
-    # General_Results
-    nb_is_rapported = 0
-    nb_have_to_report = 0
-    nb_observations = 0
-
-    nb_is_rapported2 = 0
-    nb_have_to_report2 = 0
-    nb_observations2 = 0
-
-    actual_institution = insti_id
-
-    context = basis(request)
-    perso = request.user.personnel
-    for o in operations:
-        if o.etat == '0':
-            nb_have_to_report += 1
-            if o.institution() == actual_institution:
-                nb_have_to_report2 += 1
-        elif o.etat == '1':
-            nb_is_rapported += 1
-            if o.institution() == actual_institution:
-                nb_is_rapported2 += 1
-    entities_type = insti_id.get_entities()
-
-    nb_observations = Operation.objects.filter(etat='1', accountable=perso).count()
-
-    for e in entities_type:
-        lines = e.m_entity_type.lines()
-        for l in lines:
-            if l.is_rapported != True and l.progression() == 100:
-                nb_observations += 1
-
-    personnel = request.user.personnel
-    # for o in operations
-    """
-	for o in accounted:#o.institution() in context['personnel'].all_institutions() and
-		if o.progression() < 100 and o.rapported() not in ['0',None]:
-			# and context['permissions'] > 0
-			nb_observations += 1
-	"""
-    data = {
-        'nb_have_to_report': nb_have_to_report,
-        'nb_is_rapported': nb_is_rapported,
-        'nb_observations': nb_observations,
-        'nb_have_to_report2': nb_have_to_report2,
-        'nb_is_rapported2': nb_is_rapported2,
-        'nb_observations2': nb_observations2
-    }
-    return JsonResponse(data)
-
-
-def valid_observations(request):
-    element_id = request.POST["element_id"]
-    valid_attributes = request.POST['attributes']
-
-    element = Entity.objects.get(id=int(element_id))
-    is_tache = element.m_type_entity.is_tache
-    if is_tache:
-        element = Tache.objects.get(id=int(element_id))
-    element.is_rapported = True
-    element.m_reported_fields = valid_attributes
-    element.save()
-    return redirect('/operations/')
-
-
-def print_mail_file(request):
-    owners = Owner.objects.filter()
-    mail_lists = list()
-    for o in owners:
-        mail_lists.append(o.m_user.email)
-    context = {
-        'mail_lists': mail_lists
-    }
-    template = "csv_template.html"
-    return render(request, template, context)
-
-
-
-
-def ajax_restore(request):
-    import random
-    r_mail = request.GET.get('mail')
-    code = ""
-    for i in range(6):
-        code += str(random.randint(0, 9))
-    message_context = {
-        'code': code,
-    }
-    subject = "de Compte Opera +"
-    message = render_to_string('mails/new_code.html', message_context)
-    email = r_mail
-    email_from = settings.EMAIL_HOST_USER
-    recipient_list = [email, ]
-    msg = EmailMessage(subject, message, email_from, recipient_list)
-    msg.content_subtype = 'html'
-    try:
-        msg.send()
-        send = '0'
-    except:
-        send = '1'
-    data = {
-        'code': code,
-        'send': send
-    }
-    return JsonResponse(data)
-
-
-def restorepass(request):
-    mail = request.POST['restore']
-    password = request.POST['password']
-    user = User.objects.filter(email=mail).first()
-    user.set_password(password)
-    user.save()
-    login(request, user)
-    return redirect('/')
-
-
-def documentation(request):
-    document = OperaFile.objects.filter(m_name="DOCU").first().m_file.url
-    return redirect(document)
-
-
-# New Updates
-@login_required(login_url='/log_account')
-def chaine_indicateurs(request):
-    template = "chaine_resultat.html"
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    context['menu'] = 'l'
-    context['top_entities'] = actual_institution.top_entity().lines()
-    context['this_entities'] = actual_institution.get_entities()
-    return render(request, template, context)
-
-
-def get_indicateur_value(request):
-    indicateur = Indicateur.objects.get(id=int(request.GET.get('id_indicateur')))
-    fields = indicateur.m_fields
-    periodicite = indicateur.m_periodicite
-    final_cible = indicateur.m_final_cible
-    if final_cible == None:
-        final_cible = ""
-    cibles = indicateur.m_cibles
-    data_verification = indicateur.m_data_verification
-
-    verification_indi = indicateur.m_verification_indi
-
-    data = {
-        'obj': indicateur.m_objectif_indi,
-        'indicateur': indicateur.m_name,
-        'fields': fields,
-        'periodicite': periodicite,
-        'final_cible': final_cible,
-        'cibles': cibles,
-        'verification_indi': verification_indi,
-        'data_verification': data_verification,
-        "data_verificationind": "#",
-        'others': "#"
-    }
-    tmp_verifi = data_verification.split("#")
-    if tmp_verifi[0] == "1":
-        ind_ve = DataSet.objects.get(id=int(tmp_verifi[1]))
-        data["data_verificationind"] = str(ind_ve)
-        data["data_verificationind_url"] = "/data_form/" + str(ind_ve.id) + "/0/"
-    if indicateur.m_others not in [None, ""]:
-        data["others"] = indicateur.m_others
-    return JsonResponse(data, safe=False)
-
-
-def ajax_institution(request):
-    sens = request.GET.get('sens')
-    devise = request.GET.get('devise')
-    institution = request.GET.get('institution')
-    institution = Institution.objects.get(id=int(institution))
-    if int(sens) == 1:
-        institution.default_options = False
-    elif int(sens) == 0:
-        institution.default_options = True
-    elif int(sens) == 3:
-        institution.finan_options = None
-    elif int(sens) == 2:
-        institution.finan_options = devise
-    institution.save()
-    data = {
-        'nada': True
-    }
-    return JsonResponse(data, safe=False)
-
-
-# def save_indicateur(request):
-#     edit_or_create = request.POST["edit_or_create"]
-#     gest_id = request.POST['gest_id']
-#     gest_val = request.POST['gest_val']
-#     name = request.POST["nature_indicateur"]
-
-#     fields = request.POST["indi_adds"]
-#     periodicite = request.POST["periodicite"]
-#     periodicite2 = request.POST["periodicite2"]
-
-#     cibles = request.POST["indi_cibls"]
-#     type_entity = request.POST["entity_id"]
-#     data_verification = request.POST["indi_srcs"]
-
-#     numerateur = request.POST["numerateur"]
-#     denominateur = request.POST["denominateur"]
-
-#     objectif_indi = request.POST["objectif_indi"]
-#     verification_moyen = request.POST["verification_moyen"] + "#" + request.POST["veri_type"]
-
-#     sources_speci = request.POST["specig_form"]
-#     if sources_speci == "1":
-#         try:
-#             sources_speci += "#" + request.POST["dataSt"]
-#         except:
-#             pass
-
-#     codes_colors = request.POST["codes_colors"]
-#     alerts_modals = request.POST["alert_modals"]
-#     others = request.POST["other"]
-
-#     cibles = request.POST["indi_cibls"]
-#     coeficient = int(request.POST["coefficient"])
-
-#     unite = request.POST["unite_indicateur"]
-
-#     try:
-#         default_calcul = request.POST["default_calcul"]
-#     except:
-#         default_calcul = 1
-
-#     if edit_or_create == "c":
-
-#         entity = Entity.objects.get(id=int(type_entity))
-#         indi = Indicateur(m_name=name, m_fields=fields, m_periodicite=periodicite, m_sub_periodicite=periodicite2,
-#                           m_data_verification=data_verification, m_cibles=cibles, m_enti=entity)
-#     else:
-#         edit_id = request.POST["edit_id"]
-#         indi = Indicateur.objects.get(id=int(edit_id))
-#         indi.m_name = name
-#         indi.m_fields = fields
-#         indi.m_periodicite = periodicite
-#         indi.m_sub_periodicite = periodicite2
-#         indi.m_data_verification = data_verification
-#         indi.m_cibles = cibles
-#     indi.m_institution = basis(request)["actual_institution"]
-#     indi.m_cibles = cibles
-#     indi.m_numerateur = numerateur
-#     indi.m_denominateur = denominateur
-#     indi.m_coefficient = coeficient
-#     indi.m_data_verification = sources_speci
-#     indi.m_unite = unite
-
-#     indi.objectif_indi = objectif_indi
-#     indi.m_colors_code = codes_colors
-#     indi.m_verification_indi = verification_moyen
-#     indi.alerts_code = alerts_modals
-#     indi.m_others = others
-
-#     try:
-#         ind.m_secundo_options = request.POST["other_fields"]
-#     except:
-#         pass
-#     if int(default_calcul) == 1:
-#         formula = "$" + str(numerateur) + "$" + " * " + str(coeficient) + " /" + "$" + str(denominateur) + "$"
-#         indi.m_datalets_calcul = formula
-#     indi.save()
-#     return redirect('/evaluer/' + gest_val + '/' + gest_id)
-
-
-# @login_required(login_url='/log_account')
-# def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
-#     context = basis(request)
-#     hierachie = int(hierachie)
-#     if specifi_id == None:
-#         if hierachie != -1:
-#             entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution=context[
-#                 'actual_institution']).first().m_entity_type
-#         else:
-#             entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         if gest_id == 0:
-#             elements = entity.lines()
-#         else:
-#             get_e = Entity.objects.get(id=int(gest_id))
-#             context['base_val'] = get_e
-#             elements = list(get_e.sub_entities())
-#             context['sup_hierachy'] = list()
-#             for t in get_e.sup_hierachie():
-#                 context['sup_hierachy'].append(t)
-#             context['sup_hierachy'].append(get_e)
-#
-#         if search != None:
-#             tmp = elements
-#             elements = list()
-#             for t in tmp:
-#                 if search in t.m_value_fields:
-#                     elements.append(t)
-#
-#     else:
-#         a_entity = Entity.objects.get(id=specifi_id)
-#         entity = a_entity.m_type_entity
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         elements = [a_entity]
-#     paginator_o = Paginator(elements, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     dataelts = DataElement.objects.filter(m_institution=context["actual_institution"])
-#
-#     context["indi_options"] = entity.indicateurs
-#     try:
-#         context["indi_options"][0] == None
-#         context["no_secund"] = False
-#     except:
-#         context["no_secund"] = None
-#
-#     context['menu'] = 'g'
-#     context['g_v'] = 'i2'
-#     context['gest_id'] = gest_id
-#     context['gest_val'] = hierachie
-#     context['gest_val_1'] = hierachie + 1
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['dataelts'] = dataelts
-#     context['dataelts2'] = dataelts.exclude(m_default_value=None)
-#
-#     template = "evaluer.html"
-#     return render(request, template, context)
-
-
-def evaluer_detail(request, gest_id=0):
-    return evaluer(request, "0", 0, None, gest_id)
-
-
-def indic_plus(request, indic_id):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-def data_elements(request):
-    context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
-    template = "indic_plus.html"
-    context['entity'] = entity
-    return render(request, template, context)
-
-
-
-def print_pdf(request):
-    ind = int(request.GET.get('ind'))
-
-    context = basis(request)
-    operations = list()
-    if ind == 1:
-        tmp_ops = Operation.objects.filter()
-    elif ind == 2:
-        p = request.user.personnel
-        tmp_ops = Operation.objects.filter(personnel=p)
-    if ind in [1, 2]:
-        for t in tmp_ops:
-            if t.institution() == context['actual_institution']:
-                operations.append(t)
-        lines = list()
-        taches_lines = list()
-        for o in operations:
-            tmp_line = str(
-                o.tache) + "" + str(
-                o) + "" + str(
-                o.personnel)
-            if o.periodes() != None:
-                tmp_line += "" + str(
-                    o.periodes().details_periode())
-            else:
-                tmp_line += "" + " "
-            if context['actual_institution'].default_options != True:
-                values = o.value_split()
-                agr_fields = o.agr_fields()
-                i = 0
-                for v in agr_fields:
-                    if v != 'file':
-                        try:
-                            tmp_line += "" + str(
-                                values[i])
-                        except:
-                            tmp_line += "" + " "
-                    else:
-                        tmp_line += "" + " -- "
-                    i += 1
-                tmp_line += "" + o.status_op()
-            lines.append(tmp_line)
-    elif ind == 4:
-        taches = context['actual_institution'].last_entity().lines()
-        lines = list()
-        for t in taches:
-            hierachie = ""
-            for h in t.sup_hierachie():
-                hierachie += str(
-                    h.get_name()) + ""
-            fields = ""
-            for f in t.values():
-                fields += str(
-                    f) + ""
-            lines.append(hierachie + fields + str(
-                t.progression()) + "" + str(
-                t.m_date_modif))
-    data = {
-        'lines': lines
-    }
-    return JsonResponse(data, safe=False)
-
-
-
-
-
-@login_required(login_url='/log_account')
-def dataelts_indic(request):
-    template = "dataelts_indic.html"
-    context = basis(request)
-    context['is_indi'] = True
-    context['indicateurs'] = list()
-    tmps_is = Indicateur.objects.filter()
-    dataelts = DataElement.objects.filter()
-    for i in tmps_is:
-        enti = i.m_enti
-        if enti != None:
-            if enti.m_type_entity.get_institution(context['actual_institution']) != None:
-                context['indicateurs'].append(i)
-    context['dataelts'] = dataelts
-    return render(request, template, context)
-
-
-def ajax_progression(request):
-    plannify = request.GET.get("plannify")
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-
-    year = request.GET.get("year")
-    institution = request.GET.get("institution")
-    institution = Institution.objects.get(id=int(institution))
-    sub_period = institution.default_subperiod
-
-    try:
-        mods = request.GET.get("mods")
-    except:
-        mods = None
-
-    try:
-        entity = request.GET.get("entity")
-    # entity_type =  request.GET.get("entity_type")
-    except:
-        entity = None
-
-    progression = 0
-    t_plannify = list()
-
-    """
-	for t in taches:
-		t_plannify.append(t.plannification())
-	"""
-    result = list()
-    if plannify != "#":
-        cumulate = int(request.GET.get("cumul1"))  # 1 #Mettre une variable
-        nb_ops = 0
-        ops = list()
-        if entity == None:
-            operations = Operation.objects.filter(m_institution=institution)
-        else:
-            operations = Entity.objects.get(id=int(entity)).operations()
-        bool(operations)
-        for o in operations:
-            ops.append(o)
-
-        try:
-            tmp_val = get_period_values(periode, plannify + "_")[0]
-        except:
-            tmp_val = None
-
-        if tmp_val != None:
-            result.append(tmp_val)
-            for o in ops:
-                if o.m_tache_plannification != None:
-                    v = get_period_values(periode, o.m_tache_plannification + "_")
-                    cond1 = (cumulate == 0) and int(v[0]) == int(tmp_val)
-                    cond2 = (cumulate == 1) and int(v[0]) <= int(tmp_val)
-                    if len(v) > 0:
-                        if cond1 or cond2:
-                            progression += o.progression()
-                            nb_ops += 1
-                else:
-                    pass
-        glob_ops = int(request.GET.get("cumul2"))  # 1
-        if glob_ops == 1:
-            nb_ops = operations.count()
-        if nb_ops > 0:
-            progression /= nb_ops
-    else:
-        if mods in [None, "0"]:
-            prs = list()
-            tops = institution.top_entity().lines()
-            plannify_all = request.GET.get("plannify_all")
-            plannify_all = plannify_all.split("#")[:-1]
-            t_plannify2 = t_plannify
-            t_plannify = subperiods_value(periode, year)
-            mrd_t = list()
-            i_t = 0
-            for t in tops:
-                mrd_t.append(list())
-                for p in t_plannify:
-                    mrd_t[i_t].append(0)
-                i_t += 1
-
-            i_t = 0
-
-            for to in tops:
-                nb_jT = 0
-                if to.m_type_entity.is_tache == False:
-                    tach = to.taches()
-                else:
-                    tach = [to]
-                ops = list()
-                for t in tach:
-                    ops += t.operations()
-                t_plannify2 = list()
-                for a in tach:
-                    a = Tache.objects.get(id=a.id)
-                    t_plannify2.append(a.plannification())
-                j_t = 0
-                for p in t_plannify:
-                    progression = 0
-                    nb_jT = 0
-                    nb_ops = 0
-                    if p != None:
-                        for o in ops:
-                            try:
-                                v = get_period_values(periode, o.m_tache_plannification + "_")
-                                if len(v) > 0:
-                                    if int(v[0]) == int(p):
-                                        progression += o.progression()
-                                    nb_ops += 1
-                            except:
-                                pass
-                        if nb_ops != 0:
-                            mrd_t[i_t][j_t] = round(progression / nb_ops, 2)
-                        j_t += 1
-                i_t += 1
-            prs = list()
-            j = 0
-            for t in mrd_t:
-                tmp = ""
-                for s in t:
-                    tmp += str(s) + "#"
-                prs.append(tmp)
-        else:
-            prs = list()
-            tops = institution.top_entity().lines()
-            for t in tops:
-                result = list()
-                operations = t.operations()
-                nb_x = len(institution.default_period.decoup_slip()) * len(
-                    institution.default_subperiod.decoup_desc_slip())
-                if institution.default_period.m_logic_type == 3:
-                    chronogrs = ["0_9_9_9_9_", "9_0_9_9_9_", "9_9_0_9_9_", "9_9_9_0_9_", "9_9_9_9_0_"]
-                    year = request.GET.get("year")
-                    TP1 = subperiods_value(institution.default_period, int(year))
-                    TP2 = list()
-                    dic_ops = dict()
-                    for t in TP1:
-                        a = transform_to_plannify(t)
-                        TP2.append(a)
-                        for c in chronogrs:
-                            dic_ops[a + "-" + c] = {
-                                "progress": 0,
-                                "nb_ops": 0
-                            }
-                    # operations = operations.filter(m_tache_plannification__in=TP2)
-
-                    for o in operations:
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation][
-                            "progress"] += o.progression()
-                        dic_ops[o.m_tache_plannification + "-" + o.periodes().m_desc_realisation]["nb_ops"] += 1
-                    for a in TP2:
-                        for c in chronogrs:
-                            if dic_ops[a + "-" + c]["nb_ops"] > 0:
-                                tmp = str(dic_ops[a + "-" + c]["progress"] / dic_ops[a + "-" + c]["nb_ops"])
-                            else:
-                                tmp = "0"
-                            result.append(tmp)
-                    prs.append("#".join(result))
-    # progression /= len(taches)
-    data = {
-        'plannify': plannify,
-        'result': result,
-        'progression': round(progression, 2)
-    }
-    if plannify == "#":
-        data['progressions'] = prs
-    return JsonResponse(data)
-
-
-def ajax_calcul_date(request):
-    plannify = request.GET.get('plannify')
-    periode = Periode.objects.get(id=int(request.GET.get("periode")))
-    tmp_val = get_period_values(periode, plannify + "_")[0]
-
-    ta1 = datetime.date(int(tmp_val[:4]), int(tmp_val[4:6]), int(tmp_val[6:8]))
-    ta2 = datetime.date(int(tmp_val[8:12]), int(tmp_val[12:14]), int(tmp_val[14:16]))
-    ta3 = ta2
-    test = ta2.isoweekday()
-    if test > 1:
-        ta2 -= datetime.timedelta(test - 1)
-        ta3 += datetime.timedelta(7 - test)
-    test_dates = list()
-    for i in range(5):
-        test_dates.append("Du " + str(ta2) + " Au " + str(ta3))
-        ta2 += datetime.timedelta(7)
-        ta3 += datetime.timedelta(7)
-    bumps1 = [int(tmp_val[:4]), int(tmp_val[4:6]) - 1, int(tmp_val[6:8])]
-    bumps2 = [int(tmp_val[8:12]), int(tmp_val[12:14]) - 1, int(tmp_val[14:16])]
-    data = {
-        'tmp_val': tmp_val,
-        'test_dates': test_dates,
-        'ta1': str(ta2),
-        'result': tmp_val
-    }
-    return JsonResponse(data)
-
-
-def delete_mul(request):
-    entities = request.POST["multi_values"]
-    hierachy = int(request.POST['hierachy'])
-    g_v = request.POST['g_v']
-    try:
-        g_v_2 = request.POST['g_v_2']
-    except:
-        g_v_2 = None
-
- 
-    if g_v != "o":
-        delete_entities(entities)
-        response = '/gestionnaire/' + str(hierachy)
-        if g_v_2 is not None:
-            response = '/gestionnaire/' + str(hierachy - 1)
-            response += '/' + str(g_v_2) + '/'
-    else:
-        a = delete_operations(entities)
-        response = '/taches/' + str(a.id) + '/'
-    return redirect(response)
-
-
-@login_required(login_url='/log_account')
-def data_form(request, nature=-1, elt_id=0):
-    template = "data_form.html"
-    context = basis(request)
-    nature = int(nature)
-    context["nature"] = nature
-    context["elt_id"] = elt_id
-    periode_ok = PeriodeOk.objects.all().distinct('annee')
-    context['periode_ok'] = periode_ok
-    if nature != -1:
-        template = "data_form_plus.html"
-        dataform = DataSet.objects.filter(id=nature, m_institution=context["actual_institution"]).first()
-        context["element"] = dataform
-        if dataform != None:
-            next_nature = nature + 1
-            lines = dataform.dS_values()
-        else:
-            lines = list()
-    else:
-        next_nature = 1
-        lines = DataSet.objects.filter(m_institution=context["actual_institution"])
-        try:
-            if context["permissions"] == 0 or context["no_simple_user"] == False:
-                # role
-                role = request.user.personnel.get_function(context["actual_institution"].id).m_role
-                lines = lines.filter(m_roles=role)
-        except:
-            pass
-    paginator_o = Paginator(lines, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "dSV"
-    context["menu"] = "h"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-
-    return render(request, template, context)
-
-
-
-
-def extra(request, name=""):
-    context = basis(request)
-    if request.user.is_authenticated:
-        template = "extra.html"
-        files = OperaFile.objects.filter(m_institution=context["actual_institution"]).select_related("m_institution")
-        bool(files)
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-    else:
-        try:
-            personnel_opera = settings.PERSONNAL_OPERA
-            context["personnel_opera"] = personnel_opera
-            if personnel_opera:
-                context['actual_institution_name'] = settings.PERSONNAL_INSTITUTION
-        except:
-            personnel_opera = None
-        template = "extra.html"
-        files = OperaFile.objects.filter(is_public=1)
-        bool(files)
-    if name != None:
-        tmp1 = files.filter(m_name__contains=name)
-        tmp2 = list()  # files.filter(m_file__url__contains=name)
-        files = list()
-        for t in tmp1:
-            files.append(t)
-        for t in tmp2:
-            files.append(t)
-    paginator_o = Paginator(files, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-    context["g_v"] = "ex"
-    context["menu"] = "x"
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-def get_progressions(request):
-    list_ids = request.GET.get('list_ids').split("#")[:-1]
-    list_ids = [int(i) for i in list_ids]
-    entities = Entity.objects.filter(id__in=list_ids)
-
-    result = list()
-    data_ids = list()
-    type_Progression = request.GET.get("type_progression")
-    if type_Progression == "P":
-        for i in entities:
-            result.append(i.progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "T":
-        for i in entities:
-            result.append(i.technical_progression())
-            data_ids.append(str(i.id))
-    elif type_Progression == "F":
-        for i in entities:
-            result.append(i.finan_progression())
-            data_ids.append(str(i.id))
-    data = {
-        'result': result,
-        'ids': data_ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-def get_indi_data(request):
-    data_id = request.GET.get('indi_id')
-    ind = Indicateur.objects.get(id=int(data_id))
-    nums = list()
-    ids = list()
-    for i in ind.indi_numerateur():
-        nums.append(str(i))
-        ids.append(i.id)
-    denums = list()
-    for i in ind.indi_denum():
-        denums.append(str(i))
-
-    period = ind.m_periodicite
-    sub_period = ind.m_sub_periodicite
-    cibles = ind.m_cibles
-    data = {
-        'nom': str(ind),
-        'nums': nums,
-        'denums': denums,
-        'ids': ids
-    }
-    return JsonResponse(data, safe=False)
-
-
-# def consult_oper(request):
-#     operation = Operation.objects.get(id=int(request.POST["operation"]))
-
-
-#     request.session['new_rapport'] = 2
-#     observations = request.POST["observations"]
-#     file = request.FILES['file']
-#     oC = OperationConsulted(m_operation=operation,m_observations=observations, file=file)
-
-#     oC.save()
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('observations')
-#         file = request.FILES['file']
-#         save_avis = HistoricRACI.objects.create(m_commentaire=m_commentaire, m_role="C",
-#                                                 m_operation_id=request.POST["operation"], file=file)
-#         save_avis.save()
-#     return redirect("/operations/")
-
-
-@login_required(login_url='/log_account')
-def personnels_raci(request, name=None):
-    template = "persos_raci.html"
-    context = basis(request)
-    context['g_vs'] = 'p2'
-    context['g_v'] = 'p2_RACI'
-
-    context['searches'] = []
-    context['searches'].append({'label': 'Fonction', 'values': Role.objects.filter(
-        actual_institution=context['actual_institution']).select_related('actual_institution')})
-    context['searches'].append({'label': 'Structure', 'values': Structure.objects.filter(
-        institution=context['actual_institution']).select_related('institution')})
-
-    ents = list()
-    ieS = list(context['actual_institution'].get_entities())
-    bool(ieS)
-    # n = ieS.count()
-    j = 0
-
-    for i in ieS[:-2]:
-        if True:
-            tmp = {
-                "hierachie": i.m_hierachie,
-                "label": str(i),
-                'entities': list()
-            }
-            if j == 0:
-                tmp["entities"] = ieS[0].m_entity_type.lines()
-            ents.append(tmp)
-            j += 1
-        else:
-            pass
-    context['ents'] = ents
-
-    # context['matieres'] = ies[-2].lines()
-
-    elements = list()
-    tmps = Personnel.objects.filter()
-    for t in tmps:
-        if context['actual_institution'] in t.all_institutions():
-            elements.append(t)
-
-    akas = list()
-    tmp_perso = Personnel.objects.filter()
-    # pFs = Personnel_Function.objects.filter(m_institution=context["actual_institution"]).values("m_personnel")
-
-    if True:
-        for t in tmp_perso:
-            if context['actual_institution'] in t.all_institutions():
-                atmp = {
-                    'id': t.id,
-                    'prenom': t.prenom,
-                    'nom': t.nom,
-                    'photo': t.photo,
-                    'get_function': t.get_function(context['actual_institution'].id),
-                    'RACI_entities': t.RACI_entities()
-                }
-                akas.append(atmp)
-            # lines2.add(t)
-    else:
-        context['lines'] = lis_peros
-
-    if name != None:
-        name = name.lower()
-        tmps = akas
-        akas = list()
-        context['lines'] = list()
-        for tt in tmps:
-            ta = (tt["prenom"].lower() + tt["nom"].lower()).split(" ")
-            for t in ta:
-                if name in str(t):
-                    akas.append(tt)
-                    break
-
-    paginator_o = Paginator(akas, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
-
-    context['pages_o'] = elements_page
-    context['num_pages'] = paginator_o.num_pages
-    context['page_range'] = paginator_o.page_range
-    return render(request, template, context)
-
-
-
-
-def data_sets_design(request, dS_id):
-    data_set = DataSet.objects.get(id=dS_id)
-    template = "data_sets_design.html"
-    context = basis(request)
-    context["dataset"] = data_set
-    context["design"] = 1
-    return render(request, template, context)
-
-
-# def ajax_form(request):
-#     dF = DataSet.objects.get(id=int(request.GET.get("id_dataset")))
-#     # dF = indicateur.dataset()
-#     structures = list()
-#     structure_id = list()
-#     for s in dF.m_structures.filter():
-#         structures.append(str(s))
-#         structure_id.append(s.id)
-#     data = {
-#         'periode': dF.periodicite_id,
-#         'subperiode': dF.m_sub_periode,
-#         'structures': structures,
-#         'structures_id': structure_id,
-#         'form': dF.m_formulaire
-#     }
-#     return JsonResponse(data, safe=False)
-
-
-def ajax_hiera_struc(request):
-    institution = request.GET.get("institution")
-    logic_strc = request.GET.get("logic_strc")
-    m_institution = Institution.objects.get(id=int(institution))
-    elt_logic = ""
-    for e in logic_strc.split("|")[:-1]:
-        a = e.split("#")
-        if len(a) > 1:
-            elt_logic += a[1] + "|"
-        else:
-            elt_logic += a[0] + "|"
-    structures = Structure.objects.filter(institution=m_institution, values_hierachy__contains=elt_logic)
-    data = {
-        'ids': list(),
-        'names': list()
-    }
-    data["nb_s"] = elt_logic
-    for s in structures:
-        data["ids"].append(s.id)
-        data["names"].append(str(s))
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user(request):
-    type_RACI = request.GET.get("type_RACI")
-    perso = request.GET.get("perso")
-    institution = request.GET.get("institution")
-    entity_filter = request.GET.get("entity_filter")
-
-    data = dict()
-    if type_RACI == "1":
-        personnel = Personnel.objects.get(id=int(perso))
-        rEL = list()
-        data["elts"] = list()
-        data["elts_id"] = list()
-        data["elts_hierachy"] = list()
-
-        if entity_filter not in ["0", None]:
-            entity_filter = int(entity_filter)
-            pR = PersonnelRACI.objects.get(id=entity_filter)
-            data["elt_actu_id"] = str(pR.m_entity)
-            data["elt_actu"] = pR.m_entity.id
-        else:
-            data["elt_actu_id"] = "#"
-            data["elt_actu"] = "#"
-
-        for p in personnel.get_function(institution).m_role.entity_levels():
-            rEL.append(str(p))
-            data["elts_hierachy"].append(p.m_hierachie)
-            tmp_elt = list()
-            tmp_id = list()
-            for p2 in p.m_entity_type.lines():
-                tmp_elt.append(str(p2))
-                tmp_id.append(int(p2.id))
-            data["elts"].append(tmp_elt)
-            data["elts_id"].append(tmp_id)
-        data["roles"] = rEL
-    # data["test_rEL"] = rEL
-    return JsonResponse(data, safe=False)
-
-
-def ajax_RACI_user_manage(request):
-    menu = request.GET.get("menu")
-    # entity = Entity.objects.get(id=int(request.GET.get("entity")))
-    if menu == "o":
-        tache = Tache.objects.get(id=int(request.GET.get("entity")))
-        perRACI = tache.personnelRACI()
-        data = {
-            "responsable": perRACI["responsable"],
-            "accounted": perRACI["accounted"],
-            "consulted": perRACI["consulted"],
-            "informed": perRACI["informed"],
-            "test": ""
-        }
-        allis = ["responsable", "accounted", "consulted", "informed"]
-        for s in tache.sup_hierachie():
-            all_none = False
-            perRACI = s.personnelRACI()
-            for al in allis:
-                data["test"] += str(perRACI[al]) + "#"
-                if data[al] == [None]:
-                    all_none = True
-                    if perRACI[al] != [None]:
-                        data[al] = perRACI[al][1].id
-                if all_none == False:
-                    break
-    return JsonResponse(data, safe=False)
-
-
-def assign_RACI(request):
-    personnel = Personnel.objects.get(id=int(request.POST["perso_assign"]))
-    values_assign = request.POST["values_assign"].split("$")
-    try:
-        operations_check = request.POST["operations_recursive"]
-    except:
-        operations_check = None
-    for v in values_assign[:-1]:
-        # entity = Entity.objects.get(id=int(v.split("#")[0]))
-        entity = int(v.split("#")[0].replace("'", ""))
-        entity = Entity.objects.get(id=entity)
-        raci_role = v.split("#")[1]
-        if "1" in raci_role:
-            if operations_check != None:
-                operations = entity.operations()
-                rs = raci_role.split("|")
-                for o in operations:
-                    if rs[0] == "1":
-                        o.personnel = personnel
-                    if rs[1] == "1":
-                        o.accountable = personnel
-                    if rs[2] == "1":
-                        o.consulted = personnel
-                    if rs[3] == "1":
-                        o.informed = personnel
-                    o.save()
-            pR = PersonnelRACI(m_personnel=personnel, m_entity=entity, m_roles=raci_role)
-
-            pR.save()
-    return redirect("/personnels_raci/")
-
-
-def print_pdf(request):
-    name_pdf = request.GET.get("name_pdf")
-    html = request.GET.get("html")
-    html = html.replace("<table", "<table border='1' width='100%' cellpadding='5px'")
-    html = html.replace("<td", "<td width='100' ")
-    html = html.replace("<th", "<th width='100' ")
-
-    data = dict()
-
-    class MyFPDF(FPDF, HTMLMixin):
-        pass
-
-    pdf = MyFPDF()
-    pdf.add_page()
-    pdf.write_html(html)
-    pdf.output('html3.pdf', 'F')
-    return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def List(request):
-#     template = "tache_non.html"
-#     operation = Operation.objects.all()
-#     count = Operation.objects.count()
-#     context = basis(request)
-#     context["operation"] = operation
-#     context["count"] = count
-#     return render(request, template, context)
-
-
-# def taches_effectuee(request):
-#     template = "tache_effectuee.html"
-#     operation_detail = OperationDetails.objects.all()
-#     context = basis(request)
-#     context['operation_detail'] = operation_detail
-#     return render(request, template, context)
-
-
-def Avis(request, id):
-    #  template="avis_raci.html"
-    operation_historic = HistoricRACI.objects.all()
-    operation = Operation.objects.get(id=id)
-    context = basis(request)
-    context['operation_historic'] = operation_historic
-    operation_rapport = operation.get_operation_details_invalid().last()
-    context["operation_rapport"] = operation_rapport
-    try:
-        operation = Operation.objects.get(id=id)
-        context['operation'] = operation
-    except Operation.DoesNotExist:
-        context['error_message'] = ""
-    return render(request, "avis_raci.html", context)
-
-
-def recuperer_personnel(request):
-    result = Personnel.objects.filter(id=request.POST.get('mail')).values('nom', 'prenom', 'tel').first()
-    if result is not None:
-        return JsonResponse(result)
-    else:
-        return JsonResponse({'error': '.'})
-
-
-def design_form(request):
-    context = basis(request)
-    if request.method == "POST":
-        form_name = request.POST['form_name']
-        elements = request.POST.getlist('element')
-        indicateurs = request.POST.getlist('indicateur')
-        periode = request.POST['periode']
-        sub_periode = request.POST['sub_periode']
-        actual_institution = context['actual_institution'].id
-        role = request.POST.getlist('role')
-        structure = request.POST.getlist('structure')
-        # print("role:",role)
-        # print("structure:",structure)
-        # print("indicateur:",indicateurs)
-        dS = DataSet.objects.create(m_name=form_name, m_periode=periode, m_sub_periode=sub_periode,
-                                    m_institution_id=actual_institution)
-
-        dS.save()
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_dataelements.set(elements)
-        dS.m_roles.set(role)
-        dS.m_indicateurs.set(indicateurs)
-        dS.m_structures.set(structure)
-        responsemndjn = "/data_sets/design/" + str(dS.id) + "/"
-        return redirect(responsemndjn)
-
-
-# def edit_dataset(request, id=0):
-#     context = basis(request)
-#     data_set = DataSet.objects.get(id=id)
-#     context['data_set'] = data_set
-#     indicateurs = Indicateur.objects.filter(m_institution=context["actual_institution"])
-#     template = "data_sets_edit.html"
-#     context["dataelts"] = DataElement.objects.filter(m_institution=context["actual_institution"])
-#     context["indicateurs"] = indicateurs
-#     context["menu"] = "h"
-#     if id != 0:
-#         dataset = DataSet.objects.get(id=int(id))
-#         context["dataset"] = dataset
-
-#     return render(request, template, context)
 
 
 def count_operations(request):
@@ -18559,99 +2838,6 @@ def count_operations(request):
 
     count = Operation.objects.filter(m_institution_id=actual_institution, etat="0").count()
     return JsonResponse({'count': count})
-
-
-def count_tache_consulted(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    count_tache_consulted = Operation.objects.filter(perso=personnel_id, etat="0").count()
-    return JsonResponse({'count_tache_consulted': count_tache_consulted})
-
-
-def count_informed(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count_informed = OperationDetails.objects.filter(request.user.personnel == personnel.id, etat="2").count()
-
-    return JsonResponse({'count_informed': count_informed})
-
-
-# def Avis_informed(request, id=0):
-#     context = basis(request)
-#     template = "avis_informed.html"
-#     operation = Operation.objects.get(id=int(id))
-#     context['operation'] = operation
-#     operation_historic = HistoricRACI.objects.all()
-#     context['operation_historic'] = operation_historic
-#     operation_rapport = operation.get_operation_details_invalid().last()
-#     context["operation_rapport"] = operation_rapport
-#     return render(request, template, context)
-
-
-# def tache_consulted(request):
-#     context = basis(request)
-#     atual_institution = context['actual_institution']
-#     operation = Operation.objects.all()
-#     context['operation'] = operation
-#     template = "tache_consulted.html"
-#     return render(request, template, context)
-
-
-
-
-# def count_persos(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-
-#     count_persos = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="2").count()
-#     return JsonResponse({'count_persos': count_persos})
-
-
-# def count_accountable(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-#     operation = Operation.objects.all()
-#     m_operation_consulted = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-#     return JsonResponse({'m_operation_consulted': m_operation_consulted})
-
-
-def count_effectuee(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    perso = request.user.personnel.id
-    operation = Operation.objects.all()
-    count_effect = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="1").count()
-    return JsonResponse({'count_effect': count_effect})
-
-
-# -*- coding: utf-8 -*-
-from asgiref.sync import sync_to_async
-
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.core.paginator import Paginator
-from django.contrib.auth import authenticate, login, logout
-
-from django.core.mail import send_mail, send_mass_mail
-from django.conf import settings
-from django.core.mail import EmailMessage, EmailMultiAlternatives
-from django.core.cache import cache
-from django.views.decorators.cache import cache_page
-
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.db.models import ProtectedError
-from django.contrib.auth.decorators import login_required
-
-from .models import *
-from .utilities import get_period_values, set_pv_tp, subperiods_value, transform_to_plannify
-
-import os
-import datetime
 
 
 @login_required(login_url='/log_account')
@@ -18715,112 +2901,6 @@ def save_edit_institution(request):
     institution.save()
     return redirect('/')
 
-#
-# def save_institution(request):
-#     nom = request.POST["nom"]
-#     url = request.POST['url']
-#     response = redirect("/")
-#     try:
-#         code = request.POST["code"]
-#     except:
-#         code = nom
-#     try:
-#         image = request.FILES["file"]
-#     except:
-#         image = OperaFile.objects.filter(m_name="IDF").first().m_file  # Instituti Defaut FIle
-#     try:
-#         desc = request.POST['desc']
-#     except:
-#         desc = " "
-#     try:
-#         app_code = request.POST['app_code']
-#     except:
-#         app_code = "#"
-#     # Informations Savers
-#
-#     owner = Owner.objects.filter(m_code=app_code).first()
-#     if owner == None:
-#         response = specific_log(request, 2)
-#     else:
-#         nb_institutions = owner.nb_institutions()
-#         if (owner.m_bought == False and nb_institutions == 0) or (
-#                 owner.m_bought == True and nb_institutions <= owner.m_type):
-#             institution = Institution(sigle=code, nom=nom, img=image,url=url)
-#             institution.owner = owner
-#             institution.save()
-#             owner.m_user.personnel.actual_institution = institution
-#             owner.m_user.personnel.save()
-#             try:
-#                 check_mail = request.POST['check_mail']
-#             except:
-#                 check_mail = False
-#             if check_mail == True:
-#                 owner.m_mail_notified = True
-#                 owner.save()
-#             # owner.save()
-#             if request.user.is_authenticated == False:
-#                 user = owner.m_user
-#                 login(request, user)
-#
-#             # tache hierachy modifier
-#             entity = EntityType(m_nom="Projet")
-#             entity.m_fields = "Nom du Projet|Objectif du Projet|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=0)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#             # Tache Launcher
-#             entity = EntityType(m_nom="Tache")
-#             entity.is_tache = True
-#             entity.m_fields = "Nom de la Tache|Objectif de la Tache|"
-#             entity.m_type_fields = "text|text|"
-#             entity.m_fields_rapported = "Commentaires|"
-#             entity.m_type_fields_rapp = "text|"
-#             entity.save()
-#             type_entity = InsitutionEntities(m_hierachie=1)
-#             type_entity.m_entity_type = entity
-#             type_entity.m_institution = institution
-#             type_entity.save()
-#
-#
-#             personnel = Personnel.objects.get(bd_user__id=request.user.id)
-#             role = Role(nom="Administrateur " + str(institution), description="Supervise la Plateforme",
-#                         actual_institution=institution, permissions=100)
-#             role.save()
-#             function = Personnel_Function(m_institution=institution, m_personnel=personnel, m_role=role)
-#             function.save()
-#             role = Role(
-#                 nom=" " + str(
-#                     institution),
-#                 description="",
-#                 actual_institution=institution, permissions=0)
-#             role.save()
-#
-#             # Initialisation des Structures
-#             structure = Structure(nom=institution.sigle, designation=institution.nom)
-#             structure.institution = institution
-#             structure.save()
-#             pers_struc = Personnel_Structure(m_personnel=personnel, m_structure=structure)
-#             pers_struc.save()
-#
-#             # Initialisation des Periodes
-#             configurations_periodes = Periode.objects.filter(m_initial=True)
-#             for p in configurations_periodes:
-#                 per = Institution_Periodes(m_periode=p, m_institution=institution, m_default=True)
-#                 per.save()
-#             institution.default_period = configurations_periodes.last()
-#             institution.default_subperiod = institution.default_period.sub_periods().first()
-#             institution.save()
-#         else:
-#             request.session['too_much_ins'] = 1
-#             response = redirect('/log_account/')
-#     return response
-
 
 def set_default_period(request, period=0, sub_period="#"):
     # r_institution = request.COOKIES['institution']
@@ -18842,6 +2922,7 @@ def authorized_institutions(request):
     else:
         institutions = [request.user.personnel.get_institution]
     return institutions
+
 
 def agenda(request):
     template = "agenda_week.html"
@@ -19032,9 +3113,6 @@ def index_log(request, nature):
 
     return render(request, template, context)
 
-from django.shortcuts import render, redirect
-from django.conf import settings
-# Importez vos modèles ici (Institution, Actualite, Archive, etc.)
 
 def index(request, nature=-1):
     # --- CAS 1 : UTILISATEUR CONNECTÉ ---
@@ -19108,6 +3186,7 @@ def index(request, nature=-1):
 
 
     return render(request, template, context)
+
 
 def bad_auth(request):
     template = "bad_auth.html"
@@ -19418,7 +3497,6 @@ def messengers(request):
     return render(request, template, context)
 
 
-
 def ges_taches(request, tache_id, arg_period=None, search=None):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -19568,39 +3646,6 @@ def ges_taches(request, tache_id, arg_period=None, search=None):
 def structure_hie(request):
     return structures(request, None, 1)
 
-#
-# def structures(request, name=None, hierachie=None):
-#     template = "structure.html"
-#     context = basis(request)
-#     context['entity'] = str(context['actual_institution'].default_struc_name)
-#     context['lines'] = Structure.objects.filter(institution=context['actual_institution']).select_related('institution')
-#     if name != None:
-#         context['lines'] = context['lines'].filter(nom__contains=name)
-#     context['fields'] = ['Logo', 'Nom',
-#                          'Designation',
-#                          'Responsable', 'Total : ' + str(context['actual_institution'].last_entity())]
-#     context['menu'] = 's'
-#     context['personnels'] = Personnel.objects.filter(actual_institution=context['actual_institution']).select_related(
-#         'actual_institution')
-#     context['g_v'] = 's'
-#     context['none_search'] = True
-#     if hierachie != None:
-#         stH = context["actual_institution"].Structure_Hierachy()
-#         vals = ""
-#         for s2 in stH:
-#             s3 = s2.m_levels_fields.split("|")[:-1]
-#             for s in s3:
-#                 vals += str(request.POST[s]) + "|"
-#         tmp = vals.split("#")
-#         re = ""
-#         for tm in tmp:
-#             re += tm.split("|")[0] + "|"
-#         vals = re
-#         context['vals'] = vals
-#         context['lines'] = context['lines'].filter(values_hierachy__contains=vals)
-#         context["stH"] = stH[0].m_levels_fields
-#     return render(request, template, context)
-
 
 def structure_details(request, structure_id=0):
     template = "structure_details.html"
@@ -19626,9 +3671,6 @@ def structure_details(request, structure_id=0):
     context['fields'] = fields
     context['is_tache'] = True
     return render(request, template, context)
-
-
-
 
 
 def filter_perso(request, structure_id=0, role_id=0):
@@ -19671,45 +3713,6 @@ def gestionnaire_id(request, gest_val, gest_id):
     pass
 
 
-# def log(request, out=False):
-#     if out == False:
-#         response = "/log_account/"
-#         result = False
-#         try:
-#             request.session['bad_log'] += 1
-#             if request.session['bad_log'] > 0:
-#                 response = "/bad_auth/"
-#         except:
-#             request.session['bad_log'] = 1
-#             request.session['try_log'] = True
-#         r_email = request.POST['email']
-#         r_password = request.POST['password']
-#         users = User.objects.filter(email=r_email)
-#         r_username = User.objects.filter(email=r_email).last()
-#         if r_username != None:
-#             r_username = r_username.username
-#             user = authenticate(username=r_username, password=r_password)
-#             if user:
-#                 login(request, user)
-#                 result = True
-#                 response = "/"
-#             else:
-#                 if users.count() > 2:
-#                     for u in users:
-#                         r_username = u.username
-#                         u_tmp = authenticate(username=r_username, password=r_password)
-#                         if u_tmp:
-#                             login(request, u_tmp)
-#                             result = True
-#                             response = "/"
-#             request.session['logged'] = 1
-#             request.session['bad_log'] = None
-#     else:
-#         logout(request)
-#         response = "/"
-#     return redirect(response)
-
-
 def specific_log(request, type_view=0):
     template = "specific_log.html"
     context = {
@@ -19718,6 +3721,7 @@ def specific_log(request, type_view=0):
     if type_view == 2:
         context['specific'] = 0  # Not Code
     return render(request, template, context)
+
 
 def save_champs_dynamiques(request, entity_id):
     instance_entity = Entity.objects.get(id=int(entity_id))
@@ -19735,9 +3739,8 @@ def save_champs_dynamiques(request, entity_id):
             )
             saved_count += 1
     
-    messages.success(request, f'{saved_count} champs mis à jour')
+    dj_messages.success(request, f'{saved_count} champs mis à jour')
     return saved_count
-
 
 
 def save_entity_value(request):
@@ -19813,7 +3816,7 @@ def save_entity_value(request):
         inst_entity = InsitutionEntities.objects.filter(m_institution=instance_institution).last()
         if not inst_entity:
             # Gérer le cas où aucune entité n'est trouvée pour l'institution
-            messages.error(request, "Aucun type d'entité trouvé pour cette institution.")
+            dj_messages.error(request, "Aucun type d'entité trouvé pour cette institution.")
             return redirect('/gestionnaire/') # Redirection vers une page par défaut
 
     type_entity = inst_entity.m_entity_type
@@ -20018,7 +4021,7 @@ def save_entity_value(request):
     else:
         response_url = f"/gestionnaire/{hierarchie_id}/"
 
-    messages.success(request, 'Enregistrement réussi !')
+    dj_messages.success(request, 'Enregistrement réussi !')
     return redirect(response_url)
 
 
@@ -20034,703 +4037,6 @@ def manage_datasets(entity, dataset_ids):
         except (ValueError, DataSet.DoesNotExist):
             continue
     entity.dataset.add(*datasets_to_add)
-
-
-# def save_gestion(request):
-#     context = basis(request)
-#     generator = request.POST['generator']
-#     edit_or_create = request.POST['edit_or_create']
-#     try:
-#         r_redirect = request.POST['redirect']
-#     except:
-#         pass
-#     if generator == 'i':
-#         r_sigle = request.POST['sigle']
-#         r_nom = request.POST['nom']
-#         r_image = request.FILES['image']
-#         institution = Institution(sigle=r_sigle, nom=r_nom, img=r_image)
-#         institution.save()
-#         response = "/gestionnaire/i/"
-#     elif generator == 'eD':
-#         r_nom = request.POST['nom']
-#         # r_fields_type = request.POST['fields_type']
-#         # r_fields = request.POST['fields']
-#         r_domain_type = request.POST['domain_type']
-#         r_value_type = request.POST['value_type']
-#         r_aggregation_type = request.POST['aggregation_type']
-#         r_description = request.POST['description']
-#         try:
-#             r_null_conserv = request.POST['null_conserv']
-#         except:
-#             r_null_conserv = 0
-#         try:
-#             r_fill_valid = request.POST['fill_valid']
-#         except:
-#             r_fill_valid = 0
-#         try:
-#             r_logo = request.FILES['logo']
-#         except:
-#             r_logo = None
-#         r_default_value = request.POST["default_value"]
-
-#         dE = DataElement(m_name=r_nom)
-#         if r_logo != None:
-#             m_logo = r_logo
-#         dE.m_domain_type = r_domain_type
-#         dE.m_value_type = r_value_type
-#         dE.m_aggregation_type = r_aggregation_type
-#         dE.m_description = r_description
-
-#         try:
-#             if int(r_null_conserv) == 1:
-#                 dE.is_zero_collect = True
-#         except:
-#             dE.is_zero_collect = False
-#         try:
-#             if int(r_fill_valid) == 1:
-#                 if request.POST['default_value'] == None:
-#                     tmp = 0
-#                 else:
-#                     tmp = request.POST['default_value']
-#                 dE.m_default_value = int(tmp)
-#         except:
-#             dE.m_default_value = None
-#         actual_institution = context['actual_institution']
-#         dE.m_institution = actual_institution
-#         dE.save()
-#         response = "/dataelts/"
-#     elif generator == 'a0':
-#         r_user = User.objects.get(id=int(request.POST['user']))
-#         r_message = request.POST['message']
-#         a = Assistance(m_user=r_user, m_message=r_message)
-#         a.save()
-#         request.session['assistance'] = 1
-#         response = "/assistance/"
-#     elif generator == "str":
-#         actual_institution = context['actual_institution']
-#         r_value = request.POST['value']
-#         actual_institution.default_struc_name = r_value
-#         actual_institution.save()
-#         response = "/structures/"
-#     elif generator == "p2":
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_tel = request.POST['tel']
-#         personnel_saved = Personnel.objects.filter(mail=r_mail).first()
-#         try:
-#             r_img = request.FILES['photo']
-#         except:
-#             if edit_or_create != 'e':
-#                 r_img = OperaFile.objects.filter(m_name="USR").first().m_file
-#             else:
-#                 r_img = None
-#         if personnel_saved == None:
-#             tes_none = (User.objects.filter(email=r_mail).first())
-#             if tes_none != None:
-#                 try:
-#                     personnel_saved = tes_none.personnel
-#                 except:
-#                     personnel_saved = Personnel(bd_user=tes_none, nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                                 actual_institution=context['actual_institution'],tel=r_tel)
-#                     personnel_saved.save()
-
-#         try:
-#             r_structure = request.POST['Structure']
-#         except:
-#             r_structure = '0'
-#         if r_structure != '0':
-#             r_structure = Structure.objects.get(id=int(r_structure))
-#         else:
-#             r_structure = None
-#         r_role = request.POST['Fonction']
-#         r_role = Role.objects.get(id=int(r_role))
-#         edit_or_create = request.POST['edit_or_create']
-#         if edit_or_create != 'e':
-#             if personnel_saved == None:
-#                 import random
-#                 password = ""
-#                 for i in range(0, 8):
-#                     password += str(random.randint(0, 9))
-#                 usn = str(password) + str(User.objects.count() + 2)
-#                 r_bd_user = User(username=usn, email=r_mail)
-#                 subject = "Nouveau Compte Opera +"
-#                 message_context = {
-#                     'password': password,
-#                     'name': r_nom + "" + r_prenom
-#                 }
-#                 message = render_to_string('mails/new_personnel.html', message_context)
-#                 email = r_mail
-#                 email_from = settings.EMAIL_HOST_USER
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     msg.send()
-#                     r_bd_user.set_password(password)
-#                 except:
-#                     r_bd_user.set_password("user1234")
-#                 # r_bd_user.set_password('User'+password)
-#                 r_bd_user.save()
-#                 personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, photo=r_img,
-#                                       actual_institution=context['actual_institution'])
-#                 personnel.bd_user = r_bd_user
-#             else:
-#                 personnel = personnel_saved
-#         else:
-#             edit_id = request.POST['edit_id']
-#             if personnel_saved == None:
-#                 personnel = Personnel.objects.get(id=int(edit_id))
-#             else:
-#                 personnel = personnel_saved
-#             personnel.nom = r_nom
-#             personnel.prenom = r_prenom
-#             personnel.mail = r_mail
-#             personnel.bd_user.email = r_mail
-#             personnel.m_tel = r_tel
-#             personnel.bd_user.save()
-#             if r_img != None:
-#                 personnel.photo = r_img
-#         if personnel_saved == None:
-#             personnel.save()
-#         else:
-#             request.session['perso_saved'] = personnel_saved.id
-#         try:
-#             simple_user = request.POST['simple_user']
-#         except:
-#             simple_user = '0'
-#         if simple_user == '0':
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             else:
-#                 pf.m_role = r_role
-#             pf.save()
-#         else:
-#             entity = Entity.objects.get(id=int(simple_user))
-#             pf = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             if pf == None:
-#                 pf = Personnel_Function(m_personnel=personnel, m_role=r_role,
-#                                         m_institution=context['actual_institution'])
-#             pf.m_entity = entity
-#             pf.save()
-
-#             ps = Personnel_Function.objects.filter(m_personnel=personnel,
-#                                                    m_institution=context['actual_institution']).first()
-#             ps = Personnel_Structure(m_personnel=personnel, m_structure=r_structure)
-#             ps.save()
-#         response = "/personnels/"
-#     elif generator == "r":  # Role
-#         r_nom = request.POST['nom']
-#         r_description = request.POST['description']
-#         r_permission = request.POST['permission']
-#         r_institution = Institution.objects.get(id=int(request.POST['institution']))
-#         r_ros_click = request.POST["ros_click"]
-
-#         if int(r_ros_click) in [1, 2]:
-#             r_permission = "-1"
-
-#         if r_permission == '-1':
-#             r_permission = 0
-#         else:
-#             permissions_hierachie = InsitutionEntities.objects.filter(m_institution=r_institution).last().m_hierachie
-#             if (permissions_hierachie + 1) >= int(r_permission):
-#                 r_permission = 0  # (permissions_hierachie+1) - int(r_permission)
-#             else:
-#                 r_permission = int(r_permission)
-#         if edit_or_create == 'c':
-#             role = Role(actual_institution=r_institution, nom=r_nom, description=r_description,
-#                         permissions=r_permission)
-#         else:
-#             edit_id = request.POST['edit_id']
-#             role = Role.objects.get(id=int(edit_id))
-#             role.nom = r_nom
-#             role.description = r_description
-#             role.permissions = r_permission
-#         if int(r_ros_click) == 1:
-#             r_entity_administr = request.POST["permission_entity"]
-#             eH = InsitutionEntities.objects.filter(id=int(r_entity_administr)).first().m_entity_type
-#             role.m_simple_auth = eH
-#             entities = list()
-#             """
-# 			for e in r_entity_administr.split("#")[:-1]:
-# 				entities.append(Entity.objects.get(id=int(e)))
-# 			"""
-#             role.save()
-#             # role.m_entities.set(entities)
-#             role.m_nature = "1"
-#         elif int(r_ros_click) == 2:
-#             role.permissions = -100
-#             user_simple_entity = request.POST['user_simple_entity']
-#             role.is_simple_user = 1
-#             role.m_simple_auth = EntityType.objects.get(id=int(user_simple_entity))
-#         role.save()
-#         response = "/roles/"
-#     elif generator == "s":
-#         try:
-#             r_pic = request.FILES["logo"]
-#         except:
-#             r_pic = None
-#         r_nom = request.POST['nom']
-#         r_designation = request.POST['designation']
-#         r_institution = request.POST['Institution']
-#         r_institution = Institution.objects.filter(id=int(r_institution)).first()
-#         try:
-#             r_responsable = Personnel.objects.filter(id=int(request.POST['responsable'])).first()
-#         except:
-#             r_responsable = None
-#         if edit_or_create == 'e':
-#             edit_id = int(request.POST['edit_id'])
-#             structure = Structure.objects.get(id=int(edit_id))
-#             structure.photo = r_pic
-#             structure.nom = r_nom
-#             structure.designation = r_designation
-#             structure.institution = r_institution
-#         else:
-#             structure = Structure(nom=r_nom, designation=r_designation,
-#                                   institution=r_institution)  # ,responsable=r_responsable
-#             if r_pic != None:
-#                 structure.photo = r_pic
-#         structure.save()
-
-#         if r_responsable != None:
-#             if edit_or_create == 'c':
-#                 sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#             else:
-#                 edit_id = int(request.POST['edit_id'])
-#                 structure = Structure.objects.get(id=int(edit_id))
-#                 sR = StructureResponsable.objects.filter(m_structure=structure).first()
-#                 if sR == None:
-#                     sR = StructureResponsable(m_structure=structure, m_responsable=r_responsable)
-#                 else:
-#                     sR.m_responsable = r_responsable
-#             sR.save()
-#         response = "/structures/"
-#     elif generator == 'd_s_1':
-#         if edit_or_create == "c":
-#             dS = DataSet()
-#             dS.save()
-#             response = "/data_sets/design/" + str(dS.id) + "/"
-#             form_part = False
-#         else:
-#             edit_id = request.POST["edit_id"]
-#             dS = DataSet.objects.get(id=int(edit_id))
-
-#             try:
-#                 form_html = request.POST["form_design"]
-#                 response = "/data_form/-1/0/"
-#                 form_part = True
-#                 for v in dS.m_dataelements.filter():
-#                     form_html = form_html.replace("dE$" + str(v.id) + "$",
-#                                                   "<div class='variableSelector'>  <div><input class='form-control' name='D0elt" + str(
-#                                                       v.id) + "' type='text'></div> </div>")  # <div><label><small>"+str(v)+"</small></label></div>
-#                 for v in dS.m_indicateurs.filter():
-#                     form_html = form_html.replace("dI$" + str(v.id) + "$",
-#                                                   "<div class='indicSelector' data-id='" + str(v.id) + "'> </div>")
-#                 dS.m_formulaire = form_html
-#             except:
-#                 response = "/data_sets/design/" + str(dS.id) + "/"
-#                 form_part = False
-#         if not form_part:
-#             form_name = request.POST["form_name"]
-#             if form_name not in [None, ""]:
-#                 dS.m_name = form_name
-#             dS.m_periode = request.POST["periode"]
-#             dS.m_sub_periode = request.POST["sub_periode"]
-
-#             """
-# 			r_indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-# 			dS.m_indicateur = r_indicateur
-# 			"""
-#             dS.m_institution = context["actual_institution"]
-#             # ephoxVariables_input = request.POST["ephoxVariables_input"]
-#             variables_list = request.POST["variables_list"].split("#")
-#             indicateurs_list = request.POST["indicateurs_list"].split("#")
-#             variables_set = set()
-#             indicateurs_set = set()
-
-#             for v in variables_list[:-1]:
-#                 dE = DataElement.objects.get(id=int(v))
-#                 variables_set.add(dE)
-
-#             for v in indicateurs_list[:-1]:
-#                 dI = Indicateur.objects.get(id=int(v))
-#                 indicateurs_set.add(dI)
-
-#             """
-# 			if ephoxVariables_input != "#":
-# 				id_insert = 1
-# 				ephoxVar = ephoxVariables_input.split("#")
-# 				for v in ephoxVar[1:-1]:
-# 					dE = DataElement.objects.get(id=int(v))
-# 					dS.m_formulaire = dS.m_formulaire.replace("de$"+str(v)+"$","<div class='variableSelector'> <div><label><small>"+str(dE)+"</small></label></div> <div><input class='form-control' name='"+str(id_insert)+"' type='text'></div> </div>")
-# 					id_insert += 1
-# 					variables_set.add(dE)
-# 				dS.save()
-# 			"""
-#             variables_set = list(variables_set)
-#             indicateurs_set = list(indicateurs_set)
-#             dS.m_dataelements.set(variables_set)
-#             dS.m_indicateurs.set(indicateurs_set)
-
-#             r_structure = request.POST["structures_list"].split("$")
-#             structures_set = list()
-#             for r in r_structure[:-1]:
-#                 structures_set.append(Structure.objects.get(id=int(r)))
-#             dS.m_structures.set(structures_set)
-
-#             r_role = request.POST["roles_list"].split("$")
-#             roles_set = list()
-#             for r in r_role[:-1]:
-#                 roles_set.append(Role.objects.get(id=int(r)))
-#             dS.m_roles.set(roles_set)
-
-#         dS.save()
-#     elif generator == 'o':
-#         r_m_tache_plannification = request.POST['tache_periode']
-#         r_tache = request.POST['tache']
-#         response = "/taches/" + r_tache + "/"
-#         r_tache = Tache.objects.get(id=int(r_tache))
-
-#         # r_code = request.POST['code']
-
-#         r_nom = request.POST['nom']
-#         r_perso = request.POST['perso']
-#         r_accountable = request.POST['accountable']
-#         r_consulted = request.POST['consulted']
-#         r_informed = request.POST['informed']
-#         date_echeance_str = request.POST['date_echeance']
-#         try:
-#             r_role = request.POST['role']
-#         except:
-#             pass
-#         if r_perso != "0":
-#             r_perso = Personnel.objects.get(id=int(r_perso))
-#         else:
-#             r_perso = None
-#         if r_accountable != "0":
-#             r_accountable = Personnel.objects.get(id=int(r_accountable))
-#         else:
-#             r_accountable = None
-#         if r_consulted != "0":
-#             r_consulted = Personnel.objects.get(id=int(r_consulted))
-#         else:
-#             r_consulted = None
-#         if r_informed != "0":
-#             r_informed = Personnel.objects.get(id=int(r_informed))
-#         else:
-#             r_informed = None
-
-#         """		try:
-# 			r_perso = Personnel.objects.get(id=int(r_perso))
-# 			r_accountable = Personnel.objects.get(id=int(r_accountable))
-# 			r_consulted = Personnel.objects.get(id=int(r_consulted))
-# 			r_informed	 = Personnel.objects.get(id=int(r_informed))
-# 		except:
-# 			pass"""
-#         try:
-#             r_montant = int(request.POST['montant'])
-#         except:
-#             r_montant = 0
-#         file_oko = None
-#         r_chronogr = request.POST['chronogr']
-#         r_who_assign = int(request.POST['who_assign'])
-#         r_sub_period = request.POST['sub_period']
-#         r_notification = request.POST['notification']
-#         r_priorite = request.POST['priorite']
-#         try:
-#             r_operation_aggregates = request.POST['operation_aggregates']
-#         except:
-#             r_operation_aggregates = None
-#         if edit_or_create == 'c':
-#             operation = Operation(tache=r_tache, nom=r_nom, montant=r_montant, notification=r_notification,
-#                                   priorite=r_priorite, date_echeance=date_echeance_str)
-#             operation.m_value = ""
-#             t2 = r_tache.sup_entity()
-#             tmp = str(r_tache.id) + "#"
-#             while t2 != None:
-#                 tmp = str(t2.id) + "#" + tmp
-#                 t2 = t2.sup_entity()
-#             operation.code = tmp
-
-#             if context['actual_institution'].default_options != True:
-#                 try:
-#                     if r_operation_aggregates is not None:
-#                         operations_values = r_operation_aggregates.split("|")
-#                         i_val = 0
-#                         for val in context['actual_institution'].operations_modules().fill_fields():
-#                             if val["type"] in ['file', 'image']:
-#                                 try:
-#                                     oF = OperationFile(operation=operation, m_field=val['field'],
-#                                                        m_file=request.FILES[val['field'] + '_nam'])
-#                                     operation.save()
-#                                     oF.save()
-#                                 except:
-#                                     pass
-#                             operation.m_value += str(
-#                                 operations_values[i_val]) + "|"  # str(operations_values[i_val]) + "|"
-#                             i_val += 1
-#                     else:
-#                         operation.m_value = r_operation_aggregates
-#                 except:
-#                     pass
-#                 operation.m_value += " "
-#             else:
-#                 try:
-#                     file_oko = request.FILES['file_oko']
-#                     operation.fichier_joint = file_oko
-#                 except:
-#                     pass
-#         else:
-
-#             edit_id = request.POST['edit_id']
-#             operation = Operation.objects.get(id=int(edit_id))
-#             operation.nom = r_nom
-#             operation.montant = r_montant
-#             operation.notification = r_notification
-#             operation.priorite = r_priorite
-#             if r_operation_aggregates is None:
-#                 for val in context['actual_institution'].operations_modules().fields_rapported()[:-1]:
-#                     operation.m_value += " " + "|"
-#             else:
-#                 operation.m_value = r_operation_aggregates
-#         operation.m_tache_plannification = r_m_tache_plannification
-#         # Add Institution to Operation
-#         operation.m_institution = context["actual_institution"]
-
-#         list_operations = list()
-#         if r_who_assign == 0:
-#             if r_perso != "0":
-#                 operation.personnel = r_perso
-#             if r_accountable != "0":
-#                 operation.accountable = r_accountable
-#             if r_consulted != "0":
-#                 operation.consulted = r_consulted
-#             if r_informed != "0":
-#                 operation.informed = r_informed
-#             list_operations.append(operation)
-#         elif r_who_assign == 1:
-#             role = Role.objects.get(id=int(r_role))
-#             for perso in role.persos():
-#                 operation.personnel = perso.m_personnel
-#                 list_operations.append(operation)
-#         else:
-#             list_operations.append(operation)
-
-#         for o in list_operations:
-#             o.save()
-#             if edit_or_create == 'e':
-#                 op = OperationPeriode.objects.filter(m_operation=o).first()
-#                 if op != None:
-#                     tmp_chrono = SubPeriode.objects.filter(id=int(r_sub_period)).first()
-#                     if tmp_chrono != None:
-#                         op.m_chronogramme = tmp_chrono
-#                     op.m_desc_realisation = r_chronogr
-#                     op.save()
-#                 else:
-#                     op = OperationPeriode(m_operation=o,
-#                                           m_desc_realisation=r_chronogr)
-#                     op.save()
-#             else:
-#                 op = OperationPeriode(m_operation=o,
-#                                       m_desc_realisation=r_chronogr)
-#                 op.save()
-#         subject = "Attribution - " + str(operation.institution().operations_name())
-#         email_from = settings.EMAIL_HOST_USER
-#         try:
-#             raci_roles = [operation.personnel, operation.accountable, operation.consulted, operation.informed]
-#             all_emails = list()
-#             msg_emails = list()
-#             i_r = 0
-#             for r in raci_roles:
-#                 i_r += 1
-#                 if r is not None:
-#                     tmp_context = {
-#                         'operation': operation,
-#                         'personnel': r,
-#                         'tache': operation.tache,
-#                         'institution': operation.institution()
-#                     }
-#                     if i_r == 2:
-#                         tmp_context['role'] = 'A'
-#                     elif i_r == 3:
-#                         tmp_context['role'] = 'C'
-
-#                     elif i_r == 4:
-#                         tmp_context['role'] = 'I'
-#                     else:
-#                         tmp_context['role'] = 'Responsable'
-#                     message = render_to_string('mails/new_operation.html', tmp_context)
-#                     # message2 = (subject, message, email_from, [r_role.m_personnel.mail])
-#                     message2 = EmailMessage(subject, message, email_from, [r.mail, ])
-#                     message2.content_subtype = 'html'
-
-#                     msg_emails.append(message2)
-#                     try:
-#                         message2.send()
-#                     except:
-#                         pass
-#         # recipient_list = all_emails
-#         # send_mass_mail((msg_emails), fail_silently=False)
-#         except:
-#             message_context = {
-#                 'operation': operation,
-#                 'personnel': operation.personnel,
-#                 'tache': operation.tache,
-#                 'institution': operation.institution()
-#             }
-#             message = "<html><head></heady><body><b>Vous avez une</b></body></html>"
-#             message = render_to_string('mails/new_operation.html', message_context)
-#             if r_perso != '0':
-#                 email = r_perso.mail
-#                 recipient_list = [email, ]
-#                 msg = EmailMessage(subject, message, email_from, recipient_list)
-#                 msg.content_subtype = 'html'
-#                 try:
-#                     if file_oko != None:
-#                         msg.attach(file_oko.name, file_oko.read(), file_oko.content_type)
-#                     msg.send()
-#                 except:
-#                     pass
-#         """
-# 		try:
-# 			send_mail( subject, message, email_from, recipient_list, fail_silently=False)
-# 			msg = EmailMessage(subject, message, email_from, recipient_list)
-# 			msg.content_subtype = 'html'
-# 			msg.send()
-# 		except:
-# 			pass
-# 		"""
-#     elif generator == 'w':
-#         r_nom = request.POST['nom']
-#         r_prenom = request.POST['prenom']
-#         r_mail = request.POST['mail']
-#         r_password = request.POST['password']
-#         r_username = User.objects.count() + 1
-#         try:
-#             r_user = User(username=r_username, email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-#         except:
-#             r_user = User(username='ngb' + str(r_username + 1000), email=r_mail)
-#             r_user.set_password(r_password)
-#             r_user.save()
-
-#         # Code generator
-#         code = ""
-#         import random
-#         for i in range(6):
-#             code += str(random.randint(0, 9))
-#         # code = "000111"
-#         owner = Owner(m_user=r_user, m_code=code)
-#         owner.save()
-#         personnel = Personnel(nom=r_nom, prenom=r_prenom, mail=r_mail, bd_user=r_user)
-#         personnel.photo = OperaFile.objects.filter(m_name="USR").first().m_file
-#         personnel.save()
-#         subject = ""
-#         message = " Bonjour, utilisez ce code pour renseigner une Institution au sein d'Opera " + str(code)
-#         email = r_mail
-#         email_from = settings.EMAIL_HOST_USER
-#         recipient_list = [email, ]
-#         try:
-#             send_mail(subject, message, email_from, recipient_list, fail_silently=False)
-#         except:
-#             pass  # No cconnexion
-#         response = "/log_account/"
-#         request.session['new_user'] = 1
-#     elif generator == "i2":
-#         id_e = int(request.POST["entity_id"])
-#         entity = Entity.objects.get(id=id_e)
-#         for i in entity.get_indicateurs():
-#             tmp_per = request.POST["period" + str(i.id)]
-#             tmp_num = request.POST["numer" + str(i.id)]
-#             tmp_field = request.POST["id" + str(i.id)]
-#             tmp_field = DataElement.objects.filter(id=int(tmp_field)).first()
-#             # i.m_values = str(tmp_per)+"#"+str(tmp_num)+"\n" + str(i.m_values)
-#             iV = IndicateurVal(m_indicateur=i, m_periode=tmp_per, m_valeur=tmp_num, m_numerateur=tmp_field)
-#             iV.save()
-
-#         entity.is_rapported = True
-#         entity.save()
-#         response = "/chaine_indicateurs/"
-#         context['indique'] = True
-#     elif generator == "dSv":
-#         r_dataset = DataSet.objects.get(id=int(request.POST["dSv_id"]))
-#         r_user = request.user.personnel
-#         r_variables = r_dataset.m_dataelements
-#         r_values = request.POST["variables_value"].split("#")
-#         r_values_names = request.POST["variables_names"].split("#")
-#         r_values_dict = dict()
-
-#         for v in r_variables.filter():
-#             r_values_dict["D0elt" + str(v.id)] = None
-
-#         for i in range(len(r_values)):
-#             r_values_dict[r_values_names[i]] = r_values[i]
-
-#         r_structures = [request.POST["struc_selec"]]
-#         r_period1 = request.POST["period1_saisie"]
-#         r_period2 = request.POST["period2_saisie"]
-#         entity = DataSetValue(m_dataset=r_dataset, m_user=r_user, m_period_value=r_period1,
-#                               m_sub_period_value=r_period2)
-#         entity.save()
-
-#         i = 0
-#         for v in r_variables.filter():
-#             dt = DSet_DElt(m_dataelement=v, m_dataset_value=entity,
-#                            m_value=r_values_dict["D0elt" + str(v.id)])  # r_values[i])
-#             dt.save()
-#             i += 1
-#         for v in r_structures:
-#             stru = Structure.objects.get(id=int(v))
-#             entity.m_structures.add(stru)
-#         entity.save()
-#         response = "/data_form/" + str(r_dataset.id) + "/" + str(0) + "/"
-#     elif generator == "ieD":
-#         formula = request.POST["formule"]
-#         indicateur = Indicateur.objects.get(id=int(request.POST["indicateur"]))
-#         indicateur.m_datalets_calcul = formula
-#         indicateur.save()
-#         response = "/dataelts/indic/"
-#     elif generator == "pass":
-#         password = request.POST["password"]
-#         user = request.user
-#         user.set_password(password)
-#         user.save()
-#         response = "/profile/"
-#     elif generator == "ind_va":
-#         entity = EntityType.objects.get(id=int(request.POST["entity_ind_id"]))
-#         entity.indicateur_fields = request.POST["ind_val"]
-#         entity.save()
-#         response = "/configurations/"
-#     elif generator == "cOi":
-#         entity = Tache.objects.get(id=request.POST["configOp_id"])
-#         tA = TacheAggregate.objects.filter(m_tache=entity).first()
-#         if tA == None:
-#             tA = TacheAggregate(m_tache=entity)
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fields():
-#             if request.POST["fiel1" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values1 += request.POST["fiel1" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values1 += "#" + ""
-#         i = 1
-#         for i1 in context["actual_institution"].operations_modules().fill_fields_rapp():
-#             if request.POST["fiel2" + str(i)] not in ["#", "", " "]:
-#                 tA.m_values2 += request.POST["fiel2" + str(
-#                     i)] + ""
-#             else:
-#                 tA.m_values2 += "#" + ""
-#             i += 1
-#         tA.save()
-#         response = "/taches/" + str(entity.id)
-#     return redirect(response)
 
 
 def planifier2(request, period_id=0):
@@ -20755,7 +4061,6 @@ def planifier2(request, period_id=0):
     context['taches'] = tasks
     context['ranges'] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']
     return render(request, template, context)
-
 
 
 def repartir_tache(request):
@@ -21001,319 +4306,12 @@ def notifications(request):
     return render(request, template, context)
 
 
-# @login_required(login_url='/log_account')
-# def alert_notifs(request, search=None, tree=None, report=0):
-#     context = basis(request)
-#     template = "alert_notifs.html"
-#     operation_historic = HistoricRACI.objects.all()
-#     perso = request.user.personnel
-#     context['report'] = report
-#     context['operation_historic'] = operation_historic
-#     repeat_mode = context["actual_institution"].repeat_mode
-#     if repeat_mode:
-#         na_class = OperationDetails
-#         if report == 0:
-#             main_operations = Operation.objects.filter(personnel=perso.id,
-#                                                        etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(m_operation__accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(m_operation__consulted=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(m_operation__informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     else:
-#         na_class = Operation
-#         if report == 0:
-#             main_operations = na_class.objects.filter(personnel=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 1:
-#             main_operations = na_class.objects.filter(accountable=perso.id,
-#                                                       etat='1')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 2:
-#             main_operations = na_class.objects.filter(consulted=perso.id,
-#                                                       etat='0')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 3:
-#             main_operations = na_class.objects.filter(informed=perso.id,
-#                                                       etat='2')  # .values('m_institution','code','nom','id','date_creation')
-#         elif report == 100:
-#             main_operations = na_class.objects.filter()
-#     bool(main_operations)
-#     if repeat_mode and report != 0:
-#         tmp = list()
-#         for n in main_operations:
-#             tmp.append(n.m_operation.id)
-#         main_operations = Operation.objects.filter(id__in=tmp)
-
-#     main_operations = main_operations.order_by('-date_creation')
-#     if tree == '1':
-#         entHidden = request.POST["entHidden"]
-#         context["entHidden"] = entHidden.split("#")
-#         main_operations = main_operations.filter(code__contains=entHidden)
-#     tmp = list()
-#     try:
-#         n = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).count()
-#     except:
-#         n = 0
-
-#     for i in range(n):
-#         tmp.append(set())
-
-#     for o in main_operations:
-#         if o.code != None:
-#             o2 = o.code.split("#")
-#             try:
-#                 for i in range(n):
-#                     tmp[i].add(o2[i])
-#             except:
-#                 pass
-
-#     ents = list()
-#     for i in range(n):
-#         try:
-#             ents.append({
-#                 "hierachie": i,
-#                 'entities': Entity.objects.filter(id__in=list(tmp[i]))
-#             })
-#         except:
-#             pass
-#     context['ents'] = ents
-#     context['n'] = n
-
-#     main_operations2 = OperationRole.objects.filter(m_personnel=perso.id).values('m_operation')
-#     context['main_operations2'] = main_operations2
-#     # operations = perso.get_taches() #get_operations()
-
-#     results = list()
-#     results = list(main_operations)
-#     """
-# 	for o in operations:
-# 		if o.progression() == 0 and o.rapported() in ['0',None] :
-# 			results.append(o)
-# 	"""
-#     paginator_o = Paginator(results, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     context['menu'] = 'aN'
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['lines'] = context['pages_o']
-#     return render(request, template, context)
-
-
-# def save_rapport(request):
-#     context = basis(request)
-#     r_operation = Operation.objects.get(id=int(request.POST['operation_id']))
-#     actual_institution = context['actual_institution']
-
-#     r_operation.etat = "1"
-#     r_operation.save()
-#     if request.method == "POST":
-#         operation_comm = request.POST.get('operation_comm')
-#         operation_raci = HistoricRACI.objects.create(m_commentaire=operation_comm,
-#                                                      m_operation_id=request.POST['operation_id'], m_role="R")
-#         operation_raci.save()
-#         if context["actual_institution"].repeat_mode == True:
-#             r_operation = OperationDetails(m_operation=r_operation)
-#             r_operation.personnel = request.user.personnel
-#             r_operation.m_institution_id = actual_institution
-#             r_operation.save()
-#             fil_class = OperationDetailsFile
-#     else:
-#         fil_class = OperationFile
-#     try:
-#         r_commentaire = request.POST['operation_comm']
-#     except:
-#         r_commentaire = None
-#     try:
-#         r_fichier = request.FILES['operation _fichier']
-#     except:
-#         r_fichier = None
-#     if context['actual_institution'].default_options != True:
-#         rapport_input = request.POST['rapport_input']
-#         rapport_values = request.POST['rapport_values']
-#         try:
-#             aggregates = context['actual_institution'].operations_modules().type_fields_rapported()
-#             aggs_fields = context['actual_institution'].operations_modules().fields_rapported()
-#         except:
-#             aggregates = list()
-#         i = 1
-#         for a in aggregates:
-#             if a == 'file':
-#                 delet = fil_class.objects.filter(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 delet.delete()
-#                 oF = fil_class.objects.create(m_field=aggs_fields[(i - 1)], operation=r_operation)
-#                 try:
-#                     oF.m_file = request.FILES['file_r' + str(i)]
-#                 except:
-#                     pass
-#                 oF.save()
-#             i += 1
-#         r_operation.m_value_reported = rapport_values
-#         r_operation.etat = '1'
-#         r_operation.date_rapported = datetime.datetime.now()
-#         r_operation.m_commentaire = r_commentaire
-#         r_operation.save()
-#     else:
-#         r_operation.etat = '1'
-#         rapport_input = request.POST['rapport_input']
-#         if rapport_input != 'c':
-#             rapport = OperationRapport(operation=r_operation, commentaire=r_commentaire)
-#         else:
-#             # r_nom = request.POST['operation_nom']
-#             rapport = OperationRapport(piece_jointe=r_fichier, operation=r_operation, commentaire=r_commentaire)
-#             # r_operation.etat = '1' #nom_piece_jointe=r_nom
-#             periode = r_operation.periodes()
-#             desc_tmp = periode.desc_split()
-#             desc_tmp.append("")
-#             index = 0
-#             for i in desc_tmp:
-#                 if i == '9':
-#                     pass
-#                 elif i == '0':
-#                     desc_tmp[index] = '1'
-#                     rapport.period = index
-#                     rapport.save()
-#                     request.session['new_rapport'] = 1
-#                     break
-#                 elif i == '1':
-#                     request.session['have_to_done'] = 1
-#                     break
-#                 index += 1
-#             desc_tmp = "_".join(desc_tmp)
-
-#             periode.m_desc_realisation = desc_tmp
-#             periode.save()
-#     try:
-#         finances = request.POST["finances"]
-#         r_operation.montant2 = int(finances)
-#     except:
-#         r_operation.montant2 = 0
-#     r_operation.save()
-#     request.session['new_rapport'] = 1
-#     try:
-#         operation = r_operation
-#         peA = None
-#         tmps = [operation.accountable, operation.consulted]
-#         message_context1 = {
-#             'operation': operation,
-#             'role': 'A',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-#         message_context2 = {
-#             'operation': operation,
-#             'role': 'C',
-#             'commentaires': r_commentaire,
-#             'lien': "/decision/o/" + str(operation.id) + "/",
-#             'institution': operation.institution()
-#         }
-
-#         subject = str(operation) + " - attente de validation"
-#         message1 = render_to_string('mails/rapport_operation.html', message_context1)
-#         message2 = render_to_string('mails/rapport_operation.html', message_context2)
-#         recipient_list1 = [operation.accountable.bd_user.email, ]
-#         if operation.consulted != None:
-#             recipient_list2 = [operation.consulted.bd_user.email, ]
-#         else:
-#             recipient_list2 = list()
-#         email_from = settings.EMAIL_HOST_USER
-#         msg1 = EmailMessage(subject, message1, email_from, recipient_list1)
-#         msg1.content_subtype = 'html'
-#         msg2 = EmailMessage(subject, message2, email_from, recipient_list2)
-#         msg2.content_subtype = 'html'
-#         try:
-#             if r_fichier != None:
-#                 msg1.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#                 msg2.attach(r_fichier.name, r_fichier.read(), r_fichier.content_type)
-#             msg1.send()
-#             msg2.send()
-#         except:
-#             pass
-#     except:
-#         pass
-#     response = redirect('/operations/')
-#     return response
-
-
 def assign_supervisor(request):
     tache = Tache.objects.get(id=int(request.POST["assign"]))
     supervisor = Personnel.objects.get(id=int(request.POST['perso']))
     tache.superviseur = supervisor
     tache.save()
     return redirect('/gestionnaire/t/')
-
-
-# def valid_rapport(request):
-#     opera_valider_id = request.POST['opera_valider_id']
-#     operation = Operation.objects.get(id=int(opera_valider_id))
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     try:
-#         operation_rapport = request.POST["operation_rapport"]
-#         operation_rapport = OperationDetails.objects.get(id=int(operation_rapport))
-#         operation_rapport.etat = "2"
-#         operation_rapport.m_institution_id = actual_institution
-#         operation_rapport.save()
-#     except:
-#         operation.etat = '2'
-
-#     index = 0
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('opera_valider_comment')
-#         # date_realisation = date.today()
-#         # date_realisation = datetime.today().date()
-#         save_historic = HistoricRACI.objects.create(m_commentaire=m_commentaire,
-#                                                     m_operation_id=request.POST['opera_valider_id'], m_role='A')
-#         save_historic.save()
-#     # if defaulted configurations
-#     try:
-#         periode = operation.periodes()
-#         desc_tmp = periode.desc_split()
-#         desc_tmp.append("")
-#         for i in desc_tmp:
-#             if i in ['9', '0']:
-#                 pass
-#             elif i == '1':
-#                 desc_tmp[index] = '2'
-#                 request.session['validation_done'] = 1
-#                 break
-#             index += 1
-#         desc_tmp = "_".join(desc_tmp)
-#         periode.m_desc_realisation = desc_tmp
-#         periode.save()
-#     except:
-#         pass
-#     operation.save()
-
-#     subject = " Evolution " + str(operation)
-#     message_context = {
-#         'operation': operation,
-#     }
-#     message = render_to_string('mails/inform_evolution.html', message_context)
-
-#     email_from = settings.EMAIL_HOST_USER
-#     recipient_list = [operation.personnel.bd_user.email, ]
-#     if operation.informed != None:
-#         recipient_list.append(operation.informed.bd_user.email)
-#     msg = EmailMessage(subject, message, email_from, recipient_list)
-#     msg.content_subtype = 'html'
-#     try:
-#         msg.send()
-#         send = '0'
-#     except:
-#         send = '1'
-
-#     return redirect('/operations/')
-
-
 
 
 def delete(request):
@@ -21473,8 +4471,6 @@ def configurations(request):
    
     return render(request, template, context)
 
-from django.http import JsonResponse
-
 
 def champs_par_entite(request):
     entity_id = request.GET.get('entity_id')
@@ -21505,7 +4501,6 @@ def champs_par_entite(request):
     return JsonResponse(list(champs.values('id','name','type')), safe=False)
 
 
-
 def DynamicInput(request, id):
   
     entity = InsitutionEntities.objects.get(id=int(id))
@@ -21524,11 +4519,13 @@ def DynamicInput(request, id):
     context['g_v'] = 'e'
     return render(request, template, context)
 
+
 def deleteChamp(request, id):
     champ =  Champ.objects.get(id=int(id))
     champ.delete()
-    messages.success(request, "Champ d'information Retire")
+    dj_messages.success(request, "Champ d'information Retire")
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def filter_op_search(request):
     search = request.POST['search']
@@ -21837,146 +4834,6 @@ def operations_details_list(request, operation_id):
     return render(request, template, context)
 
 
-# def operations_details(request, operation_id):
-#     template = "operations_details.html"
-#     context = basis(request)
-#     operation = Operation.objects.get(id=operation_id)
-#     actual_institution = context['actual_institution']
-#     if operation.institution() != context['actual_institution']:
-#         request.user.personnel.actual_institution = operation.institution()
-#         request.user.personnel.save()
-#         context = basis(request)
-#     lines = list()
-
-#     tache = operation.tache
-#     if actual_institution.default_options != True:
-#         try:
-#             i = 0
-#             for th in actual_institution.operations_modules().fill_fields_rapp():
-#                 a = th
-#                 if a["type"] == "choix":
-#                     a["extras"] = operation.get_value(a["field"])
-#                 lines.append(a)
-#             aggs2 = tache.aggregates2()
-#             for a in aggs2:
-#                 lines[i]["field"] = a
-#                 i += 1
-#         except:
-#             pass
-#     context["lines"] = lines
-
-#     tache = operation.tache
-#     context['operation'] = operation
-#     context['tache'] = tache
-#     context['institutions'] = Institution.objects.filter()
-#     context['menu'] = 'o'
-#     return render(request, template, context)
-
-
-# def history(request, dates="#"):
-#     template = "history.html"
-#     context = basis(request)
-#     operation_rapport=OperationRapport.objects.all()
-#     entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).select_related(
-#         'm_institution').last().m_entity_type
-#     tasks = entity.lines()
-#     if context['actual_institution'].default_options == True:
-#         context['fields'] = [entity.m_nom, 'Operation', 'Personnel', 'Rapport Technique', 'Date']
-#         unsorted_results = list()
-#         for t in tasks:
-#             for o in t.operations():
-#                 aka = OperationRapport.objects.filter(operation__id=o.id)
-#                 for o2 in aka:
-#                     unsorted_results.append(o2)
-#     else:
-#         if context["actual_institution"].repeat_mode == True:
-#             template = "history_rapport.html"
-#             tasks = context["actual_institution"].taches()
-#             context["taches"] = tasks
-
-#             context['menu'] = 'h'
-#             # context['dates'] = dates
-#             paginator_o = Paginator(tasks, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#             """
-# 			paginator_o = Paginator(sorted_result,10)
-# 			page_number_o = request.GET.get('page')
-# 			elements_page = paginator_o.get_page(page_number_o)
-# 			#oeuvres_date
-# 			context['pages_o']=elements_page
-# 			context['num_pages']=paginator_o.num_pages
-# 			context['page_range']=paginator_o.page_range
-# 			"""
-#         else:
-#             tmpas = context['actual_institution'].operations_modules().fill_fields_rapp()
-#             aggregates = list()
-#             for t in tmpas:
-#                 if t['type'] == 'choix':
-#                     aggregates.append(t['extras'])
-#                 else:
-#                     aggregates.append(t['field'])
-#             context['fields'] = [entity.m_nom, context['actual_institution'].operations_name] + aggregates + [
-#                 'Personnel', 'Date']
-
-#             unsorted_results = list()
-#             for t in tasks:
-#                 for o in t.operations():
-#                     unsorted_results.append(o)
-
-#             sorted_result = sorted(unsorted_results, key=lambda t: t.date_creation)
-#             if dates != "#":
-#                 start_date = request.POST['start_date']
-#                 end_date = request.POST['end_date']
-#                 context['start_date'] = start_date
-#                 context['end_date'] = end_date
-
-#                 start_date = start_date.split("-")
-#                 end_date = end_date.split("-")
-#                 start_date = [int(elt) for elt in start_date]
-#                 end_date = [int(elt) for elt in end_date]
-
-#                 result = list()
-#                 for t in sorted_result:
-#                     start_date_cmp = start_date == list() or (
-#                                 t.date_creation.year > start_date[0] or t.date_creation.year == start_date[
-#                             0] and t.date_creation.month > start_date[1] or t.date_creation.year == start_date[
-#                                     0] and t.date_creation.month == start_date[1] and t.date_creation.day >= start_date[
-#                                     2])
-#                     end_date_cmp = end_date == list() or (
-#                                 t.date_creation.year < end_date[0] or t.date_creation.year == end_date[
-#                             0] and t.date_creation.month < end_date[1] or t.date_creation.year == end_date[
-#                                     0] and t.date_creation.month == end_date[1] and t.date_creation.day <= end_date[2])
-
-#                     if start_date_cmp and end_date_cmp:
-#                         result.append(t)
-#             sorted_result = result
-
-#             context['lines'] = sorted_result
-#             context['nb_lines'] = len(sorted_result)
-#             context['institutions'] = Institution.objects.filter()
-#             context['menu'] = 'h'
-#             context['dates'] = dates
-#             paginator_o = Paginator(sorted_result, 10)
-#             page_number_o = request.GET.get('page')
-#             elements_page = paginator_o.get_page(page_number_o)
-#             # oeuvres_date
-#             context['pages_o'] = elements_page
-#             context['num_pages'] = paginator_o.num_pages
-#             context['page_range'] = paginator_o.page_range
-#     return render(request, template, context)
-
-
-def calendar(request):
-    template = "agenda_week.html"
-    context = basis(request)
-    return render(request, template, context)
-
-
 def save_period(request):
     institution = request.POST['institution']
     periode = request.POST['periode']
@@ -22157,30 +5014,6 @@ def ajax_graphiques(request):
     data['x_abcisses'] = x_abcisses
     data['y_abcisses'] = result
     return JsonResponse(data, safe=False)
-
-
-# @login_required(login_url='/log_account')
-# def decision(request, nature="#", element_id=0, operation_rapport_id=None):
-#     context = basis(request)
-#     if nature == "o":
-#         template = "decision.html"
-#         operation = Operation.objects.get(id=element_id)
-#         if context["actual_institution"].repeat_mode == True:
-#             operation_historic = HistoricRACI.objects.all()
-#             context['operation_historic'] = operation_historic
-#             template = "decision_rapport.html"
-#             operation = Operation.objects.get(id=element_id)
-#             if operation_rapport_id == None:
-#                 operation_rapport = operation.get_operation_details_invalid().last()
-#                 context["operation_rapport"] = operation_rapport
-#         context['operation'] = operation
-#         context['tache'] = operation.tache
-#     else:
-#         context["entity"] = Entity.objects.get(id=int(element_id))
-#         template = "decision_plus.html"
-#     return render(request, template, context)
-
-
 
 
 def get_elements(request):
@@ -22661,8 +5494,6 @@ def print_mail_file(request):
     return render(request, template, context)
 
 
-
-
 def ajax_restore(request):
     import random
     r_mail = request.GET.get('mail')
@@ -22774,152 +5605,6 @@ def ajax_institution(request):
     return JsonResponse(data, safe=False)
 
 
-# def save_indicateur(request):
-#     edit_or_create = request.POST["edit_or_create"]
-#     gest_id = request.POST['gest_id']
-#     gest_val = request.POST['gest_val']
-#     name = request.POST["nature_indicateur"]
-
-#     fields = request.POST["indi_adds"]
-#     periodicite = request.POST["periodicite"]
-#     periodicite2 = request.POST["periodicite2"]
-
-#     cibles = request.POST["indi_cibls"]
-#     type_entity = request.POST["entity_id"]
-#     data_verification = request.POST["indi_srcs"]
-
-#     numerateur = request.POST["numerateur"]
-#     denominateur = request.POST["denominateur"]
-
-#     objectif_indi = request.POST["objectif_indi"]
-#     verification_moyen = request.POST["verification_moyen"] + "#" + request.POST["veri_type"]
-
-#     sources_speci = request.POST["specig_form"]
-#     if sources_speci == "1":
-#         try:
-#             sources_speci += "#" + request.POST["dataSt"]
-#         except:
-#             pass
-
-#     codes_colors = request.POST["codes_colors"]
-#     alerts_modals = request.POST["alert_modals"]
-#     others = request.POST["other"]
-
-#     cibles = request.POST["indi_cibls"]
-#     coeficient = int(request.POST["coefficient"])
-
-#     unite = request.POST["unite_indicateur"]
-
-#     try:
-#         default_calcul = request.POST["default_calcul"]
-#     except:
-#         default_calcul = 1
-
-#     if edit_or_create == "c":
-
-#         entity = Entity.objects.get(id=int(type_entity))
-#         indi = Indicateur(m_name=name, m_fields=fields, m_periodicite=periodicite, m_sub_periodicite=periodicite2,
-#                           m_data_verification=data_verification, m_cibles=cibles, m_enti=entity)
-#     else:
-#         edit_id = request.POST["edit_id"]
-#         indi = Indicateur.objects.get(id=int(edit_id))
-#         indi.m_name = name
-#         indi.m_fields = fields
-#         indi.m_periodicite = periodicite
-#         indi.m_sub_periodicite = periodicite2
-#         indi.m_data_verification = data_verification
-#         indi.m_cibles = cibles
-#     indi.m_institution = basis(request)["actual_institution"]
-#     indi.m_cibles = cibles
-#     indi.m_numerateur = numerateur
-#     indi.m_denominateur = denominateur
-#     indi.m_coefficient = coeficient
-#     indi.m_data_verification = sources_speci
-#     indi.m_unite = unite
-
-#     indi.objectif_indi = objectif_indi
-#     indi.m_colors_code = codes_colors
-#     indi.m_verification_indi = verification_moyen
-#     indi.alerts_code = alerts_modals
-#     indi.m_others = others
-
-#     try:
-#         ind.m_secundo_options = request.POST["other_fields"]
-#     except:
-#         pass
-#     if int(default_calcul) == 1:
-#         formula = "$" + str(numerateur) + "$" + " * " + str(coeficient) + " /" + "$" + str(denominateur) + "$"
-#         indi.m_datalets_calcul = formula
-#     indi.save()
-#     return redirect('/evaluer/' + gest_val + '/' + gest_id)
-
-
-# @login_required(login_url='/log_account')
-# def evaluer(request, hierachie="0", gest_id=0, search=None, specifi_id=None):
-#     context = basis(request)
-#     hierachie = int(hierachie)
-#     if specifi_id == None:
-#         if hierachie != -1:
-#             entity = InsitutionEntities.objects.filter(m_hierachie=hierachie, m_institution=context[
-#                 'actual_institution']).first().m_entity_type
-#         else:
-#             entity = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).last().m_entity_type
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         if gest_id == 0:
-#             elements = entity.lines()
-#         else:
-#             get_e = Entity.objects.get(id=int(gest_id))
-#             context['base_val'] = get_e
-#             elements = list(get_e.sub_entities())
-#             context['sup_hierachy'] = list()
-#             for t in get_e.sup_hierachie():
-#                 context['sup_hierachy'].append(t)
-#             context['sup_hierachy'].append(get_e)
-#
-#         if search != None:
-#             tmp = elements
-#             elements = list()
-#             for t in tmp:
-#                 if search in t.m_value_fields:
-#                     elements.append(t)
-#
-#     else:
-#         a_entity = Entity.objects.get(id=specifi_id)
-#         entity = a_entity.m_type_entity
-#         context['entity'] = entity
-#         context['hierachie'] = hierachie
-#         context['hierachy'] = hierachie
-#         elements = [a_entity]
-#     paginator_o = Paginator(elements, 10)
-#     page_number_o = request.GET.get('page')
-#     elements_page = paginator_o.get_page(page_number_o)
-#     # oeuvres_date
-#     dataelts = DataElement.objects.filter(m_institution=context["actual_institution"])
-#
-#     context["indi_options"] = entity.indicateurs
-#     try:
-#         context["indi_options"][0] == None
-#         context["no_secund"] = False
-#     except:
-#         context["no_secund"] = None
-#
-#     context['menu'] = 'g'
-#     context['g_v'] = 'i2'
-#     context['gest_id'] = gest_id
-#     context['gest_val'] = hierachie
-#     context['gest_val_1'] = hierachie + 1
-#     context['pages_o'] = elements_page
-#     context['num_pages'] = paginator_o.num_pages
-#     context['page_range'] = paginator_o.page_range
-#     context['dataelts'] = dataelts
-#     context['dataelts2'] = dataelts.exclude(m_default_value=None)
-#
-#     template = "evaluer.html"
-#     return render(request, template, context)
-
-
 def evaluer_detail(request, gest_id=0):
     return evaluer(request, "0", 0, None, gest_id)
 
@@ -22932,77 +5617,13 @@ def indic_plus(request, indic_id):
     return render(request, template, context)
 
 
-def data_elements(request):
+def data_elements(request, indic_id=None):
     context = basis(request)
-    entity = Entity.objects.get(id=int(indic_id))
+    indic_id = indic_id or request.GET.get('indic_id')   # corrigé : indic_id n'était pas défini
+    entity = get_object_or_404(Entity, id=int(indic_id or 0))
     template = "indic_plus.html"
     context['entity'] = entity
     return render(request, template, context)
-
-
-
-
-def print_pdf(request):
-    ind = int(request.GET.get('ind'))
-
-    context = basis(request)
-    operations = list()
-    if ind == 1:
-        tmp_ops = Operation.objects.filter()
-    elif ind == 2:
-        p = request.user.personnel
-        tmp_ops = Operation.objects.filter(personnel=p)
-    if ind in [1, 2]:
-        for t in tmp_ops:
-            if t.institution() == context['actual_institution']:
-                operations.append(t)
-        lines = list()
-        taches_lines = list()
-        for o in operations:
-            tmp_line = str(
-                o.tache) + "" + str(
-                o) + "" + str(
-                o.personnel)
-            if o.periodes() != None:
-                tmp_line += "" + str(
-                    o.periodes().details_periode())
-            else:
-                tmp_line += "" + " "
-            if context['actual_institution'].default_options != True:
-                values = o.value_split()
-                agr_fields = o.agr_fields()
-                i = 0
-                for v in agr_fields:
-                    if v != 'file':
-                        try:
-                            tmp_line += "" + str(
-                                values[i])
-                        except:
-                            tmp_line += "" + " "
-                    else:
-                        tmp_line += "" + " -- "
-                    i += 1
-                tmp_line += "" + o.status_op()
-            lines.append(tmp_line)
-    elif ind == 4:
-        taches = context['actual_institution'].last_entity().lines()
-        lines = list()
-        for t in taches:
-            hierachie = ""
-            for h in t.sup_hierachie():
-                hierachie += str(
-                    h.get_name()) + ""
-            fields = ""
-            for f in t.values():
-                fields += str(
-                    f) + ""
-            lines.append(hierachie + fields + str(
-                t.progression()) + "" + str(
-                t.m_date_modif))
-    data = {
-        'lines': lines
-    }
-    return JsonResponse(data, safe=False)
 
 
 @login_required(login_url='/log_account')
@@ -23063,7 +5684,6 @@ def dataelts(request, elt_id=0, elt_str=0):
             context["values"].append(periods_tmp[p])
     # context["values"].group_by = ['designation']
     return render(request, template, context)
-
 
 
 @login_required(login_url='/log_account')
@@ -23341,9 +5961,6 @@ def data_form(request, nature=-1, elt_id=0):
     return render(request, template, context)
 
 
-
-
-
 def extra(request, name=""):
     context = basis(request)
     if request.user.is_authenticated:
@@ -23437,25 +6054,6 @@ def get_indi_data(request):
         'ids': ids
     }
     return JsonResponse(data, safe=False)
-
-
-# def consult_oper(request):
-#     operation = Operation.objects.get(id=int(request.POST["operation"]))
-
-
-#     request.session['new_rapport'] = 2
-#     observations = request.POST["observations"]
-#     file = request.FILES['file']
-#     oC = OperationConsulted(m_operation=operation,m_observations=observations, file=file)
-
-#     oC.save()
-#     if request.method == "POST":
-#         m_commentaire = request.POST.get('observations')
-#         file = request.FILES['file']
-#         save_avis = HistoricRACI.objects.create(m_commentaire=m_commentaire, m_role="C",
-#                                                 m_operation_id=request.POST["operation"], file=file)
-#         save_avis.save()
-#     return redirect("/operations/")
 
 
 @login_required(login_url='/log_account')
@@ -23574,24 +6172,6 @@ def data_sets_design(request, dS_id):
     context["dataset"] = data_set
     context["design"] = 1
     return render(request, template, context)
-
-
-# def ajax_form(request):
-#     dF = DataSet.objects.get(id=int(request.GET.get("id_dataset")))
-#     # dF = indicateur.dataset()
-#     structures = list()
-#     structure_id = list()
-#     for s in dF.m_structures.filter():
-#         structures.append(str(s))
-#         structure_id.append(s.id)
-#     data = {
-#         'periode': dF.periodicite_id,
-#         'subperiode': dF.m_sub_periode,
-#         'structures': structures,
-#         'structures_id': structure_id,
-#         'form': dF.m_formulaire
-#     }
-#     return JsonResponse(data, safe=False)
 
 
 def ajax_hiera_struc(request):
@@ -23723,6 +6303,7 @@ def print_pdf(request):
     html = html.replace("<th", "<th width='100' ")
 
     data = dict()
+    from fpdf import FPDF, HTMLMixin   # corrigé : import manquant (local, pour ne pas bloquer le module si fpdf manque)
 
     class MyFPDF(FPDF, HTMLMixin):
         pass
@@ -23758,7 +6339,7 @@ def List(request):
     context["operation"] = operation
     context["count"] = count
     return render(request, template, context)
-from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
+
 
 def taches_effectuee(request):
     template = "tache_effectuee.html"
@@ -23793,7 +6374,6 @@ def taches_effectuee(request):
     context['personnel']=personnel
 
     return render(request, template, context)
-
 
 
 def Avis(request, id):
@@ -23849,6 +6429,8 @@ def design_form(request):
         dS.m_structures.set(structure)
         responsemndjn = "/data_sets/design/" + str(dS.id) + "/"
         return redirect(responsemndjn)
+
+
 def modif_form(request, id):
     context = basis(request)
     if request.method == "POST":
@@ -23878,6 +6460,7 @@ def modif_form(request, id):
 
         response_url = "/data_sets/design/" + str(dS.id) + "/"
         return redirect(response_url)
+
 
 def edit_dataset(request, id):
     context = basis(request)
@@ -23939,33 +6522,6 @@ def edit_dataset(request, id):
     template = "data_sets_edit.html"
     return render(request, template, context)
 
-# def edit_dataset(request, id):
-#     context = basis(request)
-#     data_set = DataSet.objects.get(id=id)
-#     context['data_set'] = data_set
-#     structure = Structure.objects.filter(institution_id=context["actual_institution"])
-#     context['structure'] = structure
-#     structures = data_set.m_structures.all()
-#     context['structures'] = structures
-#     indicateurs = Indicateur.objects.filter(m_institution=context["actual_institution"])
-#     template = "data_sets_edit.html"
-#     context["dataelts"] = DataElement.objects.filter(m_institution=context["actual_institution"])
-#     context["indicateurs"] = indicateurs
-#     context["menu"] = "h"
-#     if id != 0:
-#         dataset = DataSet.objects.get(id=int(id))
-#         context["dataset"] = dataset
-
-#     return render(request, template, context)
-
-
-# def count_operations(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-
-#     count = Operation.objects.filter(m_institution_id=actual_institution, etat="0").count()
-#     return JsonResponse({'count': count})
-
 
 def count_tache_consulted(request):
     context = basis(request)
@@ -23975,13 +6531,6 @@ def count_tache_consulted(request):
     return JsonResponse({'count_tache_consulted': count_tache_consulted})
 
 
-def count_informed(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    count_informed = OperationDetails.objects.filter(request.user.personnel == personnel.id, etat="2").count()
-
-    return JsonResponse({'count_informed': count_informed})
 def count_consult(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -23989,49 +6538,6 @@ def count_consult(request):
     count_consult = Operation.objects.filter(request.user.personnel == personnel.consulted, etat="0").count()
 
     return JsonResponse({'count_consult': count_consult})
-
-# def Avis_informed(request, id=0):
-#     context = basis(request)
-#     template = "avis_informed.html"
-#     operation = Operation.objects.get(id=int(id))
-#     context['operation'] = operation
-#     operation_historic = HistoricRACI.objects.all()
-#     context['operation_historic'] = operation_historic
-#     operation_rapport = operation.get_operation_details_invalid().last()
-#     context["operation_rapport"] = operation_rapport
-#     return render(request, template, context)
-
-
-# def tache_consulted(request):
-#     context = basis(request)
-#     atual_institution = context['actual_institution']
-#     operation = Operation.objects.all()
-#     context['operation'] = operation
-#     operation_historic = HistoricRACI.objects.all()
-#     context['operation_historic'] = operation_historic
-
-#     template = "tache_consulted.html"
-#     return render(request, template, context)
-
-
-
-
-# def count_persos(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-
-#     count_persos = OperationDetails.objects.filter(m_institution_id=actual_institution, etat="2",is_deleted=False).count()
-#     return JsonResponse({'count_persos': count_persos})
-
-
-# def count_accountable(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     perso = request.user.personnel.id
-#     operation = Operation.objects.all()
-#     m_operation_consulted = Operation.objects.filter(m_institution_id=actual_institution, etat="1").count()
-#     return JsonResponse({'m_operation_consulted': m_operation_consulted})
 
 
 def count_effectuee(request):
@@ -24042,8 +6548,6 @@ def count_effectuee(request):
     count_effect = Operation.objects.filter(m_institution_id=actual_institution).count()
     return JsonResponse({'count_effect': count_effect})
 
-
-from django.db.models import Q  # For combining filters
 
 def regroup_consulted(request):
     context = basis(request)  # Assuming this provides institution data
@@ -24065,6 +6569,7 @@ def regroup_consulted(request):
     operation_count = operations_to_consult.count()
 
     return JsonResponse({'regroup_consulted': operation_count})
+
 
 def tach_valid(request):
     context = basis(request)
@@ -24095,11 +6600,13 @@ def tach_valid(request):
     template = "tache_valide.html"
     return render(request,template,context)
 
+
 def archive(request,id):
     operation_detail = Operation.objects.get(id=id)
     operation_detail.is_deleted = True
     operation_detail.save()
     return redirect('../tache_valide')
+
 
 def restore(request,id):
     operation_detail = Operation.objects.get(id=id)
@@ -24135,10 +6642,12 @@ def archive_list(request):
     template="tache_archive.html"
     return render(request,template,context)
 
+
 def error_page(request):
     context=basis(request)
     template="error_page.html"
     return render(request,template,context)
+
 
 def count_restored(request):
     context = basis(request)
@@ -24147,33 +6656,17 @@ def count_restored(request):
     operation = Operation.objects.all()
     count_restore = Operation.objects.filter(m_institution_id=actual_institution, etat="2", is_deleted=True).count()
     return JsonResponse({'count_restore': count_restore})
-from django.core.exceptions import ValidationError
-from django.shortcuts import render, redirect
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
-from django.core.mail import EmailMultiAlternatives
-from django.conf import settings
-from django.contrib import messages
-from django.db import IntegrityError
-from .models import HistoricRACI, OperationRapport, Operation
+
 
 def send_email(subject, message_plain, message_html, recipient_list):
     mail = EmailMultiAlternatives(subject, message_plain, settings.EMAIL_HOST_USER, recipient_list)
     mail.attach_alternative(message_html, 'text/html')
     mail.send()
 
-import datetime
-import logging
-from django.shortcuts import redirect
-from django.contrib import messages
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
 
 logger = logging.getLogger(__name__)
-from django.core.mail import EmailMessage
-from django.conf import settings
-from django.contrib import messages
-import datetime
+
+
 def save_comment(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -24189,7 +6682,7 @@ def save_comment(request):
         role = request.POST.get('role')
 
         if not commentaire or not operation_id or not destinataire_email:
-            messages.error(request, "Tous les champs obligatoires ne sont pas remplis.")
+            dj_messages.error(request, "Tous les champs obligatoires ne sont pas remplis.")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
         operation = Operation.objects.get(id=int(operation_id))
@@ -24237,13 +6730,12 @@ def save_comment(request):
 
         email.send(fail_silently=False)
 
-        messages.success(request, "Commentaire enregistré et e-mail envoyé avec succès.")
+        dj_messages.success(request, "Commentaire enregistré et e-mail envoyé avec succès.")
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
     except Exception as e:
-        messages.error(request, f"Erreur : {str(e)}")
+        dj_messages.error(request, f"Erreur : {str(e)}")
         return redirect(request.META.get('HTTP_REFERER', '/'))
-logger = logging.getLogger(__name__)
 
 
 def _nb(x):
@@ -24367,21 +6859,22 @@ def save_transaction_ajax(request):
 
             update_parent_entities(tache)
 
-        messages.success(request, "Commentaire et résultats enregistrés avec succès")
+        dj_messages.success(request, "Commentaire et résultats enregistrés avec succès")
         return redirect('/alert_notifs/0/0/')
 
     except ValidationError as e:
-        messages.error(request, e.messages[0] if getattr(e, 'messages', None) else str(e))
+        dj_messages.error(request, e.messages[0] if getattr(e, 'messages', None) else str(e))
         logger.error(f"Validation error: {e}")
         return redirect(request.META.get('HTTP_REFERER', '/'))
     except (Operation.DoesNotExist, IndicateurValeur.DoesNotExist):
-        messages.error(request, "Opération ou échéance introuvable")
+        dj_messages.error(request, "Opération ou échéance introuvable")
         logger.error("Operation / IndicateurValeur not found")
         return redirect(request.META.get('HTTP_REFERER', '/'))
     except Exception as e:
-        messages.error(request, f"Erreur lors de l'enregistrement: {e}")
+        dj_messages.error(request, f"Erreur lors de l'enregistrement: {e}")
         logger.error(f"Error saving data: {e}", exc_info=True)
         return redirect(request.META.get('HTTP_REFERER', '/'))
+
 
 def file(request,id):
     upload_file=HistoricRACI.objects.get(id=id)
@@ -24425,6 +6918,7 @@ def Avis_Informed(request):
 
         return redirect('/operations')
 
+
 def edit_personnel(request,id):
     context=basis(request)
     fields_personnel = ['', 'Nom', 'Prenom', 'Adresse Mail', 'Structure', 'Fonction', 'sexe']
@@ -24467,19 +6961,19 @@ def edit_personnel(request,id):
 
     template="personnel_edit.html"
     return render(request,template,context)
-from django.contrib import messages
+
 
 def edit_form(request, id):
     context = basis(request)
 
     if not context.get('actual_institution'):
-        messages.error(request, "Aucune institution active")
+        dj_messages.error(request, "Aucune institution active")
         return redirect('/no_institution/')
 
     personnel = Personnel.objects.filter(pk=id).first()
 
     if not personnel:
-        messages.error(request, "Personnel introuvable")
+        dj_messages.error(request, "Personnel introuvable")
         return redirect('/personnels/')
 
     if request.method == "POST":
@@ -24502,28 +6996,26 @@ def edit_form(request, id):
 
       
 
-        messages.success(request, "Profil Mise A JOUR")
+        dj_messages.success(request, "Profil Mise A JOUR")
         return redirect('/personnels/')
-import hashlib
 
-import random
-from django.shortcuts import render, redirect
-from django.contrib.auth.models import User
-from django.contrib import messages
-from django.core.mail import send_mail
-from django.conf import settings
+
 def verify_otp_page(request):
     template = 'otp/otp.html'
     return render(request, template)
+
+
 def NewPassword(request):
     template = 'verify/verify.html'
     return render(request, template)
+
+
 def set_new_password(request):
     # 1. Sécurité : Vérifier que l'utilisateur a bien validé l'OTP avant d'accéder à cette page
     reset_email = request.session.get('reset_email')
     
     if not reset_email:
-        messages.error(request, "Accès non autorisé. Veuillez recommencer la procédure.")
+        dj_messages.error(request, "Accès non autorisé. Veuillez recommencer la procédure.")
         return redirect('/bad_auth/')
 
     if request.method == "POST":
@@ -24532,7 +7024,7 @@ def set_new_password(request):
 
         # 2. Vérification de la correspondance
         if password != confirm_password:
-            messages.error(request, "Les mots de passe ne correspondent pas.")
+            dj_messages.error(request, "Les mots de passe ne correspondent pas.")
             return redirect(request.META.get('HTTP_REFERER','/'))
 
         # 3. Récupération de l'utilisateur et mise à jour
@@ -24546,14 +7038,16 @@ def set_new_password(request):
             # 4. Nettoyage de la session pour éviter de réutiliser le lien
             request.session.flush()
 
-            messages.success(request, "Votre mot de passe a été réinitialisé avec succès. Vous pouvez vous connecter.")
+            dj_messages.success(request, "Votre mot de passe a été réinitialisé avec succès. Vous pouvez vous connecter.")
             return redirect('/log_account/')
 
         except User.DoesNotExist:
-            messages.error(request, "Une erreur est survenue. Utilisateur introuvable.")
+            dj_messages.error(request, "Une erreur est survenue. Utilisateur introuvable.")
             return redirect(request.META.get('HTTP_REFERER','/'))
 
     return render(request, '/presentation/')
+
+
 def recup_password(request):
     if request.method == "POST":
         email = request.POST.get('email')
@@ -24578,15 +7072,17 @@ def recup_password(request):
             
             try:
                 send_mail(subject, message, email_from, recipient_list)
-                messages.success(request, "Un code de vérification a été envoyé à votre adresse email.")
+                dj_messages.success(request, "Un code de vérification a été envoyé à votre adresse email.")
                 return redirect('/verify_otp_page/') # Redirige vers la page de saisie du code
             except Exception as e:
-                messages.error(request, "Erreur lors de l'envoi de l'email. Réessayez plus tard.")
+                dj_messages.error(request, "Erreur lors de l'envoi de l'email. Réessayez plus tard.")
         else:
             # Sécurité : On affiche souvent le même message pour ne pas confirmer qu'un email existe
-            messages.error(request, "Aucun compte n'est associé à cet email.")
+            dj_messages.error(request, "Aucun compte n'est associé à cet email.")
             
     return render(request, 'votre_dossier/recup_password.html')
+
+
 def verify_otp(request):
     if request.method == "POST":
         user_otp = request.POST.get('otp')
@@ -24595,7 +7091,7 @@ def verify_otp(request):
         
         # 1. Vérifier si les données existent en session
         if not session_otp or not otp_time:
-            messages.error(request, "Session expirée. Veuillez redemander un code.")
+            dj_messages.error(request, "Session expirée. Veuillez redemander un code.")
             return redirect('/bad_auth/')
 
         # 2. Calculer la durée (ex: 300 secondes = 5 minutes)
@@ -24606,7 +7102,7 @@ def verify_otp(request):
             # Supprimer les données expirées
             del request.session['reset_otp']
             del request.session['otp_timestamp']
-            messages.error(request, "Le code OTP a expiré (limite de 5 min).")
+            dj_messages.error(request, "Le code OTP a expiré (limite de 5 min).")
             return redirect('/bad_auth/')
 
         # 3. Vérifier si le code est correct
@@ -24614,16 +7110,16 @@ def verify_otp(request):
             # Code valide ! On peut rediriger vers le changement de mot de passe
             return redirect('/new-password/')
         else:
-            messages.error(request, "Code incorrect.")
+            dj_messages.error(request, "Code incorrect.")
             
     return render(request, 'verify_otp.html')        
-           
 
 
 def verify(request,email):
     context=basis(request)
     template="verify.html"
     return render(request,template,context,)
+
 
 def verify_code(request):
     context = basis(request)
@@ -24635,12 +7131,13 @@ def verify_code(request):
             return redirect('/new_password')
         except User.DoesNotExist:
             return redirect('/')
+
+
 def new_password(request):
     context = basis(request)
     template = "new_password.html"
     return render(request,template,context)
-from django.contrib import messages
-from django.contrib.auth.hashers import make_password
+
 
 def save_password(request):
     if request.method == "POST":
@@ -24656,15 +7153,16 @@ def save_password(request):
                 user = User.objects.get(email=email)  # Récupérez l'utilisateur à partir de son adresse e-mail
                 user.set_password(password)  # Modifiez le mot de passe de l'utilisateur
                 user.save()
-                messages.info(request,'Bravo Veuillez a Present vous connecter avec le nouveau mot de passe')
+                dj_messages.info(request,'Bravo Veuillez a Present vous connecter avec le nouveau mot de passe')
                 return redirect('/log_account/')
                 # Enregistrez les modifications dans la base de données
                 return HttpResponse("Mot de passe enregistré avec succès")
             except User.DoesNotExist:
                 return HttpResponse("Aucun utilisateur trouvé avec cette adresse e-mail")
         else:
-            messages.error(request, 'Les mots de passe ne correspondent pas')
+            dj_messages.error(request, 'Les mots de passe ne correspondent pas')
             return HttpResponse("les mots de passe de correspondent pas")
+
 
 def import_from_excel(request):
     if request.method == 'POST':
@@ -24678,6 +7176,7 @@ def import_from_excel(request):
             Personnel.objects.create(nom=nom, prenom=prenom, mail=email,tel=tel,actual_institution_id=actual_institution)
 
         return redirect('/personnels/')
+
 
 def tache_attente(request):
     context = basis(request)
@@ -24695,6 +7194,8 @@ def tache_attente(request):
     personnel=Personnel.objects.filter(actual_institution=actual_institution.id)
     context['personnel']=personnel
     return render(request, template, context)
+
+
 def historique(request):
     template="history.html"
     context=basis(request)
@@ -24710,11 +7211,6 @@ def historique(request):
     context['personnel']=personnel
     context['operation']=operation
     return render(request,template,context)
-
-
-import imaplib
-import email
-
 
 
 def message(request):
@@ -24755,14 +7251,13 @@ def message(request):
     template = "messages.html"
     return render(request, template, context)
 
-import mimetypes
 
 def View_file(request, id):
     try:
         upload_file = OperationRapport.objects.get(id=id)
 
         if not upload_file.piece_jointe:
-            messages.error(request, "Aucun fichier associé à cet objet.")
+            dj_messages.error(request, "Aucun fichier associé à cet objet.")
             return redirect('/historique/')
 
         # Lire le contenu du fichier
@@ -24780,8 +7275,10 @@ def View_file(request, id):
 
         return response
     except OperationRapport.DoesNotExist:
-        messages.error(request, "Le fichier demandé n'a pas été trouvé.")
+        dj_messages.error(request, "Le fichier demandé n'a pas été trouvé.")
         return redirect('/historique/')
+
+
 def rejet_rapport(request, id):
     if request.method == 'POST':
         try:
@@ -24803,15 +7300,13 @@ def rejet_rapport(request, id):
 
         except ObjectDoesNotExist as e:
             # Gérer l'exception ObjectDoesNotExist
-            messages.error(request,'Erreur Survenue Dans le systeme')
+            dj_messages.error(request,'Erreur Survenue Dans le systeme')
 
         except Exception as e:
             # Gérer d'autres exceptions non prévues
-            messages.error(request,'Erreur Survenue Dans le systeme')
+            dj_messages.error(request,'Erreur Survenue Dans le systeme')
 
         return redirect('/')
-
-
 
 
 def View_file_operation(request, id):
@@ -24819,7 +7314,7 @@ def View_file_operation(request, id):
         upload_file = OperationFile.objects.get(id=id)
 
         if not upload_file.m_file:
-            messages.error(request, "Aucun fichier associé à cet objet.")
+            dj_messages.error(request, "Aucun fichier associé à cet objet.")
             return redirect('/historique/')
 
         # Lire le contenu du fichier
@@ -24837,11 +7332,8 @@ def View_file_operation(request, id):
 
         return response
     except OperationRapport.DoesNotExist:
-        messages.error(request, "Le fichier demandé n'a pas été trouvé.")
+        dj_messages.error(request, "Le fichier demandé n'a pas été trouvé.")
         return redirect('/historique/')
-
-
-
 
 
 def download_files(request,id):
@@ -24849,7 +7341,7 @@ def download_files(request,id):
         upload_file = HistoricRACI.objects.get(id=id)
 
         if not upload_file.file:
-            messages.error(request, "Aucun fichier associé à cet objet.")
+            dj_messages.error(request, "Aucun fichier associé à cet objet.")
             return redirect('/tache_effectuee/')
 
         # Lire le contenu du fichier
@@ -24867,15 +7359,9 @@ def download_files(request,id):
 
         return response
     except OperationRapport.DoesNotExist:
-        messages.error(request, "Le fichier demandé n'a pas été trouvé.")
+        dj_messages.error(request, "Le fichier demandé n'a pas été trouvé.")
         return redirect('/tache_effectuee/')
 
-
-
-from django.shortcuts import redirect
-from django.contrib import messages
-
-# ... other imports
 
 def load_file(request):
     context = basis(request)
@@ -24897,20 +7383,19 @@ def load_file(request):
                     errors.append(f"Row {row[0]}: {e}")  # Append error message
 
             if errors:
-                messages.error(request, "Errors found in Excel file:")
+                dj_messages.error(request, "Errors found in Excel file:")
                 for error in errors:
-                    messages.error(request, error)
+                    dj_messages.error(request, error)
                 return redirect('/structures/')  # Redirect with error messages
 
-            messages.success(request, "Toute Les Structures ont ete chargés avec succes!")
+            dj_messages.success(request, "Toute Les Structures ont ete chargés avec succes!")
             return redirect('/structures/')
 
         except Exception as e:  # Catch general errors
-            messages.error(request, f"Erreur Veuillez Uploader un fichier compatible: {e}")
+            dj_messages.error(request, f"Erreur Veuillez Uploader un fichier compatible: {e}")
             return redirect('/structures/')
 
     return redirect('/structures/')
-
 
 
 def load_entity(request):
@@ -24933,16 +7418,16 @@ def load_entity(request):
                     errors.append(f"Row {row[0]}: {e}")  # Append error message
 
             if errors:
-                messages.error(request, "Errors found in Excel file:")
+                dj_messages.error(request, "Errors found in Excel file:")
                 for error in errors:
-                    messages.error(request, error)
+                    dj_messages.error(request, error)
                 return redirect('/gestionnaire/0/')  # Redirect with error messages
 
-            messages.success(request, "Toute Les Entite ont ete chargés avec succes!")
+            dj_messages.success(request, "Toute Les Entite ont ete chargés avec succes!")
             return redirect('/gestionnaire/0/')
 
         except Exception as e:  # Catch general errors
-            messages.error(request, f"Erreur Veuillez Uploader un fichier compatible: {e}")
+            dj_messages.error(request, f"Erreur Veuillez Uploader un fichier compatible: {e}")
             return redirect('/gestionnaire/0/')
 
     return redirect('gestionnaire/0/')
@@ -24958,8 +7443,6 @@ def licences(request):
     }
     return render(request,template,context)
 
-import random
-import string
 
 def add_license(request):
     if request.method == "POST":
@@ -24975,11 +7458,9 @@ def add_license(request):
         owner = Owner.objects.create(m_code=code, m_type=nbre_institution, m_user_id=id_user)
         owner.save()
 
-        messages.success(request, 'La licence a été générée avec succès')
+        dj_messages.success(request, 'La licence a été générée avec succès')
         return redirect('/licences/')
-from django.contrib.auth.hashers import PBKDF2PasswordHasher
-from django.contrib import messages
-from django.shortcuts import render, redirect
+
 
 def add_users(request):
     if request.method == "POST":
@@ -24994,23 +7475,22 @@ def add_users(request):
 
             user = User.objects.create(password=hashed_password, first_name=nom, last_name=prenom, email=email)
             user.save()
-            messages.info(request, "Utilisateur créé avec succès")
+            dj_messages.info(request, "Utilisateur créé avec succès")
             return redirect('/')
         except ValidationError as e:
-            messages.error(request, e.messages)
+            dj_messages.error(request, e.messages)
             return render(request, 'error_page.html', {'errors': e.messages})
         except IntegrityError as e:
             if "unique_email" in e.args[0]:
-                messages.error(request, "L'email est déjà utilisé.")
+                dj_messages.error(request, "L'email est déjà utilisé.")
             else:
-                messages.error(request, "Une erreur est survenue lors de la création de l'utilisateur.")
+                dj_messages.error(request, "Une erreur est survenue lors de la création de l'utilisateur.")
             return render(request, 'error_page.html')
         except Exception as e:
-            messages.error(request, "Une erreur est survenue lors de la création de l'utilisateur.")
+            dj_messages.error(request, "Une erreur est survenue lors de la création de l'utilisateur.")
             return render(request, 'error_page.html')
 
     return render(request, '/')
-
 
 
 def archive_doc(request):
@@ -25057,6 +7537,8 @@ def add_categorie(request):
         add_categorie=Categorie.objects.create(nom=nom,institution_id=actual_institution.id)
         add_categorie.save()
         return redirect('/archive_doc/')
+
+
 def add_archive(request):
     context = basis(request)  # Assurez-vous que la fonction basis est correctement définie
     if request.method == "POST":
@@ -25080,7 +7562,7 @@ def add_archive(request):
 
 
         if not categorie_id:
-            messages.error(request, 'Veuillez renseigner le champ "categorie"')
+            dj_messages.error(request, 'Veuillez renseigner le champ "categorie"')
             return render(request, 'archive.html', context)
 
         taille = upload_file.size if upload_file else 0
@@ -25113,15 +7595,11 @@ def add_archive(request):
             save_archive.file = upload_file
 
         save_archive.save()
-        messages.success(request, 'Document archivé avec succès')
+        dj_messages.success(request, 'Document archivé avec succès')
         return redirect('/archive_doc/')  # Utilisez return pour renvoyer la réponse
 
     return render(request, 'archive.html', context)  # Assurez-vous de renvoyer le contexte approprié à votre template
-import requests
-from django.core.files.storage import FileSystemStorage
-from django.conf import settings
-from requests.auth import HTTPBasicAuth
-import time
+
 
 def convert_word_to_pdf(file_path):
     """Convertit un fichier Word en PDF avec Zamzar et enregistre le PDF généré localement."""
@@ -25174,6 +7652,7 @@ def convert_word_to_pdf(file_path):
         # Erreur de conversion
         raise Exception("Erreur de conversion Zamzar: " + str(response.status_code))
 
+
 def convert_to_pdf(request):
     if request.method == "POST":
         uploaded_file = request.FILES['file']
@@ -25184,18 +7663,17 @@ def convert_to_pdf(request):
         zamzar_id = convert_word_to_pdf(file_path)
 
         # Gérer la conversion et afficher les résultats à l'utilisateur
-        messages.success(request,'fichier converti avec succes')
+        dj_messages.success(request,'fichier converti avec succes')
 
     return render(request, 'archive.html')
 
 
-from django.utils import timezone
 def download(request,id):
     try:
         upload_file = Archive.objects.get(id=id)
 
         if not upload_file.file:
-            messages.error(request, "Aucun fichier associé à cet objet.")
+            dj_messages.error(request, "Aucun fichier associé à cet objet.")
             return redirect('/archive_doc/')
 
         # Lire le contenu du fichier
@@ -25220,11 +7698,9 @@ def download(request,id):
     )
         return response
     except Archive.DoesNotExist:
-        messages.error(request, "Le fichier demandé n'a pas été trouvé.")
+        dj_messages.error(request, "Le fichier demandé n'a pas été trouvé.")
         return redirect('/archive_doc/')
-import requests
-from django.shortcuts import render, redirect
-from django.http import StreamingHttpResponse
+
 
 def ma_vue(request):
   if request.method == "POST":
@@ -25255,40 +7731,17 @@ def ma_vue(request):
     return render(request, "archive.html")
 
 
-
-
-# def upload_fichier(request):
-#     if request.method == 'POST':
-#         form = FileUploadForm(request.POST, request.FILES)
-#         if form.is_valid():
-#             fichier = form.cleaned_data['fichier']
-#             taille = fichier.size
-#             unite = 'Mo'
-#             if taille >= 1048576:
-#                 taille = taille / 1048576
-#                 unite = 'Go'
-#             mon_fichier = MonFichier(fichier=fichier, taille=taille, unite=unite)
-#             mon_fichier.save()
-#             return HttpResponseRedirect('/')
-#     else:
-#         form = FileUploadForm()
-#     return render(request, 'upload_fichier.html', {'form': form})
-# Utilisez ce code avec préca
-
-
-
 def drop_categorie(request, id):
     categorie = get_object_or_404(Categorie, id=id)
     archives = Archive.objects.filter(categorie_id=categorie)
 
     if archives.exists():
-        messages.error(request,'cette categorie contient des archives dont ne peut etre retiré')
+        dj_messages.error(request,'cette categorie contient des archives dont ne peut etre retiré')
         return redirect('/archive_doc/')
     else:
         categorie.delete()
-        messages.success(request,'Categorie Retiré Avec succès')
+        dj_messages.success(request,'Categorie Retiré Avec succès')
         return redirect('/archive_doc/')
-
 
 
 def edit_categorie(request, id):
@@ -25319,6 +7772,7 @@ def edit_categorie(request, id):
     
     return render(request, template, context)
 
+
 def add_souscategory(request):
     if request.method == "POST":
         actual_institution=request.POST['institution_id']
@@ -25326,9 +7780,8 @@ def add_souscategory(request):
         categorie_id = request.POST['categorie_id']
         sous_categorie= Sous_categorie.objects.create(nom=sous_categorie,categorie_id=categorie_id,institution_id=actual_institution)
         sous_categorie.save
-        messages.success(request,'Sous-Categorie Ajoute Avec Succes')
+        dj_messages.success(request,'Sous-Categorie Ajoute Avec Succes')
         return redirect(request.META.get('HTTP_REFERER','/'))
-
 
 
 def get_categorie(request):
@@ -25340,7 +7793,6 @@ def get_categorie(request):
     return JsonResponse(list(sous_categorie), safe=False)  # Retourner les informations sous forme de données JSON
 
 
-
 def drop_sous_categorie(request, id):
     # Récupérer l'instance de la sous-catégorie à supprimer
     sous_categorie = Sous_categorie.objects.get(id=int(id))
@@ -25348,17 +7800,15 @@ def drop_sous_categorie(request, id):
     # Vérifier si des archives sont associées à cette sous-catégorie
     archives = Archive.objects.filter(sous_categorie_id=sous_categorie)
     if archives.exists():
-        messages.error(request, 'Cette sous-catégorie contient des archives.')
+        dj_messages.error(request, 'Cette sous-catégorie contient des archives.')
         return redirect('/archive_doc/')  # Rediriger vers une page appropriée
 
     # Vérifier si des catégories sont associées à cette sous-catégorie
 
     # Si la sous-catégorie ne contient ni archives ni catégories, la supprimer
     sous_categorie.delete()
-    messages.success(request, 'Sous-catégorie retirée avec succès.')
+    dj_messages.success(request, 'Sous-catégorie retirée avec succès.')
     return redirect('/archive_doc/')  # Rediriger vers une page appropriée
-
-
 
 
 def add_archive_operation(request,operation_id):
@@ -25390,7 +7840,7 @@ def add_archive_operation(request,operation_id):
         destination_obj.save()
         operation_rapport.etat=1
         operation_rapport.save()
-        messages.success(request,'Fichier Archivé Avec Succes')
+        dj_messages.success(request,'Fichier Archivé Avec Succes')
 
         return redirect('/archive_doc/')
 
@@ -25404,7 +7854,6 @@ def edit_sous_categorie(request,id):
     return render(request,template,context)
 
 
-
 def edit_souscategory(request,sous_categorie_id):
     sous_categorie=Sous_categorie.objects.get(id=int(sous_categorie_id))
 
@@ -25416,46 +7865,9 @@ def edit_souscategory(request,sous_categorie_id):
 
         sous_categorie.save()
 
-        messages.success(request,'mise a Jour Realisé Avec Succes')
+        dj_messages.success(request,'mise a Jour Realisé Avec Succes')
 
         return redirect('/archive_doc/')
-
-
-
-
-
-from .models import IndicateurValeur
-
-def add_periode(request):
-    if request.method == 'POST':
-        id_indicateur = request.POST['id_indicateur']
-        type_donnee = request.POST['type_donnee']
-        structure_id = request.POST['structure']  # Assurez-vous que 'structure' est l'ID de la structure dans la requête POST
-
-        # Récupérez les données des champs clonés
-        periodes = request.POST.getlist('periode')  # Assurez-vous que le nom du champ est 'periode'
-        cibles = request.POST.getlist('cible')  # Assurez-vous que le nom du champ est 'cible'
-
-        # Créez une liste pour stocker les instances à créer
-        instances = []
-
-        # Créez une instance pour chaque champ cloné et ajoutez-la à la liste
-        for i in range(len(periodes)):
-            nouvel_champ_clone = IndicateurValeur(
-                indicateur_id=id_indicateur,
-                type_donnee=type_donnee,
-                structure_id=structure_id,
-                periode_ok_id=periodes[i],
-                valeur=cibles[i],
-            )
-            instances.append(nouvel_champ_clone)
-
-        # Utilisez bulk_create pour ajouter toutes les instances en une seule requête
-        IndicateurValeur.objects.bulk_create(instances)
-
-        # Ajoutez un traitement supplémentaire si nécessaire
-        messages.info(request, 'Périodes définies avec succès. Veuillez consulter le graphique.')
-        return redirect('/evaluer/0/0/')  # Affichez une page de confirmation après l'enregistrement
 
 
 def get_periodeok_informations(request):
@@ -25467,11 +7879,6 @@ def get_periodeok_informations(request):
     return JsonResponse(list(informations), safe=False)  # Retourner les informations sous forme de données JSON
 
 
-
-
-
-from django.http import JsonResponse
-from .models import IndicateurValeur, PeriodeOk
 def recuperer_donnees_pour_graphique(request, id):
     if IndicateurValeur.objects.filter(indicateur_id=int(id), type_donnee__in=['cible','valeur_form']).exists():
         indicateur_valeurs = IndicateurValeur.objects.filter(indicateur_id=int(id), type_donnee__in=['cible','valeur_form'])
@@ -25503,10 +7910,6 @@ def recuperer_donnees_pour_graphique(request, id):
     else:
         return JsonResponse({'error': 'Aucune donnée de type "cible" ou "valeur_form" disponible pour cet indicateur'}, status=404)
 
-
-from django.http import HttpResponse
-from django.views.decorators.csrf import csrf_exempt
-import datetime
 
 @csrf_exempt
 def add_cible_ajax(request):
@@ -25540,7 +7943,7 @@ def add_cible_ajax(request):
         )
         add_cible.save()
         
-        messages.success(request, 'Cible définie avec succès')
+        dj_messages.success(request, 'Cible définie avec succès')
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
@@ -25579,7 +7982,6 @@ def search_dataelement(request):
             pass
 
 
-from django.views.decorators.http import require_POST
 @require_POST
 def update_indicateur_valeur(request):
     indicateur_valeur_id = request.POST.get('indicateurValeurId')
@@ -25596,21 +7998,22 @@ def update_indicateur_valeur(request):
         return JsonResponse({'success': False, 'error': str(e)})
 
 
-
 def delete_cible(request,id):
     indicateur = IndicateurValeur.objects.get(id=int(id))
 
     indicateur.delete()
 
-    messages.success(request,'Cible Retiré Avec Success')
+    dj_messages.success(request,'Cible Retiré Avec Success')
 
 
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 # from auditlog.models import LogEntry
 def journalisation(request):
     template = "journalisation.html"
     context = basis(request)
+    from auditlog.models import LogEntry   # corrigé : l'import était en commentaire
     historique = LogEntry.objects.all().order_by('-timestamp')[:10]  # Exemple : Récupérer les 10 dernières entrées
     context['historique']=historique
     return render(request,template,context)
@@ -25624,7 +8027,6 @@ def stat_doc(request,id):
     context['consultation_log'] = consultation_log
     template = 'stat_doc.html'
     return render(request,template,context)
-
 
 
 def count_views_document(request,document_id):
@@ -25654,7 +8056,6 @@ def recuperer_periodes_par_id(request):
         return JsonResponse({'error': 'Identifiant de période manquant dans la requête.'}, status=400)
 
 
-
 def recuperer_periodes_mensuel(request):
     if request.method == 'GET':
         # Récupérer les périodes depuis la base de données
@@ -25673,18 +8074,6 @@ def recuperer_periodes_trimestriel(request):
         return JsonResponse({'error': 'Méthode non autorisée'}, status=405)
 
 
-
-
-def recuperer_periodes(request):
-    if request.method == 'GET':
-        # Récupérer les périodes depuis la base de données
-        periodes = PeriodeOk.objects.filter(periodicite_id=4).values('id','annee', 'nom')
-        return JsonResponse(list(periodes), safe=False)
-    else:
-        return JsonResponse({'error': 'Méthode non autorisée'}, status=405)
-
-
-
 def recuperer_indicateurs(request):
     # Récupérer la liste des indicateurs depuis la base de données
     context = basis(request)
@@ -25698,7 +8087,6 @@ def recuperer_indicateurs(request):
     return JsonResponse(data, safe=False)
 
 
-
 @require_POST
 def recuperer_nombre_consultations(request):
     if request.method == 'POST':
@@ -25708,7 +8096,6 @@ def recuperer_nombre_consultations(request):
         return JsonResponse({'nombreDeConsultations': nombre_de_consultations})  # Renvoyer le nombre de consultations au format JSON
     else:
         return JsonResponse({'error': 'Méthode non autorisée'}, status=405)  # Renvoyer une réponse d'erreur si la méthode n'est pas autorisée
-
 
 
 def actualite(request):
@@ -25750,10 +8137,7 @@ def actualite(request):
     template ="actualite.html"
 
     return render(request,template,context)
-from django.shortcuts import redirect
-from django.contrib import messages
-from django.db import transaction
-import datetime
+
 
 def valid_actualite(request):
     # Il est préférable de vérifier la méthode dès le début
@@ -25773,7 +8157,7 @@ def valid_actualite(request):
 
         # 2. Validation simple : s'assurer que les champs obligatoires sont là
         if not all([intitule, description, institution_id]):
-            messages.error(request, "Veuillez remplir tous les champs obligatoires.")
+            dj_messages.error(request, "Veuillez remplir tous les champs obligatoires.")
             return redirect('/actualite/')
 
         # 3. Utilisation d'un bloc transaction pour garantir l'intégrité des données
@@ -25789,14 +8173,15 @@ def valid_actualite(request):
                 sous_rubrique_id=sous_rubrique_id
             )
 
-        messages.success(request, 'Actualité enregistrée avec succès')
+        dj_messages.success(request, 'Actualité enregistrée avec succès')
 
     except Exception as e:
         print(f'erreur de soumission:{e}')
-        messages.error(request, f"Une erreur est survenue lors de l'enregistrement.{e}")
+        dj_messages.error(request, f"Une erreur est survenue lors de l'enregistrement.{e}")
         return redirect('/actualite/')
 
     return redirect('/actualite/')
+
 
 def add_sousactualite(request):
     if request.method == "POST":
@@ -25808,9 +8193,10 @@ def add_sousactualite(request):
 
         save_sousrubrique.save()
 
-        messages.success(request,'Sous-Rubrique enregistre Avec Succes')
+        dj_messages.success(request,'Sous-Rubrique enregistre Avec Succes')
 
         return redirect('/actualite/')
+
 
 @require_POST
 def AssociationCollaborator(request, id):
@@ -25837,19 +8223,21 @@ def AssociationCollaborator(request, id):
             if a_supprimer:
                 personnel.collaborateurs.remove(*a_supprimer)
 
-        messages.success(
+        dj_messages.success(
             request, 
             f"Collaborateurs mis à jour avec succès pour {personnel.nom}."
         )
 
     except Exception as e:
-        messages.error(
+        dj_messages.error(
             request, 
             f"Erreur lors de la mise à jour des collaborateurs : {e}"
         )
 
     
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def Team(request):
    
     personnels = Personnel.objects.all()
@@ -25861,10 +8249,12 @@ def Team(request):
     
     template = 'sites/team.html'
     return render(request, template, context)
+
+
 def trash_sousactualite(request,id):
     sous_rubrique = Sous_Rubrique.objects.get(id=int(id))
     sous_rubrique.delete()
-    messages.success(request,'Sous-Rubrique Retiré Avec Succes')
+    dj_messages.success(request,'Sous-Rubrique Retiré Avec Succes')
 
     return redirect('/actualite/')
 
@@ -25876,12 +8266,13 @@ def delete_Rubrique(request, id):
     has_sous_rubriques = Sous_Rubrique.objects.filter(rubrique_id=rubrique).exists()
 
     if has_sous_rubriques:
-        messages.error(request, 'Cette rubrique contient des sous-rubriques')
+        dj_messages.error(request, 'Cette rubrique contient des sous-rubriques')
     else:
         rubrique.delete()
-        messages.success(request, 'Rubrique retirée avec succès')
+        dj_messages.success(request, 'Rubrique retirée avec succès')
 
     return redirect('/actualite/')
+
 
 def search_rubrique(request):
     selected_id = request.GET.get('id')  # Récupérer l'ID de la période sélectionnée depuis la requête
@@ -25892,38 +8283,21 @@ def search_rubrique(request):
     return JsonResponse(list(sous_rubrique), safe=False)  # Retourner les informations sous forme de données JSON
 
 
-
-
-# def trash_actualite(request, id):
-#     actualite = Actualite.objects.get(id=int(id))
-#
-#     # Vérifier si l'actualité a des sous-actualités
-#     has_sous_actualites = Sous_Actualite.objects.filter(actualite_id=actualite).exists()
-#
-#     if has_sous_actualites:
-#         messages.error(request, 'Cet Actualité ne peut être retiré car il contient des sous-Actualité')
-#     else:
-#         actualite.delete()
-#         messages.success(request, 'Actualité retiré avec succès')
-#
-#     return redirect('/actualite/')
-
 def add_rubrique(request):
     if request.method == "POST":
         nom=request.POST['nom']
         add_rubrique=Rubrique.objects.create(nom=nom)
         add_rubrique.save()
-        messages.success(request,'Rubrique Ajouté Avec Succes')
+        dj_messages.success(request,'Rubrique Ajouté Avec Succes')
 
         return redirect('/actualite/')
-
 
 
 def view_actualite(request, id):
     actualite = get_object_or_404(Actualite, id=int(id))
 
     if not actualite.documents:
-        messages.error(request, "Aucun fichier associé à cet objet.")
+        dj_messages.error(request, "Aucun fichier associé à cet objet.")
         return redirect('/')
 
     file_content = actualite.documents.read()
@@ -25936,6 +8310,7 @@ def view_actualite(request, id):
     response['Content-Disposition'] = 'attachment; filename="{}"'.format(actualite.documents.name)
 
     return response
+
 
 def all_actuality(request):
     # 1. Récupération du contexte de base (basis)
@@ -25963,6 +8338,8 @@ def all_actuality(request):
 
     # 5. On renvoie le dictionnaire unique 'context'
     return render(request, template, context)
+
+
 def filters_sous_categorie(request):
     cat_id = request.GET.get('cat')
 
@@ -25981,6 +8358,7 @@ def filters_sous_categorie(request):
         {'souscategories': souscategories}
     )
 
+
 def institution_list(request):
     context = basis(request)
     institution = Institution.objects.all()
@@ -25988,6 +8366,8 @@ def institution_list(request):
     template ="all_institution.html"
 
     return render(request,template,context)
+
+
 def filtrer_archives(request):
     souscat_id = request.GET.get('souscat')
 
@@ -25998,6 +8378,8 @@ def filtrer_archives(request):
         'sites/mediatheque.html',
         {'archive': archive}
     )
+
+
 def send_messages(request):
     # ✅ CORRECTION : Vérification HTMX NATIVE Django
     is_htmx = request.headers.get('HX-Request') == 'true'
@@ -26063,6 +8445,7 @@ Envoyé depuis Opera+ Contact Form
     
     return JsonResponse({'error': 'Méthode non autorisée'}, status=405)
 
+
 def archive_operation_rapports(request,id):
     context=basis(request)
     operation_rapport = OperationRapport.objects.get(id=int(id))
@@ -26109,8 +8492,6 @@ def search_period(request):
 
     return JsonResponse(list(periode_ok_id), safe=False)
 
-from django.contrib import messages
-from django.shortcuts import redirect
 
 def add_sub_structure(request):
     if request.method == 'POST':
@@ -26128,7 +8509,7 @@ def add_sub_structure(request):
             actual_institution = context.get('actual_institution')
 
             if not actual_institution:
-                messages.error(request, "Erreur : Aucune institution active détectée.")
+                dj_messages.error(request, "Erreur : Aucune institution active détectée.")
                 return redirect('/structures/')
 
             # 1. Identification du niveau hiérarchique
@@ -26155,16 +8536,17 @@ def add_sub_structure(request):
                 institution=actual_institution
             )
             
-            messages.success(request, f"L'unité '{nom}' a été créée avec succès au niveau {hierachy_level.nom}.")
+            dj_messages.success(request, f"L'unité '{nom}' a été créée avec succès au niveau {hierachy_level.nom}.")
 
         except Structure_Hierachy.DoesNotExist:
-            messages.error(request, "Le niveau hiérarchique cible n'est pas encore configuré pour cette institution.")
+            dj_messages.error(request, "Le niveau hiérarchique cible n'est pas encore configuré pour cette institution.")
         except ValueError as ve:
-            messages.error(request, str(ve))
+            dj_messages.error(request, str(ve))
         except Exception as e:
-            messages.error(request, f"Une erreur inattendue est survenue : {e}")
+            dj_messages.error(request, f"Une erreur inattendue est survenue : {e}")
 
     return redirect('/structures/')
+
 
 def count_informed(request):
     context = basis(request)
@@ -26176,13 +8558,11 @@ def count_informed(request):
     return JsonResponse({'count_informed': count_informed})
 
 
-import mimetypes
-
 def view_file(request, id):
     try:
         archive = get_object_or_404(Archive, id=int(id))
         if not archive.file:
-            messages.error(request, "Aucun fichier associé à cet objet.")
+            dj_messages.error(request, "Aucun fichier associé à cet objet.")
             return redirect('/')
         file_content = archive.file.read()
         content_type, _ = mimetypes.guess_type(archive.file.name)
@@ -26192,8 +8572,10 @@ def view_file(request, id):
         response['Content-Disposition'] = 'attachment; filename="{}"'.format(archive.file.name)
         return response
     except Exception as e:
-        messages.error(request, f"Une erreur est survenue : {str(e)}")
+        dj_messages.error(request, f"Une erreur est survenue : {str(e)}")
         return redirect('/')
+
+
 def add_baniere(request):
     if request.method == "POST":
         logo=request.FILES['logo']
@@ -26202,8 +8584,10 @@ def add_baniere(request):
 
         baniere = Baniere.objects.create(nom=nom,logo=logo)
         baniere.save()
-        messages.success(request,'Baniere Crée Avec Succes')
+        dj_messages.success(request,'Baniere Crée Avec Succes')
         return redirect('/institution/')
+
+
 def groupe_institution(request):
     if request.method == "POST":
         nom=request.POST['nom']
@@ -26211,18 +8595,19 @@ def groupe_institution(request):
         icone = request.FILES['icone']
         groupe_institution=Groupe_institution.objects.create(nom=nom,description=description,icone=icone)
         groupe_institution.save()
-        messages.success(request,'Groupe Crée Avec Succes')
+        dj_messages.success(request,'Groupe Crée Avec Succes')
         return redirect('/institution/')
+
+
 def edit_group_institution(request,id):
     if request.method == "POST":
         groupe = request.POST['groupe']
         groupe_save = Institution.objects.get(id=int(id))
         groupe_save.groupe_id=groupe
         groupe_save.save()
-        messages.success(request,'Association Reussit Avec Succes')
+        dj_messages.success(request,'Association Reussit Avec Succes')
         return redirect('/institution/')
 
-from django.shortcuts import get_object_or_404
 
 def delete_group(request, id):
     """
@@ -26246,18 +8631,21 @@ def delete_group(request, id):
     related_institutions = groupe.institution_set.all()  # Use related manager
 
     if related_institutions.exists():
-        messages.error(request, 'ce group ne peut etre supprimé.')
+        dj_messages.error(request, 'ce group ne peut etre supprimé.')
         return redirect('/institution/')  # Redirect to institution list on failure
 
     groupe.delete()
-    messages.success(request, 'Groupe Supprimé .')
+    dj_messages.success(request, 'Groupe Supprimé .')
     return redirect('/institution/')  # Redirect to institution list on success
+
 
 def delete_baners(request,id):
     baners = Baniere.objects.get(id=int(id))
     baners.delete()
-    messages.success(request,'Baniere Supprimé')
+    dj_messages.success(request,'Baniere Supprimé')
     return redirect('/institution/')
+
+
 def groupe_link(request,id):
     context=basis(request)
     groupe = Groupe_institution.objects.get(id=int(id))
@@ -26266,6 +8654,8 @@ def groupe_link(request,id):
     context['institution'] = institution
     template = "groupe_institution.html"
     return render(request,template,context)
+
+
 def invoices(request):
     context = basis(request)
     template="rapport.html"
@@ -26274,16 +8664,6 @@ def invoices(request):
     periode_ok= PeriodeOk.objects.all().distinct('annee')
     context['periode_ok'] = periode_ok
     return render(request,template,context)
-
-from django.template import loader
-from io import BytesIO
-from xhtml2pdf import pisa
-import io
-from django.template.loader import get_template
-from django.http import HttpResponse
-from django.shortcuts import render  # Optional, for cleaner views
-
-from django.template import TemplateDoesNotExist
 
 
 def invoice_fosa(request, context_dict={}):
@@ -26324,6 +8704,8 @@ def invoice_fosa(request, context_dict={}):
         return None  # Handle PDF generation errors
 
     return None  # If no errors occur but no PDF is generated
+
+
 def groupe_element(request):
     if request.method == "POST":
         element = request.POST['element']
@@ -26335,7 +8717,7 @@ def groupe_element(request):
 
             groupe_element = GroupeElement.objects.get(dataelement_id=element)
             # GroupeElement already exists, so don't save a new record
-            messages.error(request, 'Cette information existe déjà dans le groupe')
+            dj_messages.error(request, 'Cette information existe déjà dans le groupe')
             return redirect('/dataelts/')
 
 
@@ -26349,13 +8731,10 @@ def groupe_element(request):
                 qte_valide=qte_valide,
             )
             new_groupe_element.save()
-            messages.success(request, 'Information créée avec succès!')
+            dj_messages.success(request, 'Information créée avec succès!')
             return redirect('/dataelts/')
-def delete_groupe_element(request,id):
-    groupe_element = GroupeElement.objects.get(id=int(id))
-    groupe_element.delete()
-    messages.success(request,'Element Retire Du Groupe Avec Succes')
-    return redirect('/dataelts/')
+
+
 def generate_pdf_district(request):
     if request.method == "POST":
         periode = request.POST['periode']
@@ -26393,6 +8772,8 @@ def generate_pdf_district(request):
         return None  # Handle PDF generation errors
 
     return None  # If no errors occur but no PDF is generated
+
+
 def edit_structure(request,id):
     if request.method == "POST":
         nom = request.POST['nom']
@@ -26402,15 +8783,19 @@ def edit_structure(request,id):
         structure.nom=nom
         structure.designation=designation
         structure.save()
-        messages.success(request,'Mise a Jour Effectuee')
+        dj_messages.success(request,'Mise a Jour Effectuee')
         return redirect('/structures/')
+
+
 def delete_sub_line(request,id):
     structure = Structure.objects.get(id=int(id))
 
 
     structure.delete()
-    messages.success(request,'Element Supprime avec succes')
+    dj_messages.success(request,'Element Supprime avec succes')
     return redirect('/structures/')
+
+
 def presentation(request, id):
     context = basis(request)
     actualite = Actualite.objects.filter(institution__baniere_id = id )
@@ -26427,11 +8812,15 @@ def presentation(request, id):
     context['sous_actualite'] = sous_actualite
     template = "presentation_view.html"
     return render(request, template, context)
+
+
 def actualites_del(request,id):
     actualite=Actualite.objects.get(id=int(id))
     actualite.delete()
-    messages.success(request,'Actualite Supprime avec succes')
+    dj_messages.success(request,'Actualite Supprime avec succes')
     return redirect('/actualite/')
+
+
 def baniere_actialite(request,id):
 
     if request.method == "POST":
@@ -26443,8 +8832,9 @@ def baniere_actialite(request,id):
         actualite.description= description
         actualite.intitule = intitule
         actualite.save()
-        messages.success(request,'Actualite Mise A Jour Avec Succes')
+        dj_messages.success(request,'Actualite Mise A Jour Avec Succes')
         return redirect('/actualite/')
+
 
 def facturation(request):
     template = "backup.html"
@@ -26457,18 +8847,15 @@ def facturation(request):
     data_element = DataElement.objects.all()
     context['data_element']=data_element
     return render(request,template,context)
-def add_master(request):
-    if request.method =="POST":
-        master_group = request.POST['master']
-        institution=request.POST['institution']
-        master_group = MasterGroupe.objects.create(nom=master_group,institution_id=institution)
-        master_group.save()
-        return redirect('/facturation/')
+
+
 def delete_master_groupe(request,id):
 
     delete_master_groupe=MasterGroupe.objects.get(id=int(id))
     delete_master_groupe.delete()
     return redirect('/facturation/')
+
+
 def add_master(request):
     if request.method =="POST":
         institution = request.POST['institution']
@@ -26477,10 +8864,14 @@ def add_master(request):
         master = Master.objects.create(nom=nom,institution_id=institution,master_groupe_id=master_grpe)
         master.save()
         return redirect('/facturation/')
+
+
 def delete_master(request,id):
     master = Master.objects.get(id=int(id))
     master.delete()
     return redirect('/facturation/')
+
+
 def add_master_element(request):
     if request.method == "POST":
         type = request.POST['type']
@@ -26501,6 +8892,8 @@ def add_master_element(request):
 
 
         return redirect('/facturation/')
+
+
 def add_nature(request,id):
     if request.method == "POST":
         nature = request.POST['nature']
@@ -26510,9 +8903,6 @@ def add_nature(request,id):
         nature_institution.save()
 
         return redirect('/configurations/')
-
-
-
 
 
 def configurations_admin(request):
@@ -26536,6 +8926,8 @@ def configurations_admin(request):
     context ['devise'] = devise
     context ['source_financement'] = SourceFinancement.objects.filter(institution = actual_institution.id)
     return render(request,template,context)
+
+
 def activ_cat(request,id):
     if request.method == "POST":
         categorie=True
@@ -26544,27 +8936,28 @@ def activ_cat(request,id):
         institution_id=Institution.objects.get(id=int(id))
         institution_id.categorie_op=categorie
         institution_id.save()
-        messages.success(request,'Categorisation Active avec Succes')
+        dj_messages.success(request,'Categorisation Active avec Succes')
         return redirect('/configurations_admin/')
 
 
-
-
-       
 def desactive_categorie(request,id):
     if request.method == "POST":
         categorie_id=Institution.objects.get(id=int(id))
         categorie=False
         categorie_id.categorie=categorie
         categorie_id.save()
-        messages.success(request,'Categorie Desactive')
+        dj_messages.success(request,'Categorie Desactive')
+
+
 def desactive_nature(request,id):
     if request.method == "POST":
         nature=Institution.objects.get(id=int(id))
         nature=False
         nature.nature=nature
         nature.save()
-        messages.success(request,'nature Desactive')
+        dj_messages.success(request,'nature Desactive')
+
+
 def api_count_operations_by_nature(request):
     context = basis(request)
     actual_institution = context['actual_institution'].id
@@ -26575,6 +8968,7 @@ def api_count_operations_by_nature(request):
     data_dict = {item['nature_operation__intitule']: item['count'] for item in data}
     #print("Données récupérées :", data_dict)
     return JsonResponse(data_dict)
+
 
 def api_count_operations_by_categorie(request):
     context = basis(request)
@@ -26587,94 +8981,9 @@ def api_count_operations_by_categorie(request):
     
     return JsonResponse(data_list, safe=False)
 
-import re
-from decimal import Decimal, InvalidOperation
-
-from django.contrib import messages
-from django.db import transaction as db_transaction
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
-
-# from .models import (Operation, Tache, DataSet, PeriodeOk, Structure, Personnel, NatureOperation,
-#                      CategorieOperation, IndicateurValeur, EntityType, Entity, SourceFinancement,
-#                      FinancementOperation, PersonnelConsulted, PersonnelInformed)
-# from .utils import basis, update_hierarchy_recursive
-
-
-def _decimal(valeur):
-    """'1 500 000,50' / '1500000.50' -> Decimal('1500000.50')"""
-    propre = re.sub(r'[^0-9,.]', '', str(valeur or '')).replace(',', '.')
-    if propre.count('.') > 1:                       # séparateurs de milliers éventuels
-        entier, _, dec = propre.rpartition('.')
-        propre = entier.replace('.', '') + '.' + dec
-    try:
-        return Decimal(propre) if propre else Decimal('0')
-    except InvalidOperation:
-        return Decimal('0')
-
 
 def _id_ou_none(valeur):
     return int(valeur) if str(valeur or '').isdigit() else None
-
-
-def file_duplik(request, id):
-    """Affiche le formulaire de modification d'une opération."""
-    template = 'operations_clone.html'
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    operation = get_object_or_404(Operation, id=int(id))
-    context['operation'] = operation
-
-    datasets = DataSet.objects.filter(m_institution=actual_institution)
-    operation_dataset = operation.dataset.all()
-    context.update({
-        'datasets': datasets,
-        'operation_dataset': operation_dataset,
-        'dataset_None_operation': datasets.exclude(id__in=operation_dataset.values_list('id', flat=True)),
-        'periode_ok': PeriodeOk.objects.distinct('annee', 'nom'),
-        'structure': Structure.objects.filter(institution=actual_institution),
-        'personne': Personnel.objects.filter(actual_institution=actual_institution),
-        'nature': NatureOperation.objects.all(),
-        'categorie_operation': CategorieOperation.objects.filter(institution=actual_institution),
-    })
-
-    # Consultés / informés actuels (tables PersonnelConsulted / PersonnelInformed)
-    consulted_ids = list(PersonnelConsulted.objects.filter(operation=operation, consulted__isnull=False)
-                         .values_list('consulted_id', flat=True))
-    informed_ids = list(PersonnelInformed.objects.filter(operation=operation, informed__isnull=False)
-                        .values_list('informed_id', flat=True))
-    # Compatibilité : anciens champs simples sur Operation
-    if not consulted_ids and operation.consulted_id:
-        consulted_ids = [operation.consulted_id]
-    if not informed_ids and operation.informed_id:
-        informed_ids = [operation.informed_id]
-    context['consulted_ids'] = consulted_ids
-    context['informed_ids'] = informed_ids
-
-    maintenant = timezone.now().date()
-    context['operations_delay'] = Operation.objects.filter(
-        date_echeance__lt=maintenant, m_institution=actual_institution, etat=0).count()
-    context['transaction_delay'] = IndicateurValeur.objects.filter(
-        institution_id=actual_institution, date_enregistrement__lt=maintenant, etat_echeance=False).count()
-
-    task_entity_types = EntityType.objects.filter(
-        is_tache=True, insitutionentities__m_institution=actual_institution).distinct()
-    context['task_entity_types'] = task_entity_types
-    context['task_entities'] = Entity.objects.filter(m_type_entity__in=task_entity_types).select_related('m_type_entity')
-
-    # Financement : toutes les sources + montants déjà attribués
-    dict_finances = {f.source_financement_id: f.montant_attribue
-                     for f in FinancementOperation.objects.filter(operation=operation)}
-    context['finances_globales'] = [{
-        'id': source.id,
-        'nom': source.nom,
-        'montant': dict_finances.get(source.id) or 0,
-        'montant_input': format(dict_finances[source.id], '.2f') if dict_finances.get(source.id) else '',  # non localisé
-        'is_linked': source.id in dict_finances,
-    } for source in SourceFinancement.objects.filter(institution=actual_institution)]
-
-    return render(request, template, context)
 
 
 def add_cat_nat(request, id):
@@ -26684,7 +8993,7 @@ def add_cat_nat(request, id):
     retour_origine = f'/taches/{tache_id_origine}/' if tache_id_origine else '/'
 
     if getattr(operation, 'is_locked', False):
-        messages.error(request, "Opération verrouillée : modification impossible.")
+        dj_messages.error(request, "Opération verrouillée : modification impossible.")
         return redirect(retour_origine)
 
     if request.method != "POST":
@@ -26763,18 +9072,16 @@ def add_cat_nat(request, id):
                 if ancienne_tache and ancienne_tache.id != instance_tache.id:
                     update_hierarchy_recursive(ancienne_tache)
 
-        messages.success(request, "L'opération a été mise à jour avec succès.")
+        dj_messages.success(request, "L'opération a été mise à jour avec succès.")
         return redirect(f'/taches/{instance_tache.id}/')
 
     except Exception as e:
         import traceback
         print(traceback.format_exc())
-        messages.error(request, f"Erreur technique : {e}")
+        dj_messages.error(request, f"Erreur technique : {e}")
         return redirect(retour_origine)
 
-# Fonction utilitaire en dehors de la vue
-from django.db.models import Sum
-from decimal import Decimal
+
 def update_hierarchy_recursive(entity):
     """
     Recalcule le montant total de l'entité en sommant ses opérations 
@@ -26803,6 +9110,8 @@ def update_hierarchy_recursive(entity):
     parents = EntityHierachie.objects.filter(m_sub_entity=entity)
     for rel in parents:
         update_hierarchy_recursive(rel.m_sup_entity)
+
+
 def count_attente_operation(request):
     context = basis(request)
     actual_institution = context['actual_institution'].id
@@ -26810,13 +9119,6 @@ def count_attente_operation(request):
 
     attente = Operation.objects.filter(m_institution_id=actual_institution, etat="1").count()
     return JsonResponse({'attente': attente})
-
-
-
-
-from openpyxl import load_workbook
-from django.shortcuts import render, redirect
-from django.contrib import messages
 
 
 def activ_form(request,id):
@@ -26827,8 +9129,10 @@ def activ_form(request,id):
         institution.formulaire=formulaire
 
         institution.save()
-        messages.success(request,'Formulaire Active')
+        dj_messages.success(request,'Formulaire Active')
         return redirect('/configurations_admin/')
+
+
 def add_sous_actualite(request):
     if request.method == "POST":
 
@@ -26843,20 +9147,15 @@ def add_sous_actualite(request):
         documents = request.FILES.get('documents', None)
         sous_actualite = SousActualite.objects.create(institution_id = institution,actualite_id=actualite,intitule=intitule,description=description,photos=photos,documents=documents)
         sous_actualite.save()
-        messages.success(request,'sous-Actualite Ajoute Avec Succes')
+        dj_messages.success(request,'sous-Actualite Ajoute Avec Succes')
         return redirect('/actualite/')
+
+
 def delete_sous_actualite(request,id):
     sous_actualite=SousActualite.objects.get(id=int(id))
     sous_actualite.delete()
-    messages.success(request,'Sous-Actualite retiré Avec Succes!')
+    dj_messages.success(request,'Sous-Actualite retiré Avec Succes!')
     return redirect('/actualite/')
-
-
-
-from django.http import JsonResponse
-from django.core.exceptions import ObjectDoesNotExist
-
-
 
 
 def get_dataset(request, dataset_id):
@@ -26870,6 +9169,7 @@ def get_dataset(request, dataset_id):
     except DataSet.DoesNotExist:
         return JsonResponse({'error': 'Dataset not found'}, status=404)
 
+
 def edit_baniere_institution(request):
     baniere = request.POST['baniere']
     institution_id = request.POST.get('institution')
@@ -26878,8 +9178,10 @@ def edit_baniere_institution(request):
         institution = Institution.objects.get(id = institution_id)
         institution.baniere_id = baniere
         institution.save()
-        messages.success(request,'Baniere Associee Avec Succes!')
+        dj_messages.success(request,'Baniere Associee Avec Succes!')
         return redirect('/institution/')
+
+
 def actual(request,id):
     context = basis(request)
     actualite = Actualite.objects.filter(institution__baniere_id = id )
@@ -26891,6 +9193,8 @@ def actual(request,id):
     context['sousactualite'] = sousactualite
     template = "presentation_specific.html"
     return render(request, template, context)
+
+
 def edit_sous_actualite(request,id):
     template ="edit_sous_actuality.html"
     context = basis(request)
@@ -26902,6 +9206,8 @@ def edit_sous_actualite(request,id):
     context['institution'] = institution
 
     return render(request,template,context)
+
+
 def update_sous_actuality(request,id):
     if request.method == "POST":
         intitule = request.POST['intitule']
@@ -26913,15 +9219,17 @@ def update_sous_actuality(request,id):
         sous_actualite.description = description
         sous_actualite.institution_id = institution
         sous_actualite.save()
-        messages.success(request,'mise A Jour Effectuée')
+        dj_messages.success(request,'mise A Jour Effectuée')
         return redirect('/actualite/')
+
+
 def edit_baniere(request,id):
     template = "edit_baniere.html"
     context = basis(request)
     baniere = Baniere.objects.get(id = int(id))
     context['baniere'] = baniere
     return render(request,template,context)
-import os
+
 
 def edit_baniere_up(request, id):
     baniere = get_object_or_404(Baniere, id=int(id))
@@ -26934,7 +9242,7 @@ def edit_baniere_up(request, id):
                     os.remove(baniere.logo.path)
                 except FileNotFoundError:
                     # Journalisez l'erreur ou gérez-la selon vos besoins
-                    messages.error(request, "Le fichier logo existant n'a pas pu être supprimé.")
+                    dj_messages.error(request, "Le fichier logo existant n'a pas pu être supprimé.")
 
             # Mettre à jour le logo
             baniere.logo = request.FILES['logo']
@@ -26943,17 +9251,19 @@ def edit_baniere_up(request, id):
         baniere.nom = request.POST.get('nom', '')
         baniere.save()
 
-        messages.success(request, "Mise à jour réalisée avec succès !")
+        dj_messages.success(request, "Mise à jour réalisée avec succès !")
         return redirect('/institution/')
 
     return redirect('/institution/')
+
+
 def delete_nature(request, id):
 
 
     try:
         nature = get_object_or_404(NatureOperation, id=int(id))
         nature.delete()
-        messages.success(request, 'Nature Retirée avec succès !')
+        dj_messages.success(request, 'Nature Retirée avec succès !')
         return JsonResponse({'message': 'Suppression réussie'}, status=200)
 
     except ValueError:
@@ -26961,23 +9271,31 @@ def delete_nature(request, id):
         return JsonResponse({'message': 'ID de ressource invalide.'}, status=400)
     
     return HttpResponse("Méthode non autorisée.", status=405)
+
+
 def delete_categorie(request,id):
     categorie = CategorieOperation.objects.get(id=int(id))
     categorie.delete()
-    messages.success(request,'Categorie Retiré Avec Succes !')
+    dj_messages.success(request,'Categorie Retiré Avec Succes !')
     return redirect('/configurations_admin/')
+
+
 def update_categorie(request,id):
     context=basis(request)
     template = "edit_categorie.html"
     categorie = CategorieOperation.objects.get(id=int(id))
     context['categorie']=categorie
     return render(request,template,context)
+
+
 def edit_natures(request,id):
     context=basis(request)
     template = "edit_nature.html"
     nature = NatureOperation.objects.get(id=int(id))
     context['nature']=nature
     return render(request,template,context)
+
+
 def edit_nature_up(request,id):
 
     if request.method == "POST":
@@ -26987,8 +9305,10 @@ def edit_nature_up(request,id):
 
         nature.save()
 
-        messages.success(request,'Mise A Jour Effectuée')
+        dj_messages.success(request,'Mise A Jour Effectuée')
         return redirect('/configurations_admin/')
+
+
 def edit_categorie_up(request,id):
 
     if request.method == "POST":
@@ -26998,8 +9318,10 @@ def edit_categorie_up(request,id):
 
         categorie.save()
 
-        messages.success(request,'Mise A Jour Effectuée')
+        dj_messages.success(request,'Mise A Jour Effectuée')
         return redirect('/configurations_admin/')
+
+
 def add_information_actualite(request,id):
     template = "add_informations.html"
     context=basis(request)
@@ -27012,6 +9334,7 @@ def add_information_actualite(request,id):
     sous_actualite = SousActualite.objects.all()
     context['sous_actualite'] = sous_actualite
     return render(request,template,context)
+
 
 def add_information_data(request, id):
     actualite = get_object_or_404(Actualite, pk=int(id))  # Utilisation de get_object_or_404 pour éviter des erreurs si l'actualite n'existe pas
@@ -27026,7 +9349,7 @@ def add_information_data(request, id):
 
         # Vous pouvez également vérifier si les champs requis sont remplis
         if not intitule or not description:
-            messages.error(request, 'L\'intitule et la description sont requis.')
+            dj_messages.error(request, 'L\'intitule et la description sont requis.')
             return redirect('/actualite/')  # Redirigez vers la même page ou une autre, si vous le souhaitez
 
         # Créer et sauvegarder une nouvelle instance de SousActualite
@@ -27040,11 +9363,12 @@ def add_information_data(request, id):
         )
         sous_actualite.save()
 
-        messages.success(request, 'Sous Actualité Sauvegardé')
+        dj_messages.success(request, 'Sous Actualité Sauvegardé')
         return redirect('/actualite/')
 
     # Si c'est une requête GET, vous pouvez renvoyer un formulaire (non inclus ici)
     return redirect('/actualite/')  # Optionnel, selon votre logique d'application
+
 
 def get_dataset_accountable(request, id):
     try:
@@ -27057,7 +9381,7 @@ def get_dataset_accountable(request, id):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
-from django.http import JsonResponse
+
 def load_data(request, structure_id, periode_id):
     try:
         champs = {f.name for f in DSet_DElt._meta.get_fields()}
@@ -27103,18 +9427,8 @@ def load_data(request, structure_id, periode_id):
     except Exception as e:
         logger.exception("Erreur load_data")
         return JsonResponse({'error': 'Chargement impossible.'}, status=500)
-from django.core.exceptions import ObjectDoesNotExist
-import json
-import json
 
-from django.contrib import messages
 
-from django.db import transaction
-from django.db import transaction, models
-from django.db.models import Sum
-from django.utils import timezone
-from .models import DSet_DElt, DataElement, PeriodeOk
-from .valeurs import normaliser, ValeurInvalide
 def run_aggregation_engine(data_element_id, structure_id, periode_id):
     """
     Moteur d'agrégation OPERA+ (Logique DHIS2).
@@ -27158,15 +9472,7 @@ def run_aggregation_engine(data_element_id, structure_id, periode_id):
 
     except Exception as e:
         return False, str(e)
-# ======================================================================
-#  save_value : à coller dans ctn_bpf/views.py à la place de l'actuelle
-#  Imports à ajouter en haut de views.py (s'ils n'y sont pas déjà) :
-#
-#     import json
-#     from django.http import JsonResponse
-#     from django.db import transaction as db_transaction
-#     from .valeurs import normaliser, ValeurInvalide
-# ======================================================================
+
 
 # Colonnes réellement présentes dans DSet_DElt (valeur_json est facultative)
 _CHAMPS_DSET = None
@@ -27347,21 +9653,23 @@ def save_value(request):
         msg = _texte_recu(recu)
         if ajax:
             return JsonResponse({'ok': True, 'message': msg, 'recu': recu})
-        messages.success(request, msg)
+        dj_messages.success(request, msg)
         for x in recu['ignorees']:
-            messages.warning(request, f"Non enregistré : {x['nom']} ({x['raison']})")
+            dj_messages.warning(request, f"Non enregistré : {x['nom']} ({x['raison']})")
 
     except ValeurInvalide as e:                           # erreur de saisie : message clair pour l'agent
         if ajax:
             return JsonResponse({'ok': False, 'error': str(e)}, status=400)
-        messages.error(request, str(e))
+        dj_messages.error(request, str(e))
     except Exception as e:                                # erreur technique : détail dans les logs
         logger.exception("Erreur lors de la sauvegarde")
         if ajax:
             return JsonResponse({'ok': False, 'error': "Erreur du serveur pendant l'enregistrement. Réessayez ; si cela persiste, prévenez l'administrateur."}, status=500)
-        messages.error(request, f"Une erreur est survenue : {e}")
+        dj_messages.error(request, f"Une erreur est survenue : {e}")
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def add_periode(request):
     if request.method == "POST":
         try:
@@ -27372,7 +9680,7 @@ def add_periode(request):
             nicename = request.POST.get('nicename')
             # Vérifiez si tous les champs sont remplis
             if not all([nom, annee, periode, numero]):
-                messages.error(request, 'Renseignez tous les champs obligatoires.')
+                dj_messages.error(request, 'Renseignez tous les champs obligatoires.')
                 return redirect('/configurations_admin/')
 
             # Créez l'objet
@@ -27387,18 +9695,21 @@ def add_periode(request):
 
             )
 
-            messages.success(request, 'Période renseignée avec succès!')
+            dj_messages.success(request, 'Période renseignée avec succès!')
 
         except Exception as e:
-            messages.error(request, f'Erreur lors de l\'ajout de la période: {str(e)}')
+            dj_messages.error(request, f'Erreur lors de l\'ajout de la période: {str(e)}')
             return redirect('/configurations_admin/')
 
     return redirect('/configurations_admin/')
+
+
 def delete_periode(request,id):
     periodeok = PeriodeOk.objects.get(id=int(id))
     periodeok.delete()
-    messages.success(request,'Periode Retiré Avec Succes!')
+    dj_messages.success(request,'Periode Retiré Avec Succes!')
     return redirect('/configurations_admin/')
+
 
 def invoice_district(request):
     inherited_structures = []  # Initialiser la liste pour éviter les erreurs si la méthode n'est pas POST
@@ -27453,6 +9764,8 @@ def invoice_district(request):
             return None  # Handle PDF generation errors
 
     return None  # If no errors occur but no PDF is generated
+
+
 def search_period_id(request, id):
     # 1. Récupérer le dataset actuel
     dataset = get_object_or_404(DataSet, id=id)
@@ -27471,6 +9784,7 @@ def search_period_id(request, id):
     
     return JsonResponse(list(periodes_ok), safe=False)
 
+
 def checkout(request, slug):
     package = Package.objects.get(slug=slug)
     mode_paiement = ModePaiement.objects.all()
@@ -27488,10 +9802,10 @@ def add_nature_indicateur(request):
             libelle = request.POST['libelle']
             save_nature = NatureIndicateur.objects.create(libelle=libelle)
             save_nature.save()
-            messages.success(request,'Enregistrement Reussi')
+            dj_messages.success(request,'Enregistrement Reussi')
             return redirect('/evaluer/0/')
         except Exception as e:
-            messages.error(request,'Une Erreur est survenue')
+            dj_messages.error(request,'Une Erreur est survenue')
             return redirect('/evaluer/0/')
     return redirect(request.META.get('HTTP_REFERER','/'))
 
@@ -27512,19 +9826,19 @@ def data_sets_duplicate(request, id):
         # Save the duplicated instance
         save_duplicate.save()
 
-        messages.success(request, 'Duplication réussie')  # Success message
+        dj_messages.success(request, 'Duplication réussie')  # Success message
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
     except DataSet.DoesNotExist:
-        messages.error(request, 'Le jeu de données demandé n\'existe pas.')
+        dj_messages.error(request, 'Le jeu de données demandé n\'existe pas.')
         # print(f'Dataset with id {id} does not exist.')
     except Exception as e:
-        messages.error(request, f'une erreur est survenue: {e}')
+        dj_messages.error(request, f'une erreur est survenue: {e}')
         # print(f'Error occurred: {e}')
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
-from django.views.decorators.http import require_POST
+
 @require_POST
 def delete_selected_operations(request):
     if request.method == 'POST':
@@ -27536,21 +9850,21 @@ def delete_selected_operations(request):
                     int(operation_id)  # Check if ID is an integer
                     selected_ids.append(int(operation_id))
                 except ValueError:
-                    messages.warning(request, 'Une erreur est survenue : ID invalide.')
+                    dj_messages.warning(request, 'Une erreur est survenue : ID invalide.')
                     return redirect(request.META.get('HTTP_REFERER', '/'))
 
             # Confirm deletion (example using JavaScript)
             if not selected_ids:
-                messages.warning(request, 'Aucune opération sélectionnée.')
+                dj_messages.warning(request, 'Aucune opération sélectionnée.')
                 return redirect(request.META.get('HTTP_REFERER', '/'))
             # ... (implement confirmation using JavaScript, if desired)
 
             Operation.objects.filter(pk__in=selected_ids).delete()
-            messages.success(request, 'Suppression réussie.')
+            dj_messages.success(request, 'Suppression réussie.')
         except Exception as e:
-            messages.error(request, f'Une erreur est survenue : {e}')
+            dj_messages.error(request, f'Une erreur est survenue : {e}')
     return redirect(request.META.get('HTTP_REFERER', '/'))
-from django.db.models import Sum
+
 
 def view_reult(request, id):
     context = basis(request)  # Assurez-vous que cette fonction existe et est correcte.
@@ -27568,7 +9882,7 @@ def view_reult(request, id):
     context['total'] = total
     return render(request, template, context)
 
-from django.views.decorators.csrf import csrf_exempt
+
 @csrf_exempt  # Note: À utiliser avec précaution; vérifiez que vous utilisez le CSRF token dans vos requêtes AJAX pour la sécurité
 def toggle_public(request):
     if request.method == 'POST':
@@ -27584,6 +9898,8 @@ def toggle_public(request):
             response_data = {'success': False, 'error': 'Actualité introuvable'}
 
         return JsonResponse(response_data)
+
+
 def delete_institution(request, id):
     context = basis(request)
     actual_institution_id = context['actual_institution'].id
@@ -27596,7 +9912,7 @@ def delete_institution(request, id):
     # else:
     institution = get_object_or_404(Institution, id=int(id))
     institution.delete()
-    messages.success(request, 'Suppression réussie.')
+    dj_messages.success(request, 'Suppression réussie.')
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
@@ -27626,6 +9942,8 @@ def dataset_load(request,operation_id, id):
     context['periode_ok'] = periode_ok
     context['structure_s'] = structure_s
     return render(request, template, context)
+
+
 def loaddata_set(request,id,operation_id):
     context = basis(request)  # Supposons que cette fonction setup le contexte de base
     template = 'load_accountable.html'
@@ -27652,12 +9970,12 @@ def loaddata_set(request,id,operation_id):
     context['structure_s'] = structure_s
     return render(request, template, context)
 
+
 def calendar(request):
     template ='calendar.html'
     context=basis(request)
     return render(request,template,context)
 
-from django.http import JsonResponse
 
 def get_operations(request):
     # Récupérer les opérations avec le nom du personnel grâce à select_related
@@ -27674,8 +9992,6 @@ def get_operations(request):
         operation['nom_personne'] = operation.pop('personnel__nom')  # Récupérer le nom du personnel et le remplacer sous une nouvelle clé
 
     return JsonResponse(operations_list, safe=False)
-
-
 
 
 def file_duplik(request, id):
@@ -27772,7 +10088,6 @@ def grub_form(request,id):
     return render(request,template,context)
 
 
-
 def gantt_planification(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -27851,10 +10166,6 @@ def gantt(request):
     return render(request, template, context)
 
 
-from django.shortcuts import get_object_or_404, redirect
-from django.contrib import messages
-from .models import Structure, Operation, IndicateurValeur
-
 def line_delete_structure(request, id):
     # 1. Récupération de l'objet
     structure = get_object_or_404(Structure, id=int(id))
@@ -27875,7 +10186,7 @@ def line_delete_structure(request, id):
         has_children = Structure.objects.filter(parent=structure).exists()
         if has_children:
             can_delete = False
-            messages.error(
+            dj_messages.error(
                 request, 
                 f"'{structure.nom}' ne peut pas être supprimée car elle est le parent d'autres sous-structures."
             )
@@ -27885,9 +10196,9 @@ def line_delete_structure(request, id):
     if can_delete:
         nom_structure = structure.nom  # Sauvegarde du nom avant suppression
         structure.delete()
-        messages.success(request, f"La structure '{nom_structure}' a été supprimée avec succès.")
+        dj_messages.success(request, f"La structure '{nom_structure}' a été supprimée avec succès.")
     else:
-        messages.error(
+        dj_messages.error(
             request, 
             f"Impossible de supprimer '{structure.nom}' : elle est liée à des opérations ou des valeurs d'indicateurs."
         )
@@ -27911,20 +10222,6 @@ def forms_data(request):
     template ='forms_data.html'
     return render(request,template,context)
 
-# from django.utils import translation
-# from django.shortcuts import redirect
-
-# LANGUAGE_SESSION_KEY = 'django_language'  # Définir la clé de session manuellement
-
-# def set_language(request):
-#     user_language = request.GET.get('lang', 'fr')
-#     print(f"Langue sélectionnée : {user_language}")  # Pour le débogage
-#     if user_language:
-#         translation.activate(user_language)
-#         request.session[LANGUAGE_SESSION_KEY] = user_language  # Utiliser la clé définie
-#     return JsonResponse(user_language)
-
-
 
 def delete_indicateur(request, id):
     try:
@@ -27943,49 +10240,15 @@ def delete_indicateur(request, id):
 
         if can_delete:
             indicateur.delete()
-            messages.success(request, 'Suppression réussie')
+            dj_messages.success(request, 'Suppression réussie')
         else:
-            messages.info(request, 'Désolé, vous ne pouvez pas supprimer cet indicateur car il est lié à une entité')
+            dj_messages.info(request, 'Désolé, vous ne pouvez pas supprimer cet indicateur car il est lié à une entité')
 
     except Indicateur.DoesNotExist:
-        messages.warning(request, 'L\'indicateur demandé n\'existe pas')
+        dj_messages.warning(request, 'L\'indicateur demandé n\'existe pas')
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
-def add_groupe_indicateur(request):
-    if request.method == 'POST':
-        try:
-            libelle = request.POST['libelle']
-
-            save_groupe_indicateur= GroupeIndicateur.objects.create(
-                libelle=libelle
-            )
-
-            save_groupe_indicateur.save()
-            messages.success(request,'Enregistrement Reussie')
-            return redirect(request.META.get('HTTP_REFERER','/'))
-        except Exception as e:
-            messages.error(request,f'Erreur Survenue: {e}')
-
-    return redirect(request.META.get('HTTP_REFERER','/'))
-
-
-# def add_masters_indicateur(request):
-#     if request.method == 'POST':
-#         try:
-#             libelle = request.POST['libelle']
-
-#             save_masters_indicateur= MasterIndicateur.objects.create(
-#                 libelle=libelle
-#             )
-
-#             save_masters_indicateur.save()
-#             messages.success(request,'Enregistrement Reussie')
-#             return redirect(request.META.get('HTTP_REFERER','/'))
-#         except Exception as e:
-#             messages.error(request,f'Erreur Survenue: {e}')
-
-#     return redirect(request.META.get('HTTP_REFERER','/'))
 
 def Associer_groupe_indicateur(request,id):
     context=basis(request)
@@ -28000,27 +10263,6 @@ def Associer_groupe_indicateur(request,id):
     context['groupe_indicateur'] = groupe_indicateur
     context['groupe_indicateur_not_exists'] = groupe_indicateur_not_exists
     return render(request,template,context)
-
-from django.core.paginator import Paginator # Import indispensable
-
-def analyse_data_indicateur(request, id):
-    context = basis(request)
-    indicateur = Indicateur.objects.get(id=int(id))
-    
-    # On récupère tous les objets (sans le slice [:50])
-    valeurs_list = IndicateurValeur.objects.filter(indicateur=indicateur).order_by('-id') 
-
-    # Configuration du Paginator : 10 éléments par page
-    paginator = Paginator(valeurs_list, 10) 
-    
-    # On récupère le numéro de la page depuis l'URL (ex: ?page=2)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
-
-    context['indicateur'] = indicateur
-    context['indicateurvaleur'] = page_obj  # On envoie l'objet page_obj au template
-    
-    return render(request, 'analysis.html', context)
 
 
 def duplicate_dataset(request, id):
@@ -28092,13 +10334,11 @@ def duplicate_form(request):
 
         # Sauvegarde de l'objet DataSet avec ses relations
         dS.save()
-        messages.success(request,'Duplication Reussie')
+        dj_messages.success(request,'Duplication Reussie')
 
         # Redirection vers une URL définie
         return redirect('/configurations_admin/')  # Remplacez 'response_url' par une URL ou un nom d'URL réel
 
-    # Si la méthode n'est pas POST, vous pourriez retourner une page ou un formulaire
-    # return render(request, 'template_name.html', context)
 
 def add_groupe_structure(request):
     if request.method == 'POST':
@@ -28113,11 +10353,12 @@ def add_groupe_structure(request):
             save_groupe_structure.save()
             for structures in structure:
                 save_groupe_structure.structure.add(structures)
-            messages.success(request,'Enregistrement Reussie')
+            dj_messages.success(request,'Enregistrement Reussie')
             return redirect(request.META.get('HTTP_REFERER','/'))
         except Exception as e:
-            messages.error(request, f'Erreur Survenue: {e}')
+            dj_messages.error(request, f'Erreur Survenue: {e}')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def data_element_group(request):
     template ='group_dataelement.html'
@@ -28129,6 +10370,7 @@ def data_element_group(request):
     context['save_groupe_dataelement']=save_groupe_dataelement
     return render(request,template,context)
 
+
 def add_groupe_dataelement(request):
     if request.method == 'POST':
         try:
@@ -28137,16 +10379,13 @@ def add_groupe_dataelement(request):
             save_groupe_dataelement = GroupeElement.objects.create(
                 nom=nom
             )
-            save_groupe_dataelementsave()
-            messages.success(request,'Enregistrement Reussi')
+            save_groupe_dataelement.save()
+            dj_messages.success(request,'Enregistrement Reussi')
             return redirect(request.META.get('HTTP_REFERER','/'))
         except Exception as e:
-            messages.error(request,f'Erreur Survenue:{e}')
+            dj_messages.error(request,f'Erreur Survenue:{e}')
     return redirect(request.META.get('HTTP_REFERER','/'))
-from django.http import JsonResponse
-from django.contrib import messages
-from django.shortcuts import redirect
-from .models import GroupeElement, DataElement  # Adjust the import according to your project structure
+
 
 def add_all_group(request):
     if request.method == 'POST':
@@ -28155,7 +10394,7 @@ def add_all_group(request):
             groupe_name = request.POST.get('nom', '').strip()  # Use get to avoid KeyError
 
             if not groupe_name:
-                messages.error(request, 'Group name cannot be empty.')  # Handle empty group name
+                dj_messages.error(request, 'Group name cannot be empty.')  # Handle empty group name
                 return JsonResponse({'status': 'error', 'message': 'Group name cannot be empty.'}, status=400)
 
             # Create a new group
@@ -28167,15 +10406,17 @@ def add_all_group(request):
                     instance_dataelement = DataElement.objects.get(id=int(element_id))  # Retrieve the DataElement instance
                     save_groupe_data_element.element.add(instance_dataelement)  # Add instance to the group
                 except DataElement.DoesNotExist:
-                    messages.error(request, f'DataElement with ID {element_id} does not exist.')  # Log missing elements
+                    dj_messages.error(request, f'DataElement with ID {element_id} does not exist.')  # Log missing elements
 
-            messages.success(request, 'Enregistrement Réussi')  # Success message
+            dj_messages.success(request, 'Enregistrement Réussi')  # Success message
             # return JsonResponse({'status': 'success', 'dataelement': dataelement_ids})
 
         except Exception as e:
-            messages.error(request, f'Erreur Survenue: {e}')  # Display error message
+            dj_messages.error(request, f'Erreur Survenue: {e}')  # Display error message
             return JsonResponse({'status': 'error', 'message': str(e)}, status=500)  # Return error response
         return redirect(request.META.get('HTTP_REFERER','/'))
+
+
 def list_element(request,id):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -28192,6 +10433,8 @@ def list_element(request,id):
     template ='list_all_element_group.html'
 
     return render(request,template,context)
+
+
 def add_all_group_indicateur(request):
     if request.method == 'POST':
         try:
@@ -28203,10 +10446,12 @@ def add_all_group_indicateur(request):
             for indicateurs in indicateur:
                 indicator = Indicateur.objects.get(id=int(indicateurs))
                 save_groupe_indicateur.indicateur.add(indicator)
-            messages.success(request,'Enregistrement Reussi')
+            dj_messages.success(request,'Enregistrement Reussi')
         except Exception as e:
-            messages.error(request,f'Erreur Survenue:{e}')
+            dj_messages.error(request,f'Erreur Survenue:{e}')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
+
 def list_indicator_group(request,id):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -28220,6 +10465,8 @@ def list_indicator_group(request,id):
     un_linked_indicateur = indicateur.exclude(id__in=linkend_indicateur.values_list('id',flat=True))
     context['un_linked_indicateur'] = un_linked_indicateur
     return render(request,template,context)
+
+
 def indicator_group(request):
     template ='indicator_group.html'
     context = basis(request)
@@ -28229,27 +10476,32 @@ def indicator_group(request):
     context['groupe_indicateur'] = groupe_indicateur
     context['indicateur'] = indicateur
     return render(request,template,context)
+
+
 def delete_group_indicator(request,id):
     groupe_indicateur = GroupeIndicateur.objects.get(id=int(id))
     if groupe_indicateur.indicateur.exists():
-        messages.info(request,'Ce Groupe Ne Peut Etre Retire Car Contient Des Indicateurs')
+        dj_messages.info(request,'Ce Groupe Ne Peut Etre Retire Car Contient Des Indicateurs')
     else:
         groupe_indicateur.delete()
-        messages.success(request,'Indicateur Retire Avec Succes')
+        dj_messages.success(request,'Indicateur Retire Avec Succes')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
+
 def delete_groupe_element(request,id):
     groupe_element = GroupeElement.objects.get(id=int(id))
     if groupe_element.element.exists():
-        messages.info(request,'Ce Groupe Ne Peut Retire')
+        dj_messages.info(request,'Ce Groupe Ne Peut Retire')
     else:
         groupe_element.delete()
-        messages.success(request,'Groupe Retire Avec Succes')
+        dj_messages.success(request,'Groupe Retire Avec Succes')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def dataelt(request,id):
     data_element = DataElement.objects.get(id=int(id))
     data_element.delete()
-    messages.success(request,'Supression Reussi')
+    dj_messages.success(request,'Supression Reussi')
     return redirect(request.META.get('HTTP_REFERER','/'))
 
 
@@ -28260,11 +10512,12 @@ def add_groupe_indicateur(request):
 
             save_groupe_indicateur = GroupeIndicateur.objects.create(libelle=nom)
             save_groupe_indicateur.save()
-            messages.success(request,'Enregistrement Reussi')
+            dj_messages.success(request,'Enregistrement Reussi')
             return redirect(request.META.get('HTTP_REFERER','/'))
         except Exception as e:
-            messages.error(request,f'erreur Suvenue:{e}')
+            dj_messages.error(request,f'erreur Suvenue:{e}')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def groupe_structure(request):
     template = 'groupe_structure.html'
@@ -28292,6 +10545,7 @@ def groupe_structure(request):
 
     return render(request, template, context)
 
+
 def add_forms(request,id):
     context= basis(request)
     entities = InsitutionEntities.objects.get(id=int(id))
@@ -28313,8 +10567,6 @@ def add_forms(request,id):
 
     return render(request,template,context)
 
-from django.contrib import messages
-from django.shortcuts import redirect, get_object_or_404
 
 def add_dataset_institution(request, id):
     if request.method == 'POST':
@@ -28330,10 +10582,10 @@ def add_dataset_institution(request, id):
             for dataset_id in dataset_ids:
                 dataset_entities.dataset.add(dataset_id)  # Add dataset using id directly
 
-            messages.success(request, 'Formulaire Associe Avec Succes')
+            dj_messages.success(request, 'Formulaire Associe Avec Succes')
         except Exception as e:
 
-            messages.error(request, 'Une erreur s\'est produite lors de l\'ajout des datasets.')
+            dj_messages.error(request, 'Une erreur s\'est produite lors de l\'ajout des datasets.')
 
         # Redirect the user back to the referring page
         return redirect(request.META.get('HTTP_REFERER', '/'))
@@ -28349,14 +10601,16 @@ def delete_entities(request,id):
 
     for all_of_fames in all_models:
         if all_of_fames.objects.filter(m_sup_entity=entities).exists():
-            messages.info(request,'Cette Entite Ne Peut Etre Retire')
+            dj_messages.info(request,'Cette Entite Ne Peut Etre Retire')
 
             return redirect(request.META.get('HTTP_REFERER','/'))
 
         else:
             entities.delete()
-            messages.success(request,'Entite Retire Avec Succes')
+            dj_messages.success(request,'Entite Retire Avec Succes')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
+
 def delete_entities_operations(request, id):
     entities = Entity.objects.get(id=int(id))
 
@@ -28364,14 +10618,16 @@ def delete_entities_operations(request, id):
 
     for all_of_fames in all_models:
         if all_of_fames.objects.filter(tache_id=entities).exists():
-            messages.info(request,'Cette Entite Ne Peut Etre Retire')
+            dj_messages.info(request,'Cette Entite Ne Peut Etre Retire')
 
             return redirect(request.META.get('HTTP_REFERER','/'))
 
         else:
             entities.delete()
-            messages.success(request,'Entite Retire Avec Succes')
+            dj_messages.success(request,'Entite Retire Avec Succes')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
+
 def add_level(request):
     if request.method == 'POST':
         try:
@@ -28394,9 +10650,9 @@ def add_level(request):
             )
             level.save()
             
-            messages.success(request, f"Le niveau '{nom}' a été configuré avec succès.")
+            dj_messages.success(request, f"Le niveau '{nom}' a été configuré avec succès.")
         except Exception as e:
-            messages.error(request, f"Erreur lors de la configuration du niveau : {e}")
+            dj_messages.error(request, f"Erreur lors de la configuration du niveau : {e}")
             
     return redirect('/structures/')
 
@@ -28409,6 +10665,7 @@ def edit_periode(request,id):
     periodicite = Periode.objects.all()
     context['periodicite'] = periodicite
     return render(request,template,context)
+
 
 def edition_periode(request, id):
     periode = get_object_or_404(PeriodeOk, id=id)
@@ -28427,14 +10684,15 @@ def edition_periode(request, id):
 
             periode.save()
 
-            messages.success(request, "Édition réussie")
+            dj_messages.success(request, "Édition réussie")
             return redirect('/configurations_admin/')
 
         except Exception as e:
-            messages.error(request, f"Erreur survenue : {e}")
+            dj_messages.error(request, f"Erreur survenue : {e}")
             return redirect('/configurations_admin/')
 
     return redirect('/configurations_admin/')
+
 
 def roles_personnels(request):
     context=basis(request)
@@ -28453,18 +10711,20 @@ def add_sou_rubrique(request,id):
     context['rubrique'] = rubrique
     return render(request,template,context)
 
+
 def deleted_personnel(request,id):
     personnel = Personnel.objects.get(id=int(id))
     all_models = [Operation]
     for all_of_fames in all_models:
         if all_of_fames.objects.filter(personnel=personnel).exists():
-            messages.info(request,'Imposible de supprimer ce personnel car contient des operations')
+            dj_messages.info(request,'Imposible de supprimer ce personnel car contient des operations')
             return redirect(request.META.get('HTTP_REFERER','/'))
         else:
             personnel.delete()
 
-            messages.success(request,'Personnel Retire Avec Succes')
+            dj_messages.success(request,'Personnel Retire Avec Succes')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def calculators_operations(request):
     if request.method == 'POST':
@@ -28507,22 +10767,6 @@ def calculators_operations(request):
 
     return JsonResponse({'error': 'Invalid request method'}, status=405)
 
-from datetime import timedelta
-
-# def calcul_promptitude(request):
-#     context = basis(request)
-#     actual_institution = context['actual_institution']
-#     operations = Operation.objects.filter(m_institution=actual_institution)
-
-#     durations = []
-#     for operation in operations:
-#         if operation.date_echeance and operation.date_creation:
-#             # Calculate the difference
-#             duration = operation.date_echeance - operation.date_creation
-#             durations.append(duration.days)  # Append the number of days to the list
-
-#     # Return the durations as a JSON response
-#     return JsonResponse({'durations': durations})
 
 def api_count_operations(request):
     context = basis(request)
@@ -28535,6 +10779,7 @@ def api_count_operations(request):
     #print("Données récupérées Par Categorie:", data_list)
     return JsonResponse(data_list, safe=False)
 
+
 def api_get_categories(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -28543,32 +10788,14 @@ def api_get_categories(request):
     categories_list = list(categories)
 
     return JsonResponse(categories_list, safe=False)
-# =====================================================================
-#  OperaPlus — Modification d'un indicateur (avec changement de rattachement + champs dynamiques)
-#  Template : indicateurs/edit_indicator.html (même dossier que evaluer.html)
-#  Mêmes URLs qu'avant :
-#      path('edit_indicator/<int:id>/',     views.edit_indicator),
-#      path('editions_indicator/<int:id>/', views.editions_indicator),
-#
-#  Réutilise (déjà chez vous) :
-#      champs_disponibles, valeurs_existantes          → backend/indicateur_champs.py
-#      enregistrer_champs_dynamiques, _texte, _nombre  → backend/save_indicateur.py
-#
-#  Imports (à fusionner avec les vôtres) :
-#      import logging
-#      from django.contrib import messages
-#      from django.contrib.auth.decorators import login_required
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import get_object_or_404, redirect, render
-#      from django.views.decorators.http import require_POST
-#      from .models import Indicateur, InsitutionEntities, CategorieOperation, DataElement
-# =====================================================================
 
-import logging
 
 journal = logging.getLogger('operaplus')
 
+
 AGREGATIONS = ('Somme', 'Moyenne', 'Minimum', 'Maximum', 'Dernière valeur', 'Compteur')
+
+
 NIVEAUX = ('Impact', 'Effet', 'Produit', 'Activité')
 
 
@@ -28618,21 +10845,21 @@ def editions_indicator(request, id):
 
     # --- 2. Vérifications ---
     if not nom:
-        messages.error(request, "Le nom de l'indicateur est obligatoire.")
+        dj_messages.error(request, "Le nom de l'indicateur est obligatoire.")
         return redirect(retour_page)
     if agregation not in AGREGATIONS:
-        messages.error(request, "Choisissez un type d'agrégation dans la liste.")
+        dj_messages.error(request, "Choisissez un type d'agrégation dans la liste.")
         return redirect(retour_page)
     if niveau and niveau not in NIVEAUX:
-        messages.error(request, 'Niveau de la pyramide inconnu.')
+        dj_messages.error(request, 'Niveau de la pyramide inconnu.')
         return redirect(retour_page)
     if (request.POST.get('cible') or '').strip() and _nombre(request, 'cible') is None:
-        messages.error(request, 'La cible doit être un nombre (ex. 500 ou 12,5).')
+        dj_messages.error(request, 'La cible doit être un nombre (ex. 500 ou 12,5).')
         return redirect(retour_page)
 
     autorisees = {e['id'] for g in entites_pour_rattachement(actual_institution) for e in g['entites']}
     if not entite_id.isdigit() or int(entite_id) not in autorisees:
-        messages.error(request, 'Élément du cadre logique introuvable : choisissez-le dans la liste.')
+        dj_messages.error(request, 'Élément du cadre logique introuvable : choisissez-le dans la liste.')
         return redirect(retour_page)
     nouvelle_entite = int(entite_id)
     deplace = nouvelle_entite != indicator.m_enti_id
@@ -28655,19 +10882,20 @@ def editions_indicator(request, id):
             erreurs_champs = enregistrer_champs_dynamiques(request, indicator, actual_institution)
     except Exception:
         journal.exception("Erreur lors de la modification de l'indicateur %s", indicator.id)
-        messages.error(request, "Les modifications n'ont pas pu être enregistrées. Réessayez.")
+        dj_messages.error(request, "Les modifications n'ont pas pu être enregistrées. Réessayez.")
         return redirect(retour_page)
 
     if erreurs_champs:                       # l'indicateur est enregistré, certaines valeurs non : on reste sur la page
         for erreur in erreurs_champs:
-            messages.warning(request, erreur)
+            dj_messages.warning(request, erreur)
         return redirect(retour_page)
 
     texte = f'Indicateur « {indicator.nicename or nom} » modifié.'
     if deplace:
         texte += ' Il est maintenant rattaché à un autre élément du cadre logique.'
-    messages.success(request, texte)
+    dj_messages.success(request, texte)
     return redirect('/evaluer/0/')
+
 
 def template_participant(request):
     try:
@@ -28690,6 +10918,7 @@ def template_participant(request):
         template = 'errors.html'
     return render(request,template,context)
 
+
 def count_participant(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -28699,6 +10928,7 @@ def count_participant(request):
     count_participant = Operation.objects.filter(participant=perso, statut="0").count()
 
     return JsonResponse({'count_participant': count_participant})
+
 
 def affecter_operation(request, id):
     try:
@@ -28715,7 +10945,7 @@ def affecter_operation(request, id):
 
             # Récupérer le personnel responsable, ajouter une vérification pour personnel responsable
             if not responsable_id:
-                messages.error(request, 'Le responsable est requis.')
+                dj_messages.error(request, 'Le responsable est requis.')
                 return redirect(request.META.get('HTTP_REFERER', '/'))
 
             personnel = Personnel.objects.get(id=int(responsable_id))
@@ -28779,11 +11009,12 @@ def affecter_operation(request, id):
                         fail_silently=False,
                     )
 
-            messages.success(request, 'Affection réussie et notifications envoyées.')
+            dj_messages.success(request, 'Affection réussie et notifications envoyées.')
     except Exception as e:
-        messages.error(request, f'Erreur survenue : {e}')
+        dj_messages.error(request, f'Erreur survenue : {e}')
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
 
 def edit_role(request,id):
     if request.method == 'POST':
@@ -28796,11 +11027,12 @@ def edit_role(request,id):
             role.nom  = nom
             role.description = description
             role.save()
-            messages.success(request,'Edition Reussie')
+            dj_messages.success(request,'Edition Reussie')
         except Exception as e:
-            messages.error(request,f'erreur survenue:{e}')
+            dj_messages.error(request,f'erreur survenue:{e}')
 
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def delete_role(request,id):
     role = Role.objects.get(id=int(id))
@@ -28809,12 +11041,11 @@ def delete_role(request,id):
 
     for allmodel in allmodels:
         if allmodel.objects.filter(m_role=role).exists():
-            messages.info(request,'Ce role ne peut etre supprime')
+            dj_messages.info(request,'Ce role ne peut etre supprime')
         else:
             role.delete()
-            messages.success(request,'Role supprime')
+            dj_messages.success(request,'Role supprime')
     return redirect(request.META.get('HTTP_REFERER','/'))
-
 
 
 def view_actuality(request, slug):
@@ -28841,9 +11072,6 @@ def view_actuality(request, slug):
     # /!\ TRÈS IMPORTANT : Il faut retourner le render /!\
     return render(request, template, context)
 
-from django.shortcuts import redirect
-from django.contrib import messages
-from .models import Faq
 
 def add_faq(request):
     if request.method == 'POST':
@@ -28867,9 +11095,9 @@ def add_faq(request):
                     logo=None
                 )
 
-            messages.success(request, 'Enregistrement réussi')
+            dj_messages.success(request, 'Enregistrement réussi')
         except Exception as e:
-            messages.error(request, f"Erreur d'enregistrement : {e}")
+            dj_messages.error(request, f"Erreur d'enregistrement : {e}")
             print(f'Erreur : {e}')
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
@@ -28887,15 +11115,6 @@ def sousActuality(request,slug):
     template = 'details_sous_actualite.html'
     return render(request,template,context)
 
-
-
-
-import requests
-import json
-from django.shortcuts import render, redirect
-from django.views import View
-from django.middleware.csrf import get_token
-from django.contrib import messages
 
 class MonFormulaireView(View):
     def get(self, request):
@@ -28953,21 +11172,22 @@ class MonFormulaireView(View):
                 data = response.json()
                 if 'errors' in data:
                     # Gérer les erreurs renvoyées par GraphQL
-                    messages.error(request, f"Erreur GraphQL: {data['errors']}")
+                    dj_messages.error(request, f"Erreur GraphQL: {data['errors']}")
                     return render(request, 'configuration_admin.html', {'errors': data['errors']})
 
                 # Rediriger vers une page de succès ou afficher un message
-                messages.success(request, 'Enregistrement réussi')
+                dj_messages.success(request, 'Enregistrement réussi')
                 return redirect(request.META.get('HTTP_REFERER', '/'))
 
             # En cas d'erreur HTTP
-            messages.error(request, f"Erreur HTTP: {response.status_code}")
+            dj_messages.error(request, f"Erreur HTTP: {response.status_code}")
             return render(request, 'configuration_admin.html', {'error': 'Erreur lors de la soumission du formulaire.'})
 
         except requests.exceptions.RequestException as e:
             # En cas d'erreur de connexion
-            messages.error(request, f"Erreur de connexion: {str(e)}")
+            dj_messages.error(request, f"Erreur de connexion: {str(e)}")
             return render(request, 'configuration_admin.html', {'error': 'Erreur de connexion au serveur.'})
+
 
 def Deletes_periodes(request, id):
     periode = PeriodeOk.objects.get(id=int(id))
@@ -28977,14 +11197,16 @@ def Deletes_periodes(request, id):
     # Vérifier si la période est utilisée
     for model in define_all_model:
         if model.objects.filter(periode_ok=periode).exists():
-            messages.info(request, "❌ Impossible de supprimer : période déjà utilisée")
+            dj_messages.info(request, "❌ Impossible de supprimer : période déjà utilisée")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
     # Sinon suppression
     periode.delete()
-    messages.success(request, "Période supprimée avec succès")
+    dj_messages.success(request, "Période supprimée avec succès")
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def account(request,id):
     template = 'account.html'
     context = basis(request)
@@ -29011,6 +11233,7 @@ def actualites_modif(request,id):
 
     return render(request,template,context)
 
+
 def edition_actualite(request,id):
     if request.method == 'POST':
         try:
@@ -29030,11 +11253,11 @@ def edition_actualite(request,id):
             actualite.rubrique = instance_rubrique
 
             actualite.save()
-            messages.success(request,'Edition Reussie')
+            dj_messages.success(request,'Edition Reussie')
             return redirect('/actualite/')
 
         except Exception as error:
-            messages.error(request,f'erreur survenue :{error}')
+            dj_messages.error(request,f'erreur survenue :{error}')
             print(f'erreur survenue :{error}')
     return redirect('/actualite/')
 
@@ -29076,6 +11299,7 @@ def inactive(request,id):
     </button>
     """.format(institution.nom))
 
+
 def api_process(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -29108,12 +11332,6 @@ def api_process(request):
         return JsonResponse({'error': 'Institution does not exist'}, status=404)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
-
-
-
-
-
-
 
 
 def api_process_valid(request):
@@ -29149,6 +11367,7 @@ def api_process_valid(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
 def taux_valide(request):
     context = basis(request)
     actual_institution = context['actual_institution']
@@ -29182,6 +11401,7 @@ def taux_valide(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
 def color(request):
     if request.method == 'POST':
         try:
@@ -29191,7 +11411,7 @@ def color(request):
 
             # Validation basique
             if not color or not personnel_id:
-                messages.error(request, "Données manquantes")
+                dj_messages.error(request, "Données manquantes")
                 return redirect(request.META.get('HTTP_REFERER', '/'))
 
             # Vérification que le personnel appartient bien à l'utilisateur
@@ -29200,21 +11420,18 @@ def color(request):
             personnel.color_fond = color_fond
             personnel.save()
 
-            messages.success(request, "Couleur mise à jour avec succès!")
+            dj_messages.success(request, "Couleur mise à jour avec succès!")
 
         except Personnel.DoesNotExist:
-            messages.error(request, "Profil personnel non trouvé")
+            dj_messages.error(request, "Profil personnel non trouvé")
         except ValueError:
-            messages.error(request, "ID invalide")
+            dj_messages.error(request, "ID invalide")
         except Exception as e:
-            messages.error(request, f"Erreur technique: {str(e)}")
+            dj_messages.error(request, f"Erreur technique: {str(e)}")
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
-import pandas as pd
-from django.contrib import messages
-from django.shortcuts import redirect
-from .models import Operation, Personnel  # Assurez-vous d'importer votre modèle Personnel
+
 def upload_entity(request):
     if request.method == 'POST':
         try:
@@ -29261,16 +11478,15 @@ def upload_entity(request):
             result_message = f"{success_count} opération(s) créée(s) avec succès."
             if error_messages:
                 result_message += f" {len(error_messages)} erreur(s) rencontrée(s)."
-                messages.warning(request, result_message)
-                messages.error(request, "Détails des erreurs : " + " | ".join(error_messages[:5]))  # Limite à 5 erreurs pour éviter la surcharge
+                dj_messages.warning(request, result_message)
+                dj_messages.error(request, "Détails des erreurs : " + " | ".join(error_messages[:5]))  # Limite à 5 erreurs pour éviter la surcharge
             else:
-                messages.success(request, result_message)
+                dj_messages.success(request, result_message)
 
         except Exception as e:
-            messages.error(request, f'Erreur lors du traitement du fichier: {str(e)}')
+            dj_messages.error(request, f'Erreur lors du traitement du fichier: {str(e)}')
 
     return redirect(request.META.get('HTTP_REFERER', '/'))
-
 
 
 def transaction(request, id):
@@ -29307,6 +11523,8 @@ def transaction(request, id):
 
 
     return render(request,template,context)
+
+
 def download_report(request, id):
     rapport = get_object_or_404(OperationRapport, id=id)
     file_path = rapport.piece_jointe.path
@@ -29314,25 +11532,13 @@ def download_report(request, id):
     response['Content-Disposition'] = f'attachment; filename="{rapport.piece_jointe.name}"'
     return response
 
-# =====================================================================
-#  OperaPlus — Champs dynamiques renseignés lors de la configuration d'un indicateur
-#  Template : partials/champs_indicateur_valeurs.html (inclus dans forms_indicator.html)
-#  Modèles  : ChampDynamique, ChampDynamiqueValue (modeles_champs_dynamiques.py)
-#
-#  Le formulaire envoie :
-#      champs_json = [3, 7, 12]        → les champs choisis, dans l'ordre
-#      cd_3, cd_7, cd_12               → leurs valeurs (cd_<id> ; un fichier arrive dans request.FILES)
-#  Le <form> doit avoir enctype="multipart/form-data" (pour les champs « photo / fichier »).
-# =====================================================================
-
-import json
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
-
-# from .models import Entity, DataElement, ChampDynamique, ChampDynamiqueValue
 
 MAX_CHAMPS = 50
+
+
 TAILLE_MAX_FICHIER = 5 * 1024 * 1024
+
+
 TYPES_FICHIER = ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')
 
 
@@ -29347,41 +11553,6 @@ def valeurs_existantes(indicateur):
     return [{'champ_id': v.champ_id, 'valeur': v.valeur_formulaire,
              'fichier_url': v.fichier.url if v.fichier else '', 'fichier_nom': v.fichier.name.rsplit('/', 1)[-1] if v.fichier else ''}
             for v in indicateur.valeurs_champs.select_related('champ').filter(champ__actif=True)]
-
-
-def _lire_une_valeur(champ, request):
-    """Renvoie (valeurs_a_enregistrer, message_d_erreur)."""
-    nom = f'cd_{champ.id}'
-    if champ.type == 'file':
-        f = request.FILES.get(nom)
-        if not f:
-            return {}, ''                                    # rien envoyé : on garde le fichier existant
-        if f.size > TAILLE_MAX_FICHIER:
-            return None, f'« {champ.libelle} » : fichier trop lourd (5 Mo au maximum).'
-        if getattr(f, 'content_type', '') not in TYPES_FICHIER:
-            return None, f'« {champ.libelle} » : format accepté, photo (JPG, PNG, WEBP) ou PDF.'
-        return {'fichier': f}, ''
-
-    brut = (request.POST.get(nom) or '').strip()
-    vide = {'nombre': None, 'texte': '', 'date': None}
-    if not brut:
-        return vide, ''
-    if champ.type == 'number':
-        try:
-            return {**vide, 'nombre': Decimal(brut.replace(' ', '').replace(' ', '').replace(',', '.'))}, ''
-        except InvalidOperation:
-            return None, f'« {champ.libelle} » : écrivez un nombre (ex. 24 ou 12,5).'
-    if champ.type == 'date':
-        try:
-            return {**vide, 'date': datetime.strptime(brut, '%Y-%m-%d').date()}, ''
-        except ValueError:
-            return None, f'« {champ.libelle} » : date invalide.'
-    if champ.type == 'list' and brut not in (champ.choix or []):
-        return None, f'« {champ.libelle} » : choisissez une valeur de la liste.'
-    if champ.type == 'boolean' and brut not in ('oui', 'non'):
-        return None, f'« {champ.libelle} » : répondez par oui ou non.'
-    return {**vide, 'texte': brut[:2000]}, ''
-
 
 
 # ---------------------------------------------------------------------
@@ -29404,35 +11575,6 @@ def elementEntity(request, id):
     context['champs_valeurs'] = []                                           # ← création : rien n'est encore renseigné
 
     return render(request, template, context)
-
-
-# ---------------------------------------------------------------------
-#  Dans votre vue /save_indicateur/, JUSTE APRÈS la création de l'indicateur :
-#
-#      for erreur in enregistrer_champs_dynamiques(request, indicateur, actual_institution):
-#          messages.warning(request, erreur)
-#
-#  Page de modification (/edit_indicator/<id>/) : ajoutez au contexte
-#      context['champs_dynamiques'] = champs_disponibles(actual_institution)
-#      context['champs_valeurs'] = valeurs_existantes(indicateur)
-#  incluez le même bloc, et appelez enregistrer_champs_dynamiques(...) dans la vue qui enregistre.
-# ---------------------------------------------------------------------
-from django.utils import timezone
-from django.contrib import messages
-from django.shortcuts import redirect
-from decimal import Decimal, getcontext
-from django.db.models import Q
-from django.shortcuts import redirect
-from django.contrib import messages
-from django.utils import timezone
-
-# =====================================================================
-#  OperaPlus — VOTRE vue validation_transaction, corrigée sans changer la logique de calcul.
-#  Chaque modification est marquée « ← corrigé » ou « ← ajout ».
-#  Imports nécessaires (à ne pas dupliquer s'ils existent déjà dans views.py) :
-#      from decimal import Decimal, InvalidOperation
-#      from django.db import transaction as db_transaction
-# =====================================================================
 
 
 def _decimal(valeur):
@@ -29462,13 +11604,13 @@ def validation_transaction(request):
     niveau_execution = _decimal(request.POST.get('niveau') or request.POST.get('precision') or 0)
 
     if not operation or not transaction_id:
-        messages.error(request, "Opération ou transaction manquante.")
+        dj_messages.error(request, "Opération ou transaction manquante.")
         return redirect(retour)
     if niveau_execution is None:                                      # ← corrigé : « abc » levait InvalidOperation (non intercepté)
-        messages.error(request, "Le niveau d'exécution doit être un nombre valide")
+        dj_messages.error(request, "Le niveau d'exécution doit être un nombre valide")
         return redirect(retour)
     if not Decimal('0') <= niveau_execution <= Decimal('100'):
-        messages.error(request, "Le niveau d'exécution doit être compris entre 0 et 100")
+        dj_messages.error(request, "Le niveau d'exécution doit être compris entre 0 et 100")
         return redirect(retour)
 
     try:
@@ -29478,14 +11620,14 @@ def validation_transaction(request):
         # ← ajout : la transaction doit appartenir à cette opération
         indicateur_id = IndicateurValeur.objects.get(id=int(transaction_id), operation=instance_operation)
     except Operation.DoesNotExist:
-        messages.error(request, "Opération introuvable, ou vous n'en êtes pas l'approbateur.")
+        dj_messages.error(request, "Opération introuvable, ou vous n'en êtes pas l'approbateur.")
         return redirect(retour)
     except (IndicateurValeur.DoesNotExist, ValueError):              # ← corrigé : avant, HistoricRACI (sans rapport)
-        messages.error(request, "La transaction spécifiée n'existe pas pour cette opération.")
+        dj_messages.error(request, "La transaction spécifiée n'existe pas pour cette opération.")
         return redirect(retour)
 
     if indicateur_id.etat_validation:                                 # ← ajout : pas de double validation (double clic, retour arrière)
-        messages.info(request, "Cette transaction a déjà été validée.")
+        dj_messages.info(request, "Cette transaction a déjà été validée.")
         return redirect(retour)
 
     try:
@@ -29552,11 +11694,12 @@ def validation_transaction(request):
 
             update_parent_entities(tache)
     except Exception as e:
-        messages.error(request, f"Erreur survenue lors de la validation : {e}. Rien n'a été modifié.")   # ← corrigé : grâce à atomic
+        dj_messages.error(request, f"Erreur survenue lors de la validation : {e}. Rien n'a été modifié.")   # ← corrigé : grâce à atomic
         return redirect(retour)
 
-    messages.success(request, 'Validation réussie')
+    dj_messages.success(request, 'Validation réussie')
     return redirect('/accountable/')
+
 
 def add_ponderation(request):
     if request.method == 'POST':
@@ -29576,12 +11719,12 @@ def add_ponderation(request):
                     total_ponderation += ponderation
                     updates[entity_id] = ponderation
                 except ValueError:
-                    messages.error(request, f"Valeur invalide pour l'entité {entity_id}")
+                    dj_messages.error(request, f"Valeur invalide pour l'entité {entity_id}")
                     return redirect(request.META.get('HTTP_REFERER', '/'))
 
             # Vérifier la somme totale
             if not abs(total_ponderation - REQUIRED_TOTAL) < 0.01:
-                messages.error(
+                dj_messages.error(
                     request,
                     f'La somme des pondérations doit être exactement égale à {REQUIRED_TOTAL} (actuellement: {total_ponderation:.2f})'
                 )
@@ -29594,19 +11737,17 @@ def add_ponderation(request):
                     entity.ponderation = ponderation
                     entity.save()
                 except Entity.DoesNotExist:
-                    messages.error(request, f"Entité {entity_id} introuvable")
+                    dj_messages.error(request, f"Entité {entity_id} introuvable")
                     return redirect(request.META.get('HTTP_REFERER', '/'))
 
-            messages.success(request, "Toutes les pondérations ont été mises à jour avec succès!")
+            dj_messages.success(request, "Toutes les pondérations ont été mises à jour avec succès!")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
         except Exception as e:
-            messages.error(request, f"Une erreur est survenue: {str(e)}")
+            dj_messages.error(request, f"Une erreur est survenue: {str(e)}")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
     return redirect(request.META.get('HTTP_REFERER','/'))
-
-
 
 
 def validation_ponderation_operation(request):
@@ -29627,12 +11768,12 @@ def validation_ponderation_operation(request):
                     total_ponderation += ponderation
                     updates[entity_id] = ponderation
                 except ValueError:
-                    messages.error(request, f"Valeur invalide pour l'entité {entity_id}")
+                    dj_messages.error(request, f"Valeur invalide pour l'entité {entity_id}")
                     return redirect(request.META.get('HTTP_REFERER', '/'))
 
             # Vérifier la somme totale
             if not abs(total_ponderation - REQUIRED_TOTAL) < 0.01:
-                messages.error(
+                dj_messages.error(
                     request,
                     f'La somme des pondérations doit être exactement égale à {REQUIRED_TOTAL} (actuellement: {total_ponderation:.2f})'
                 )
@@ -29645,19 +11786,17 @@ def validation_ponderation_operation(request):
                     entity.ponderation = ponderation
                     entity.save()
                 except Ponderation.DoesNotExist:
-                    messages.error(request, f"Entité {entity_id} introuvable")
+                    dj_messages.error(request, f"Entité {entity_id} introuvable")
                     return redirect(request.META.get('HTTP_REFERER', '/'))
 
-            messages.success(request, "Toutes les pondérations ont été mises à jour avec succès!")
+            dj_messages.success(request, "Toutes les pondérations ont été mises à jour avec succès!")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
         except Exception as e:
-            messages.error(request, f"Une erreur est survenue: {str(e)}")
+            dj_messages.error(request, f"Une erreur est survenue: {str(e)}")
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
     return redirect(request.META.get('HTTP_REFERER','/'))
-
-
 
 
 def count_transaction(request):
@@ -29668,6 +11807,7 @@ def count_transaction(request):
     data = IndicateurValeur.objects.filter(personnel = request.user.personnel, etat_echeance = False, institution = actual_institution, date_enregistrement__lt = maintenant).count()
 
     return JsonResponse({'data':data})
+
 
 def count_operation_retard(request):
     context = basis(request)
@@ -29686,6 +11826,8 @@ def count_operation_retard(request):
     ).count()
 
     return JsonResponse({'data': data})
+
+
 def send_transaction(request, id):
     context = basis(request)
     template ='transaction_valid.html'
@@ -29770,23 +11912,21 @@ def save_transaction(request):
                 operation_id=history.id
             )
 
-        messages.success(request, 'Transaction Soumise avec succès')
+        dj_messages.success(request, 'Transaction Soumise avec succès')
         return redirect('/alert_notifs/0/0/')
 
     except HistoricRACI.DoesNotExist:
-        messages.error(request, "L'opération historique spécifiée n'existe pas.")
+        dj_messages.error(request, "L'opération historique spécifiée n'existe pas.")
     except Operation.DoesNotExist:
-        messages.error(request, "L'opération spécifiée n'existe pas.")
+        dj_messages.error(request, "L'opération spécifiée n'existe pas.")
     except ValidationError as e:
-        messages.error(request, str(e))
+        dj_messages.error(request, str(e))
     except Exception as e:
-        messages.error(request, f'Erreur de soumission : {str(e)}')
+        dj_messages.error(request, f'Erreur de soumission : {str(e)}')
 
     return redirect('/alert_notifs/0/0/')
 
 
-from django.http import JsonResponse
-from .models import IndicateurValeur  # Assuming this is your model location
 def get_transaction_data(request, operation_id):
     try:
         # Retrieve and sort transactions by date of record in chronological order.
@@ -29846,6 +11986,8 @@ def get_transaction_data(request, operation_id):
             'declarations': [],
             'validations': []
         }, status=400)
+
+
 def planification(request):
     template = 'micro_planification.html'
     context = basis(request)
@@ -29877,6 +12019,7 @@ def planification(request):
 
     return render(request, template, context)
 
+
 def structure_planification(request):
     try:
         context = basis(request)
@@ -29890,8 +12033,6 @@ def structure_planification(request):
     except Exception as e:
         return JsonResponse({'erreur de recuperation des structure': str(e)}, status=500)
 
-from django.core.paginator import Paginator
-from django.db.models import Prefetch
 
 def planification_all_operations(request):
     try:
@@ -29935,7 +12076,7 @@ def planification_all_operations(request):
         return render(request, 'planification/results_fragment.html', context)
 
     except (Structure.DoesNotExist, ValueError):
-        messages.error(request, "Structure non trouvée ou ID invalide.")
+        dj_messages.error(request, "Structure non trouvée ou ID invalide.")
         return render(request, 'planification/results_fragment.html', {'operations': []})
 
 
@@ -29995,19 +12136,19 @@ def add_categorie_operation(request):
             return HttpResponse(f"An error occurred: {e}", status=500)
     return HttpResponseNotAllowed(['POST'])
 
-  
-    
+
 def delete_source_financement(request, id):
     source_financement = SourceFinancement.objects.get(id=int(id))
     all_models = [Operation]
     for all_model in all_models:
         if all_model.objects.filter(source_financement = source_financement).exists():
-            messages.error(request, 'Vous ne pouvez supprimer la source de financement')
+            dj_messages.error(request, 'Vous ne pouvez supprimer la source de financement')
         
         else:
             source_financement.delete()
-            messages.success(request, ' Supression reussie')
+            dj_messages.success(request, ' Supression reussie')
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def edit_source_fincement(request,id):
     context = basis(request)
@@ -30018,6 +12159,7 @@ def edit_source_fincement(request,id):
     context['source_financement'] = source_financement
     
     return render(request, template, context)
+
 
 def update_source_financement(request):
     if request.method == 'POST':
@@ -30032,10 +12174,11 @@ def update_source_financement(request):
             source_financement.sigle = sigle
             source_financement.description = description
             source_financement.save()
-            messages.success(request, 'Mise a jour reussie')
+            dj_messages.success(request, 'Mise a jour reussie')
         except Exception as e:
-            messages.error(request, f'errur survenue aucour de la mise a jour:{e}')
+            dj_messages.error(request, f'errur survenue aucour de la mise a jour:{e}')
     return redirect('/configurations_admin/')
+
 
 def add_transaction(request):
     if request.method =='POST':
@@ -30057,36 +12200,7 @@ def add_transaction(request):
             
             return JsonResponse({"erreur survenue  au cour de l'enregistrement": str(e)}, status=500)
     return redirect(request.META.get('HTTP_REFERER','/'))
-# =====================================================================
-#  OperaPlus — Tableau de bord TET (taux d'exécution technique)
-#  VOS vues gest_dashboard_data et technics_dashboard, corrigées et complétées.
-#  Template : dashboard-technics.html (même dossier que index.html)
-#
-#  Corrigé dans gest_dashboard_data :
-#   - « technics » : le return redirect(...) arrivait AVANT persons.save() → le choix TET n'était jamais enregistré.
-#   - Personnel.objects.get(id=…) inutile : request.user.personnel est déjà le bon objet.
-#   - un sélecteur inconnu ne passe plus en silence.
-#
-#  Ajouté dans technics_dashboard (aucun nouveau modèle) :
-#   - lit les CIBLES (IndicateurValeur type_donnee="valeur") et les RÉALISATIONS (type_donnee="valeur_form")
-#     de l'année choisie (?annee=2026), pour l'institution active ;
-#   - taux par indicateur = réalisé / cible, en respectant type_aggregation (Somme, Moyenne, Dernière valeur…) ;
-#   - TET = moyenne des taux des indicateurs ayant une cible, chaque taux plafonné à 100 %
-#     (un indicateur à 300 % ne doit pas masquer un indicateur à 10 %) ;
-#   - « à date » : comparé aux cibles des périodes déjà commencées (on ne reproche pas en mars la cible de décembre).
-#
-#  Imports (à fusionner avec les vôtres) :
-#      import datetime
-#      from collections import defaultdict
-#      from django.contrib import messages
-#      from django.contrib.auth.decorators import login_required
-#      from django.shortcuts import redirect, render
-#
-#  v89b : toutes les fonctions utilitaires sont préfixées _tet_ : votre views.py contient déjà _lib(obj)
-#         (complétude) et un nom identique écrasait l'autre (« _lib() takes 1 positional argument but 2 were given »).
-# =====================================================================
 
-from collections import defaultdict
 
 TET_SELECTEURS = {                                  # sélecteur → (champ activé, message, page)
     'financial': ('is_finance', 'Suivi du TEF activé', None),
@@ -30101,16 +12215,16 @@ def gest_dashboard_data(request):
         selector = request.POST.get('selector', '')
         personnel = getattr(request.user, 'personnel', None)
         if personnel is None:
-            messages.error(request, "Votre compte n'est lié à aucun personnel.")
+            dj_messages.error(request, "Votre compte n'est lié à aucun personnel.")
         elif selector not in TET_SELECTEURS:
-            messages.error(request, "Tableau de bord inconnu.")                     # ← ajout
+            dj_messages.error(request, "Tableau de bord inconnu.")                     # ← ajout
         else:
             champ, texte, page = TET_SELECTEURS[selector]
             personnel.is_finance = champ == 'is_finance'
             personnel.is_process = champ == 'is_process'
             personnel.is_technic = champ == 'is_technic'
             personnel.save(update_fields=['is_finance', 'is_process', 'is_technic'])  # ← corrigé : enregistré AVANT la redirection
-            messages.success(request, texte)
+            dj_messages.success(request, texte)
             if page:
                 return redirect(page)
     retour = request.META.get('HTTP_REFERER', '/')
@@ -30132,7 +12246,6 @@ def _tet_lib(obj, *champs):
         if v:
             return str(v)
     return str(obj) if obj else ''
-
 
 
 # ← ajout (v102) : libellés courts pour la frise (« Semaine 43 (Jeudi 22 Octobre 2026 au …) » → « Sem. 43 »)
@@ -30707,46 +12820,6 @@ def _tet_contexte(request):
     })
     return context
 
-# =====================================================================
-#  OperaPlus — ACTIONS CORRECTIVES (v92)
-#  Ferme la boucle du suivi-évaluation : un écart constaté → une action, un responsable, une échéance, un statut.
-#  Visibles dans l'onglet « Actions » du tableau de bord technique (dashboard-technics.html).
-#
-#  1) MODÈLE — à coller dans models.py (après Institution, Indicateur, Structure et Personnel), puis :
-#        python manage.py makemigrations
-#        python manage.py migrate
-#
-#  class ActionCorrective(models.Model):
-#      STATUTS = [('a_faire', 'À faire'), ('en_cours', 'En cours'), ('terminee', 'Terminée'), ('abandonnee', 'Abandonnée')]
-#      institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name='actions_correctives')
-#      indicateur = models.ForeignKey(Indicateur, on_delete=models.SET_NULL, null=True, blank=True, related_name='actions_correctives')
-#      structure = models.ForeignKey(Structure, on_delete=models.SET_NULL, null=True, blank=True, related_name='actions_correctives')
-#      titre = models.CharField(max_length=255)
-#      description = models.TextField(blank=True, default='')
-#      responsable = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='actions_a_mener')
-#      echeance = models.DateField(null=True, blank=True)
-#      statut = models.CharField(max_length=20, choices=STATUTS, default='a_faire')
-#      cree_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='actions_creees')
-#      date_creation = models.DateTimeField(auto_now_add=True)
-#      date_maj = models.DateTimeField(auto_now=True)
-#
-#      class Meta:
-#          ordering = ['statut', 'echeance']
-#
-#      def __str__(self):
-#          return self.titre
-#
-#  2) URLS — à ajouter dans urls.py :
-#        path('actions-correctives/creer/', views.action_creer, name='action_creer'),
-#        path('actions-correctives/<int:id>/statut/', views.action_statut, name='action_statut'),
-#
-#  3) VUES — ci-dessous, à coller dans views.py. Imports (à fusionner) :
-#        import datetime
-#        from django.contrib import messages
-#        from django.contrib.auth.decorators import login_required
-#        from django.shortcuts import redirect
-#        from django.views.decorators.http import require_POST
-# =====================================================================
 
 ACTION_STATUTS = ('a_faire', 'en_cours', 'terminee', 'abandonnee')
 
@@ -30766,7 +12839,7 @@ def action_creer(request):
         return redirect('/')
     titre = (request.POST.get('titre') or '').strip()
     if not titre:
-        messages.error(request, "Donnez un titre à l'action corrective.")
+        dj_messages.error(request, "Donnez un titre à l'action corrective.")
         return _action_retour(request)
 
     def _id(nom):
@@ -30782,13 +12855,13 @@ def action_creer(request):
         if request.POST.get('echeance'):
             echeance = datetime.date.fromisoformat(request.POST['echeance'])
     except ValueError:
-        messages.warning(request, "Date d'échéance invalide : l'action est enregistrée sans échéance.")
+        dj_messages.warning(request, "Date d'échéance invalide : l'action est enregistrée sans échéance.")
 
     ActionCorrective.objects.create(
         institution=inst, indicateur=indicateur, structure=structure, titre=titre[:255],
         description=(request.POST.get('description') or '').strip(), responsable=responsable, echeance=echeance,
         cree_par=getattr(request.user, 'personnel', None))
-    messages.success(request, f"Action « {titre[:60]} » enregistrée.")
+    dj_messages.success(request, f"Action « {titre[:60]} » enregistrée.")
     return _action_retour(request)
 
 
@@ -30800,14 +12873,16 @@ def action_statut(request, id):
     action = ActionCorrective.objects.filter(id=int(id), institution=inst).first()
     statut = request.POST.get('statut', '')
     if action is None:
-        messages.error(request, "Action introuvable dans votre institution.")
+        dj_messages.error(request, "Action introuvable dans votre institution.")
     elif statut not in ACTION_STATUTS:
-        messages.error(request, "Statut inconnu.")
+        dj_messages.error(request, "Statut inconnu.")
     else:
         action.statut = statut
         action.save(update_fields=['statut', 'date_maj'])
-        messages.success(request, f"« {action.titre[:60]} » : {dict(ActionCorrective.STATUTS)[statut].lower()}.")
+        dj_messages.success(request, f"« {action.titre[:60]} » : {dict(ActionCorrective.STATUTS)[statut].lower()}.")
     return _action_retour(request)
+
+
 def technicals(request):
 
     template = 'technicals.html'
@@ -30815,8 +12890,7 @@ def technicals(request):
     context = basis(request)
 
     return render(request, template, context)
-from itertools import groupby
-from operator import attrgetter # Pour accéder facilement à l'attribut m_enti
+
 
 def indicator_entities(request):
     context = basis(request)
@@ -30904,22 +12978,28 @@ def repartition_financement_budget(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
 def budget_valid(request):
     context = basis(request)
+    actual_institution = context['actual_institution']   # corrigé : variable non définie
     context['actual_institution'] = actual_institution
-    
-    institution = Institution.objects.values('taux_financier_valide').filter(id=actual_institution)
+
+    institution = Institution.objects.values('taux_financier_valide').filter(id=getattr(actual_institution, 'id', actual_institution))
     data = list(institution.values())
-    return JsonResponse({'data':data,'success':success})
-"""
+    return JsonResponse({'data': data, 'success': True})
 
-// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
-
-// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
-
-// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
 
 """
+
+// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
+
+// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
+
+// **************** IMPLEMENTATION DES API POUR MOBILE *****************//
+
+"""
+
+
 def changeStatus(request):
     """
     Met à jour le statut d'une institution en fonction des données du formulaire POST.
@@ -30955,16 +13035,15 @@ def changeStatus(request):
             # Cette ligne doit être en dehors des 'if/else' pour être toujours exécutée.
             institution.save()
 
-            messages.success(request, 'changement de status réalisé avec succès')
+            dj_messages.success(request, 'changement de status réalisé avec succès')
         except Exception as e:
             # Capturer et afficher les erreurs pour le débogage
-            messages.error(request, f'erreur survenue: {e}')
+            dj_messages.error(request, f'erreur survenue: {e}')
     
     # Rediriger l'utilisateur vers la page précédente
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
-from django.views.decorators.http import require_http_methods
 @require_http_methods(["POST"])
 def save_etape(request):
     context=basis(request)
@@ -31017,6 +13096,8 @@ def save_etape(request):
     
     # If not an HTMX request, return a simple response
     return HttpResponse(status=204) # 204 No Content
+
+
 def add_nature_operation(request):
     if request.method == "POST":
      
@@ -31039,6 +13120,8 @@ def add_nature_operation(request):
         )
 
     return HttpResponse("Méthode non autorisée.", status=405)
+
+
 @require_http_methods(["DELETE"])
 def delete_etape(request, id):
     # Utiliser get_object_or_404 pour gérer le cas où l'objet n'existe pas
@@ -31057,7 +13140,7 @@ def delete_etape(request, id):
 
    
     return HttpResponse(status=200)
-from django.db.models import Sum
+
 
 def get_duree_field(intensite):
     """Retourne le nom du champ en base de données selon l'intensité."""
@@ -31067,9 +13150,6 @@ def get_duree_field(intensite):
         'GRANDE': 'duree_grande'
     }
     return mapping.get(intensite)
-
-# --- Dans vos vues ---
-
 
 
 def sum_duree(request):
@@ -31088,7 +13168,6 @@ def sum_duree(request):
     return render(request, 'configuration_admin.html', context)
 
 
-
 def get_etape_form(request, id):
     etape = get_object_or_404(Etape, id=id)
     context = basis(request)
@@ -31097,13 +13176,6 @@ def get_etape_form(request, id):
     context = {'etape': etape,'nature':nature}
     return render(request, 'etape_edit_form.html', context)
 
-
-
-from django.shortcuts import get_object_or_404, render
-from django.http import HttpResponse, QueryDict
-from .models import Etape
-from django.shortcuts import get_object_or_404, render
-from django.http import HttpResponse, QueryDict
 
 def update_etape(request, id):
     if request.method == "PUT":
@@ -31143,6 +13215,7 @@ def update_etape(request, id):
         return render(request, 'etape_static_row.html', context)
     
     return HttpResponse(status=405)
+
 
 def edit_structure_raci(request, id):
     if request.method == 'POST':
@@ -31188,16 +13261,16 @@ def edit_structure_raci(request, id):
             # 6. Save the entity
             entity.save()
 
-            messages.success(request, 'Mise à jour réussie') # Successful update message
+            dj_messages.success(request, 'Mise à jour réussie') # Successful update message
 
             return redirect(request.META.get('HTTP_REFERER','/'))
             
         except ObjectDoesNotExist as e:
             # Catch error if the main Entity doesn't exist
-            messages.error(request, f"Erreur de mise à jour: Entité non trouvée ou ID invalide.")
+            dj_messages.error(request, f"Erreur de mise à jour: Entité non trouvée ou ID invalide.")
         except Exception as e:
             # Catch any other unexpected errors
-            messages.error(request, f'Erreur de mise à jour: {e}')
+            dj_messages.error(request, f'Erreur de mise à jour: {e}')
             
     # Redirect back if not a POST request or after an error/success
     return redirect(request.META.get('HTTP_REFERER','/'))
@@ -31226,21 +13299,12 @@ def edit_cible(request):
 
             indicateurvaleur.save()
 
-            messages.success(request,'Modification reussie')
+            dj_messages.success(request,'Modification reussie')
 
         except Exception as e:
 
-            messages.error(request,f'erreur survenue:{e}')
+            dj_messages.error(request,f'erreur survenue:{e}')
     return redirect(request.META.get('HTTP_REFERER','/'))
-
-from rest_framework.viewsets import ModelViewSet
-from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
-from rest_framework_simplejwt.authentication import JWTAuthentication
-from rest_framework_simplejwt.views import TokenRefreshView, TokenObtainPairView
-from rest_framework import status
-from django.conf import settings
-from .serializers import PersonnelEmailTokenObtainPairSerializer
 
 
 class CustomLoginView(TokenObtainPairView):
@@ -31283,7 +13347,7 @@ class CustomLoginView(TokenObtainPairView):
                 response.data.update({'user': user_data})
 
         return response
-from rest_framework.exceptions import PermissionDenied
+
 
 class LogoutView(APIView):
     
@@ -31301,6 +13365,7 @@ class LogoutView(APIView):
         response.delete_cookie(settings.SIMPLE_JWT['AUTH_COOKIE_REFRESH'])
 
         return response
+
 
 class OperationViewSet(ModelViewSet):
     #authentication_classes = [JWTCookieAuthentication]
@@ -31321,11 +13386,13 @@ class PersonnelViewSet(ModelViewSet):
     def get_queryset(self):
         return Personnel.objects.all()
 
+
 class IndicateurViewSet(ModelViewSet):
     serializer_class = IndicateurValeurSerializer
 
     def get_queryset(selfself):
         return IndicateurValeur.objects.all()
+
 
 class InstitutionViewSet(ModelViewSet):
     serializer_class = InstitutionSerializer
@@ -31333,6 +13400,8 @@ class InstitutionViewSet(ModelViewSet):
     def get_queryset(self):
 
         return Institution.objects.all()
+
+
 def MatrixRACI(request):
     template = 'matrice.html'
     context = basis(request)
@@ -31387,8 +13456,6 @@ def MatrixRACI(request):
 
     return render(request, template, context)
 
-from decimal import Decimal, ROUND_HALF_UP
-
 
 def DeleteOperation(request, id, id2):
     try:
@@ -31423,17 +13490,14 @@ def DeleteOperation(request, id, id2):
             operation_to_delete.delete()
 
             
-            messages.success(request, "Opération supprimée. Pondérations redistribuées à 100%.")
+            dj_messages.success(request, "Opération supprimée. Pondérations redistribuées à 100%.")
 
         return redirect(f'/taches/{id2}/')
 
     except Exception as e:
-        messages.error(request, f"Erreur lors de la suppression : {str(e)}")
+        dj_messages.error(request, f"Erreur lors de la suppression : {str(e)}")
         return redirect(f'/taches/{id2}/')
-    
-from django.template.loader import render_to_string
-from django.http import HttpResponse
-from xhtml2pdf import pisa
+
 
 def GeneratePdfMatriceRaci(request):
     context = basis(request)
@@ -31465,6 +13529,8 @@ def GeneratePdfMatriceRaci(request):
         return HttpResponse("Erreur lors de la génération du PDF")
 
     return response
+
+
 def UpdateRACI(request, id):
     operation = Operation.objects.get(id=id)
 
@@ -31481,136 +13547,10 @@ def UpdateRACI(request, id):
         operation.informed = Personnel.objects.get(id=request.POST['informed'])
 
     operation.save()
-    messages.success(request, "Mise à jour réussie")
+    dj_messages.success(request, "Mise à jour réussie")
 
     return redirect(request.META.get('HTTP_REFERER','/'))
 
-
-# =====================================================================
-#  OperaPlus — Modifier un élément du cadre logique (Update_Entities) + changer son élément parent
-#  Template : edit_entities.html (votre page, complétée d'un bloc « Rattachement »)
-#
-#  Même nom de vue, même template, mêmes variables (entity, champ_values, actual_institution) + 3 ajouts :
-#      niveau_parent    : nom du niveau au-dessus (ex. « Objectif »), None pour le niveau le plus haut
-#      parents_possibles: [{'id', 'nom'}] éléments de ce niveau dans votre institution
-#      parent_actuel    : l'élément parent actuel (ou None)
-#
-#  La vue traite aussi l'ENREGISTREMENT (POST) : nom, objectif, observation, attributs dynamiques et parent.
-#  ⚠ Si votre URL 'Update-Entity' pointe vers une AUTRE vue d'enregistrement, gardez-la et ajoutez-y simplement :
-#        erreur = changer_parent(entity, request.POST.get('parent_id'), actual_institution)
-#
-#  Imports (à fusionner) :
-#      import logging
-#      from django.contrib import messages
-#      from django.contrib.auth.decorators import login_required
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import redirect, render
-#      from .models import Entity, EntityHierachie, InsitutionEntities, ChampValue
-# =====================================================================
-
-import logging
-
-journal = logging.getLogger('operaplus')
-
-
-def _niveau(entity, institution):
-    """Niveau de l'élément dans le cadre logique de l'institution (0 = le plus haut), ou None s'il n'en fait pas partie."""
-    ie = InsitutionEntities.objects.filter(m_institution=institution, m_entity_type=entity.m_type_entity).first()
-    return ie.m_hierachie if ie else None
-
-
-def parents_possibles(entity, institution):
-    """(nom du niveau au-dessus, [{'id', 'nom'}]) — vide si l'élément est au niveau le plus haut."""
-    niveau = _niveau(entity, institution)
-    if not niveau:                                             # None ou 0 : pas de parent possible
-        return None, []
-    dessus = InsitutionEntities.objects.filter(m_institution=institution, m_hierachie=niveau - 1).first()
-    if not dessus:
-        return None, []
-    lignes = [{'id': e.id, 'nom': getattr(e, 'm_nom', None) or str(e)} for e in dessus.m_entity_type.lines() if e.id != entity.id]
-    return str(dessus.m_entity_type), lignes
-
-
-def parent_actuel(entity):
-    lien = EntityHierachie.objects.filter(m_sub_entity=entity).select_related('m_sup_entity').first()
-    return lien.m_sup_entity if lien else None
-
-
-def _repartir_ponderation(parent):
-    """Pondération équitable entre les enfants d'un parent (même règle qu'à la création)."""
-    if parent is None:
-        return
-    ids = list(EntityHierachie.objects.filter(m_sup_entity=parent).values_list('m_sub_entity_id', flat=True))
-    if ids:
-        Entity.objects.filter(id__in=ids).update(ponderation=100 / len(ids))
-
-
-def changer_parent(entity, nouveau_id, institution):
-    """
-    Rattache l'élément à un autre parent du niveau au-dessus.
-    Ses sous-éléments, tâches et indicateurs le suivent (ils restent attachés à lui).
-    Renvoie un message d'erreur, ou '' si tout va bien (y compris « rien à changer »).
-    """
-    nouveau_id = (nouveau_id or '').strip()
-    if not nouveau_id.isdigit():
-        return ''                                              # champ absent (niveau le plus haut) : rien à faire
-    _, possibles = parents_possibles(entity, institution)
-    if int(nouveau_id) not in {p['id'] for p in possibles}:
-        return "Élément parent introuvable : choisissez-le dans la liste."
-    ancien = parent_actuel(entity)
-    if ancien and ancien.id == int(nouveau_id):
-        return ''
-    nouveau = Entity.objects.get(id=int(nouveau_id))
-    EntityHierachie.objects.filter(m_sub_entity=entity).delete()
-    EntityHierachie.objects.create(m_sup_entity=nouveau, m_sub_entity=entity)
-    _repartir_ponderation(ancien)                              # les frères restants se partagent 100 %
-    _repartir_ponderation(nouveau)                             # idem chez le nouveau parent
-    return ''
-
-
-def _enregistrer_attributs(request, champ_values):
-    """Attributs dynamiques (champ_<id>). Une case à cocher absente = « False »."""
-    for cv in champ_values:
-        nom = f'champ_{cv.champ.id}'
-        if cv.champ.type == 'boolean':
-            cv.value = 'True' if request.POST.get(nom) else 'False'
-        elif nom in request.POST:
-            cv.value = (request.POST.get(nom) or '').strip()
-        else:
-            continue
-        cv.save()
-
-# =====================================================================
-#  OperaPlus — Modifier un élément du cadre logique (Update_Entity) + changer son élément parent
-#  Template : edit_entities.html (votre page, complétée d'un bloc « Rattachement »)
-#
-#  Même nom de vue, même template, mêmes variables (entity, champ_values, actual_institution) + 3 ajouts :
-#      niveau_parent    : nom du niveau au-dessus (ex. « Objectif »), None pour le niveau le plus haut
-#      parents_possibles: [{'id', 'nom'}] éléments de ce niveau dans votre institution
-#      parent_actuel    : l'élément parent actuel (ou None)
-#
-#  UNE seule vue pour afficher (GET) et enregistrer (POST) : Update_Entity (URL 'Update-Entity').
-#  Update_Entities (votre ancienne vue d'affichage) devient un simple alias : rien à changer dans urls.py.
-#
-#  Corrigé par rapport à votre Update_Entity :
-#   1. Les attributs « oui / non » ne restaient jamais cochés : la case envoie « on », la page attendait « True ».
-#      On enregistre maintenant « True » / « False » (et la page reconnaît aussi les anciens « on »).
-#   2. Un attribut absent du formulaire n'est plus effacé.
-#   3. Changement de parent (rattachement), avec répartition des pondérations.
-#   4. Seuls les éléments de VOTRE institution peuvent être modifiés ; nom vide refusé.
-#   5. Tout ou rien (atomic) ; l'erreur technique n'est plus affichée à l'utilisateur (elle va dans le journal).
-#   6. Après enregistrement : retour sur la page, avec le message.
-#
-#  Imports (à fusionner) :
-#      import logging
-#      from django.contrib import messages
-#      from django.contrib.auth.decorators import login_required
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import redirect, render
-#      from .models import Entity, EntityHierachie, InsitutionEntities, ChampValue
-# =====================================================================
-
-import logging
 
 journal = logging.getLogger('operaplus')
 
@@ -31693,7 +13633,7 @@ def Update_Entity(request, id):
     entity = Entity.objects.filter(id=id).select_related('m_type_entity').first()
     # L'élément doit appartenir au cadre logique de VOTRE institution
     if not entity or _niveau(entity, actual_institution) is None:
-        messages.error(request, "Élément introuvable dans le cadre logique de votre institution.")
+        dj_messages.error(request, "Élément introuvable dans le cadre logique de votre institution.")
         return redirect('/configurations/')
 
     champ_values = ChampValue.objects.filter(entities=entity).select_related('champ')
@@ -31701,7 +13641,7 @@ def Update_Entity(request, id):
     if request.method == 'POST':
         nom = (request.POST.get('nom') or '').strip()
         if not nom:
-            messages.error(request, "Le nom est obligatoire.")
+            dj_messages.error(request, "Le nom est obligatoire.")
         else:
             try:
                 with db_transaction.atomic():
@@ -31716,16 +13656,16 @@ def Update_Entity(request, id):
                         raise ValueError(erreur)
                 nouveau = parent_actuel(entity)
                 if nouveau and (not ancien or ancien.id != nouveau.id):
-                    messages.success(request, f"« {nom} » est maintenant rattaché à « {getattr(nouveau, 'm_nom', nouveau)} ». "
+                    dj_messages.success(request, f"« {nom} » est maintenant rattaché à « {getattr(nouveau, 'm_nom', nouveau)} ». "
                                               f"Ses sous-éléments et indicateurs le suivent ; les pondérations ont été réparties à parts égales.")
                 else:
-                    messages.success(request, f"« {nom} » a été mis à jour.")
+                    dj_messages.success(request, f"« {nom} » a été mis à jour.")
                 return redirect(request.path)
             except ValueError as e:
-                messages.error(request, str(e))
+                dj_messages.error(request, str(e))
             except Exception:
                 journal.exception("Modification de l'élément %s", entity.id)
-                messages.error(request, "Les modifications n'ont pas pu être enregistrées. Réessayez.")
+                dj_messages.error(request, "Les modifications n'ont pas pu être enregistrées. Réessayez.")
 
     niveau_parent, possibles = parents_possibles(entity, actual_institution)
     context.update({
@@ -31741,6 +13681,7 @@ def Update_Entity(request, id):
 
 # Ancienne vue d'affichage : même comportement (évite deux codes à maintenir)
 Update_Entities = Update_Entity
+
 
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -31775,7 +13716,6 @@ def devise_create(request):
            
          
     return JsonResponse({'error': 'Requête invalide'}, status=400)
-
 
 
 def toggle_devise(request, id):
@@ -31924,7 +13864,7 @@ def up_to_date_entity(request):
     fields_type = [typ.strip() for typ in fields_type_raw.split('|')[:-1] if typ.strip()] if fields_type_raw else []
     
     if not fields_name or len(fields_name) != len(fields_type):
-        messages.error(request, "❌ Données champs invalides")
+        dj_messages.error(request, "❌ Données champs invalides")
         return redirect(request.META.get('HTTP_REFERER','/'))
     
     entity_id = int(request.POST['entity_id'])
@@ -31951,7 +13891,7 @@ def up_to_date_entity(request):
                 champ.institution = institution
                 champ.save(update_fields=['name', 'type', 'institution'])
                 updated_count += 1
-                messages.success(request, f"✅ '{name_clean}' → {typ_clean} (MAJ)")
+                dj_messages.success(request, f"✅ '{name_clean}' → {typ_clean} (MAJ)")
             else:
                 # ✅ NOUVEAU champ
                 Champ.objects.create(
@@ -31962,14 +13902,13 @@ def up_to_date_entity(request):
                     obligatoire=False
                 )
                 created_count += 1
-                messages.success(request, f"✅ '{name_clean}' → {typ_clean} (créé)")
+                dj_messages.success(request, f"✅ '{name_clean}' → {typ_clean} (créé)")
     
 
     total = updated_count + created_count
-    messages.success(request, f"💾 {total} champs: {updated_count} modifiés, {created_count} créés")
+    dj_messages.success(request, f"💾 {total} champs: {updated_count} modifiés, {created_count} créés")
     
     return redirect(request.META.get('HTTP_REFERER','/'))
-
 
 
 def edit_entity_type(request, id):
@@ -31984,7 +13923,7 @@ def edit_entity_type(request, id):
             if entity_nom:
                 entitytype.m_nom = entity_nom
                 entitytype.save(update_fields=['m_nom'])
-                messages.success(request, f"✅ Nom EntityType mis à jour: '{entity_nom}'")
+                dj_messages.success(request, f"✅ Nom EntityType mis à jour: '{entity_nom}'")
             
             # 2. Mise à jour hiérarchie (optionnelle)
             entity_hierachy = request.POST.get('entity_hierachy', '-1')
@@ -31993,9 +13932,9 @@ def edit_entity_type(request, id):
                     parent_entity = Institution.objects.get(id=int(entity_hierachy))
                     entitytype.m_hierachie = entity_hierachy
                     entitytype.save(update_fields=['m_hierachie'])
-                    messages.success(request, f"✅ Hiérarchie mise à jour")
+                    dj_messages.success(request, f"✅ Hiérarchie mise à jour")
                 except:
-                    messages.warning(request, "⚠️ Hiérarchie invalide ignorée")
+                    dj_messages.warning(request, "⚠️ Hiérarchie invalide ignorée")
             
             # 3. Collecte des champs (name|name2|name3|)
             fields_name_raw = request.POST.get('fields_name', '')
@@ -32037,16 +13976,16 @@ def edit_entity_type(request, id):
                     for champ in existing_champs.values():
                         champ.delete()
                     
-                    messages.success(request, 
+                    dj_messages.success(request, 
                         f"💾 Champs: {updated} modifiés, {created} créés, "
                         f"{len(existing_champs)} supprimés")
                 else:
-                    messages.error(request, "❌ Données champs invalides")
+                    dj_messages.error(request, "❌ Données champs invalides")
             
             return redirect(request.META.get('HTTP_REFERER','/'))  # ou votre URL de redirection
             
         except Exception as e:
-            messages.error(request, f"❌ Erreur: {str(e)}")
+            dj_messages.error(request, f"❌ Erreur: {str(e)}")
             return redirect(request.META.get('HTTP_REFERER', '/'))
     
     # GET: Affichage du formulaire
@@ -32063,13 +14002,16 @@ def fonctionnalite(request):
     template = 'sites/fonctionnalite.html'
     return render(request, template)
 
+
 def temoignage(request):
     template = 'sites/temoignage.html'
     return render(request, template)
 
+
 def objectifs(request):
     template = 'sites/objectif.html'
     return render(request, template)
+
 
 def institutionsList(request):
     template = 'sites/institution.html'
@@ -32088,12 +14030,12 @@ def changepassword(request, personnel_id=None):
         
         # 1. Vérification des champs
         if not password1 or not password2:
-            messages.error(request, 'Veuillez remplir tous les champs.')
+            dj_messages.error(request, 'Veuillez remplir tous les champs.')
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
         # 2. Vérification de la correspondance
         if password1 != password2:
-            messages.error(request, 'Les mots de passe ne correspondent pas.')
+            dj_messages.error(request, 'Les mots de passe ne correspondent pas.')
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
         # 3. Récupération de l'utilisateur
@@ -32108,15 +14050,14 @@ def changepassword(request, personnel_id=None):
             user.set_password(password1)
             user.save()
             
-            messages.success(request, 'Mot de passe mis à jour avec succès.')
+            dj_messages.success(request, 'Mot de passe mis à jour avec succès.')
             return redirect('/log_account/')
             
         except User.DoesNotExist:
-            messages.error(request, 'Utilisateur introuvable.')
+            dj_messages.error(request, 'Utilisateur introuvable.')
             return redirect(request.META.get('HTTP_REFERER', '/'))
 
     return redirect('/log_account/')
-
 
 
 def NotificationSystem(request):
@@ -32126,6 +14067,8 @@ def NotificationSystem(request):
 
     
     return render(request, template, context)
+
+
 def liste_operations_retard(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -32164,10 +14107,6 @@ def suggerer_commentaire(request):
     suggestion = suggerer_commentaire_tache(nom)
     return JsonResponse({'commentaire': suggestion})
 
-from django.http import JsonResponse
-
-from django.http import JsonResponse
-from django.db.models import Count
 
 def performance_technique(request):
     context = basis(request)
@@ -32213,7 +14152,6 @@ def performance_technique(request):
         'atteints': atteints_count,
         'details': performance_data
     })
-
 
 
 def PerformanceEvolutive(request):
@@ -32341,6 +14279,8 @@ def IndicatorEntity(request):
             {'name': 'Atteints', 'data': data_atteints, 'color': '#28a745'}
         ]
     })
+
+
 def delete_personnel(request, id):
     try:
         personnel = Personnel.objects.get(id=id)
@@ -32348,14 +14288,14 @@ def delete_personnel(request, id):
         for model in all_models:
             related_count = model.objects.filter(personnel=personnel).count()
             if related_count > 0:
-                messages.error(request, f"Impossible de supprimer {personnel.nom}. Il est référencé dans {related_count} enregistrements de {model.__name__}.")
+                dj_messages.error(request, f"Impossible de supprimer {personnel.nom}. Il est référencé dans {related_count} enregistrements de {model.__name__}.")
                 return redirect(request.META.get('HTTP_REFERER', '/'))
         personnel.delete()
-        messages.success(request, f"Le personnel {personnel.nom} a été supprimé avec succès.")
+        dj_messages.success(request, f"Le personnel {personnel.nom} a été supprimé avec succès.")
     except Personnel.DoesNotExist:
-        messages.error(request, "Le personnel demandé n'existe pas.")
+        dj_messages.error(request, "Le personnel demandé n'existe pas.")
     return redirect(request.META.get('HTTP_REFERER', '/'))
-from django.shortcuts import render, redirect
+
 
 def no_institution(request):
     template = 'no_institution.html'
@@ -32368,8 +14308,6 @@ def no_institution(request):
     }
     return render(request, template, context)
 
-
-from django.utils import timezone
 
 def DetailRetard(request):
     context = basis(request)
@@ -32425,7 +14363,6 @@ def DetailRetard(request):
     return render(request, template, context)
 
 
-import datetime
 def send_mail_relance(request, transaction_id):
     if request.method == "POST":
         # 1. Récupération de la transaction
@@ -32464,11 +14401,12 @@ def send_mail_relance(request, transaction_id):
             msg.attach_alternative(html_content, "text/html")
             msg.send()
             
-            messages.success(request, f"La relance a bien été envoyée à {transaction.operation.personnel.nom}")
+            dj_messages.success(request, f"La relance a bien été envoyée à {transaction.operation.personnel.nom}")
         except Exception as e:
-            messages.error(request, f"Erreur lors de l'envoi : {e}")
+            dj_messages.error(request, f"Erreur lors de l'envoi : {e}")
 
     return redirect(request.META.get('HTTP_REFERER','/'))
+
 
 def retard_personnel(request):
     context = basis(request)
@@ -32592,18 +14530,14 @@ def async_tache_retard(request):
     return JsonResponse({'data': operations_delay})
 
 
-
 def custom_page_not_found_view(request, exception):
     return render(request, "errors/404.html", {}, status=404)
+
 
 def custom_error_view(request, exception=None):
     # Avoid complex logic or database queries here, as the server is in an error state
     return render(request, "errors/500.html", {}, status=500)
 
-
-
-from django.db.models import Q
-from django.shortcuts import render
 
 def Search_Personnel(request):
     data = basis(request)
@@ -32635,21 +14569,22 @@ def Search_Personnel(request):
     return render(request, 'filter-personnel.html', context)
 
 
-def soft_delete_institution(institution_id):
-   
-
+def soft_delete_institution(institution_id, request=None):
+    # corrigé : « request » n'existait pas ; l'erreur annulait la désactivation (rollback de la transaction)
     try:
-        with transaction.atomic():
+        with db_transaction.atomic():
             institution = Institution.objects.get(id=institution_id)
             institution.is_active = False
             institution.save()
-            # 🔹 Optionnel : loguer l'action
-            messages.success(request,f"Institution {institution.nom} ({institution.id}) désactivée avec succès.")
-            return True
+        if request is not None:
+            dj_messages.success(request, f"Institution {institution.nom} ({institution.id}) désactivée avec succès.")
+        return True
     except Institution.DoesNotExist:
-        messages.error(request, f"Institution {institution_id} introuvable.")
+        if request is not None:
+            dj_messages.error(request, f"Institution {institution_id} introuvable.")
         return False
-from django_countries import countries
+
+
 def MealAfrique(request):
     # Total du personnel
     personnel = Personnel.objects.count()
@@ -32682,6 +14617,7 @@ def MealAfrique(request):
 
     return render(request, 'inscription.html', context)
 
+
 def memberscountry(request, country):
     template = 'details-country.html'
     
@@ -32707,14 +14643,10 @@ def memberscountry(request, country):
     }
     
     return render(request, template, context)
+
+
 logger = logging.getLogger(__name__)
 
-import random
-import string
-from django.contrib.auth.models import User
-from django.utils import timezone
-from django.http import JsonResponse
-from django.utils.crypto import get_random_string
 
 def register_expert(request):
     if request.method != "POST":
@@ -32789,7 +14721,6 @@ def register_expert(request):
         return JsonResponse({"status": "error", "message": f"Une erreur est survenue: {str(e)}"}, status=400)
 
 
-
 def group_member_by_country(request):
     # Comptage des membres par code pays (alpha_2)
     personnel = Personnel.objects.filter(country__isnull=False)\
@@ -32813,6 +14744,8 @@ def group_member_by_country(request):
             continue
 
     return JsonResponse(results)
+
+
 def count_male_and_female(request):
     data = Personnel.objects.aggregate(
         male=Count('id', filter=Q(sexe='H')),
@@ -32918,7 +14851,6 @@ def myCard(request):
     return render(request, template, context)
 
 
-
 @csrf_exempt  
 def check_email_ajax(request):
     if request.method == "POST":
@@ -32952,6 +14884,7 @@ def Information_members(request, code):
     }
 
     return render(request, template, context)
+
 
 def EditProfil(request, code):
     template = 'edit-profil.html'
@@ -32998,17 +14931,17 @@ def Updateprofil(request):
             instance_personnel.save()
 
            
-            messages.success(request, "Votre profil a été mis à jour avec succès.")
+            dj_messages.success(request, "Votre profil a été mis à jour avec succès.")
             return redirect(f'/Information-members/{instance_personnel.code}/')  # Remplacez 'profile' par l'URL de la page de profil
 
         except ObjectDoesNotExist:
             # Si l'objet Personnel n'existe pas, afficher un message d'erreur
-            messages.error(request, "Le profil demandé n'existe pas.")
+            dj_messages.error(request, "Le profil demandé n'existe pas.")
             return redirect(request.META.get('HTTP_REFERER','/'))  # Ou toute autre page de votre choix
 
         except Exception as e:
             # Gérer toute autre exception (par exemple des erreurs liées à la base de données)
-            messages.error(request, f"Une erreur s'est produite : {str(e)}")
+            dj_messages.error(request, f"Une erreur s'est produite : {str(e)}")
             return redirect(request.META.get('HTTP_REFERER','/'))
 
     # Si la méthode n'est pas POST, on redirige vers la page de profil ou la page d'édition
@@ -33018,9 +14951,6 @@ def Updateprofil(request):
 def CountMembers(request):
     personnel = Personnel.objects.count()
     return JsonResponse({'personnel':personnel})
-
-
-
 
 
 def Vision(request):
@@ -33059,7 +14989,6 @@ def Domaine(request):
     return render(request, template)
 
 
-
 def Activite(request):
     timeline_items = [
         {"icon":"fa-chalkboard-user","title":"Webinaires et masterclass",
@@ -33078,9 +15007,6 @@ def Activite(request):
          "desc":"Utilisation de nouvelles technologies, IA et plateformes numériques pour transformer les données en décisions stratégiques.","color":"bg-blue-600"},
     ]
     return render(request, "activite.conf/activite.html", {"timeline_items": timeline_items})
-
-
-
 
 
 def Valeur(request):
@@ -33113,9 +15039,6 @@ def AboutUse(request):
     return render(request, template, context)
 
 
-
-
-
 def fallback_response(message):
     message = message.lower()
 
@@ -33136,14 +15059,6 @@ def fallback_response(message):
     return "⚠️ Je suis actuellement en mode hors ligne. Réessaie plus tard pour une réponse intelligente."
 
 
-import json
-import requests
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.conf import settings
-
-
-
 def AnalyseIa(request,id):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -33156,7 +15071,6 @@ def AnalyseIa(request,id):
     return render(request, template, context)
 
 
-
 def license(request):
     template = 'license.html'
     context = {
@@ -33165,130 +15079,6 @@ def license(request):
     return render(request, template, context)
 
 
-import secrets
-import string
-# =====================================================================
-#  OperaPlus — save_personnel_institution (corrigée)
-#  Même nom, même URL (/save_personnel_institution/), mêmes champs POST, même redirection (/personnels/).
-#
-#  Corrigé :
-#   1. MultipleObjectsReturned : les fonctions en double (même agent, même institution) ne font plus planter ;
-#      la plus récente est gardée, les doublons sont supprimés.
-#   2. Agent déjà connu (même e-mail) — géré proprement, sans doublon :
-#        • déjà dans VOTRE équipe      → rien n'est écrasé ; message « déjà dans votre équipe, utilisez Modifier » ;
-#        • connu dans une AUTRE institution → il est ajouté à votre équipe (fonction + structure) ; son nom, sa photo,
-#          son mot de passe ne sont PAS modifiés (ils lui appartiennent) ; il reçoit un e-mail l'informant de l'ajout ;
-#        • compte utilisateur sans fiche → la fiche est créée et reliée au compte existant.
-#   3. La structure d'un agent présent dans plusieurs institutions n'est plus écrasée par celle d'une autre institution.
-#   4. Sécurité : seule une fiche de VOTRE institution peut être modifiée (avant : n'importe quel id) ;
-#      fonction et structure doivent appartenir à votre institution ; réservé aux utilisateurs connectés, en POST.
-#   5. E-mail en double refusé à la modification ; e-mail mis en minuscules (Jean@X.org = jean@x.org).
-#   6. Le genre est aussi mis à jour en modification (avant : oublié).
-#   7. Si l'e-mail du mot de passe ne part pas, le message le dit clairement (sans afficher l'erreur technique).
-#   8. Tout ou rien : fiche, structure et fonction sont enregistrées ensemble (atomic).
-#   9. Le registre affiche « X a été enregistré(e) » (session perso_saved, déjà lue par la vue personnels).
-#
-#  Imports (à fusionner avec les vôtres) :
-#      import logging, secrets, string
-#      from django.conf import settings
-#      from django.contrib import messages
-#      from django.contrib.auth.decorators import login_required
-#      from django.contrib.auth.models import User
-#      from django.core.exceptions import ValidationError
-#      from django.core.mail import EmailMessage
-#      from django.core.validators import validate_email
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import redirect
-#      from django.template.loader import render_to_string
-#      from django.views.decorators.http import require_POST
-#      from .models import Personnel, Personnel_Function, Personnel_Structure, Role, Structure, Entity, OperaFile
-# =====================================================================
-
-import logging
-import secrets
-import string
-
-journal = logging.getLogger('operaplus')
-
-
-# ---------------------------------------------------------------------
-#  Petits outils
-# ---------------------------------------------------------------------
-def _txt(request, nom, longueur=150):
-    return (request.POST.get(nom) or '').strip()[:longueur]
-
-
-def _id(valeur):
-    """'12' → 12 ; vide, '0' ou texte → None (plus de plantage sur int('abc'))."""
-    valeur = (valeur or '').strip()
-    return int(valeur) if valeur.isdigit() and int(valeur) > 0 else None
-
-
-def _sexe(valeur):
-    v = (valeur or '').strip().upper()[:1]
-    return v if v in ('F', 'M') else ''
-
-
-def _mot_de_passe(longueur=12):
-    alphabet = string.ascii_letters + string.digits
-    return ''.join(secrets.choice(alphabet) for _ in range(longueur))
-
-
-def _envoyer(request, sujet, gabarit, contexte, destinataire, erreur):
-    """Envoie un e-mail APRÈS l'enregistrement en base ; en cas d'échec, message clair (détail dans le journal)."""
-    def envoi():
-        try:
-            mail = EmailMessage(sujet, render_to_string(gabarit, contexte), settings.EMAIL_HOST_USER, [destinataire])
-            mail.content_subtype = 'html'
-            mail.send()
-        except Exception:
-            journal.exception("E-mail non envoyé à %s", destinataire)
-            messages.warning(request, erreur)
-    db_transaction.on_commit(envoi)
-
-
-def est_dans_institution(personnel, institution):
-    """L'agent fait-il déjà partie de l'équipe de cette institution ?"""
-    return (Personnel_Function.objects.filter(m_personnel=personnel, m_institution=institution).exists()
-            or Personnel_Structure.objects.filter(m_personnel=personnel, m_structure__institution=institution).exists())
-
-
-def _lier_structure(personnel, institution, structure):
-    """Une structure par agent ET par institution (avant : on écrasait la structure prise dans n'importe quelle institution)."""
-    liens = list(Personnel_Structure.objects.filter(m_personnel=personnel, m_structure__institution=institution).order_by('-id'))
-    if liens:
-        lien = liens[0]
-        if lien.m_structure_id != structure.id:
-            lien.m_structure = structure
-            lien.save(update_fields=['m_structure'])
-        Personnel_Structure.objects.filter(id__in=[l.id for l in liens[1:]]).delete()      # doublons
-    else:
-        Personnel_Structure.objects.create(m_personnel=personnel, m_structure=structure)
-
-
-def _lier_fonction(personnel, institution, role, entite=None):
-    """
-    Une fonction par agent ET par institution.
-    Remplace update_or_create, qui plantait (MultipleObjectsReturned) dès qu'il existait des doublons :
-    on garde la ligne la plus récente, on supprime les autres.
-    """
-    lignes = list(Personnel_Function.objects.select_for_update()
-                  .filter(m_personnel=personnel, m_institution=institution).order_by('-id'))
-    if lignes:
-        pf = lignes[0]
-        pf.m_role = role
-        if entite is not None:
-            pf.m_entity = entite
-        pf.save()
-        Personnel_Function.objects.filter(id__in=[l.id for l in lignes[1:]]).delete()
-    else:
-        valeurs = {'m_personnel': personnel, 'm_institution': institution, 'm_role': role}
-        if entite is not None:
-            valeurs['m_entity'] = entite
-        Personnel_Function.objects.create(**valeurs)
-
-
-from django.core.validators import validate_email
 @login_required(login_url='/log_account')
 @require_POST
 def _txt(request, nom, longueur=150):
@@ -33320,7 +15110,7 @@ def _envoyer(request, sujet, gabarit, contexte, destinataire, erreur):
             mail.send()
         except Exception:
             journal.exception("E-mail non envoyé à %s", destinataire)
-            messages.warning(request, erreur)
+            dj_messages.warning(request, erreur)
     db_transaction.on_commit(envoi)
 
 
@@ -33407,7 +15197,7 @@ def save_personnel_institution(request):
 
     if erreurs:
         for e in erreurs:
-            messages.error(request, e)
+            dj_messages.error(request, e)
         return redirect('/personnels/')
 
     entite = None
@@ -33436,7 +15226,7 @@ def save_personnel_institution(request):
 
     except Exception:
         journal.exception("Enregistrement d'un agent (%s)", r_mail)
-        messages.error(request, "L'agent n'a pas pu être enregistré. Réessayez ; si le problème continue, contactez l'administrateur.")
+        dj_messages.error(request, "L'agent n'a pas pu être enregistré. Réessayez ; si le problème continue, contactez l'administrateur.")
         return redirect('/personnels/')
 
     _montrer(request, personnel, statut)
@@ -33500,13 +15290,13 @@ def _modifier(request, inst, nom, prenom, mail, tel, sexe, img):
     """Modification d'une fiche de VOTRE institution. Renvoie la fiche, ou None (message déjà posé)."""
     personnel = Personnel.objects.filter(id=_id(request.POST.get('edit_id'))).select_for_update().first()
     if not personnel or not est_dans_institution(personnel, inst):
-        messages.error(request, "Fiche introuvable dans votre institution.")
+        dj_messages.error(request, "Fiche introuvable dans votre institution.")
         return None
 
     # L'e-mail sert d'identifiant : il ne doit appartenir à personne d'autre
     if (Personnel.objects.filter(mail__iexact=mail).exclude(id=personnel.id).exists()
             or User.objects.filter(email__iexact=mail).exclude(id=personnel.bd_user_id).exists()):
-        messages.error(request, f"L'adresse {mail} est déjà utilisée par un autre compte : rien n'a été modifié.")
+        dj_messages.error(request, f"L'adresse {mail} est déjà utilisée par un autre compte : rien n'a été modifié.")
         return None
 
     personnel.nom = nom
@@ -33714,16 +15504,6 @@ def alert_supression(request, id):
     return render(request, template, context)
 
 
-
-from decimal import Decimal, InvalidOperation
-
-from django.contrib import messages
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
-
-# from .models import Operation, Personnel, IndicateurValeur   (déjà importés chez toi)
-
-
 def _pourcentage(valeur):
     """Valeur stockée (Decimal à 12 décimales) → nombre propre entre 0 et 100."""
     try:
@@ -33803,14 +15583,13 @@ def supprimer_transaction(request, id):
     retour = f'/detail-gantt/{transaction.operation_id}/' if transaction.operation_id else '/'
 
     if _est_validee(transaction):
-        messages.error(request, "Cette transaction est déjà validée : elle ne peut pas être supprimée.")
+        dj_messages.error(request, "Cette transaction est déjà validée : elle ne peut pas être supprimée.")
         return redirect(retour)
 
     nom = transaction.nom or 'Transaction'
     transaction.delete()
-    messages.success(request, f"« {nom} » a été supprimée.")
+    dj_messages.success(request, f"« {nom} » a été supprimée.")
     return redirect(retour)
-
 
 
 def save_inst_settings(request, id):
@@ -33841,9 +15620,6 @@ def save_inst_settings(request, id):
             return JsonResponse({"status": "error", "message": str(e)}, status=400)
 
 
-import pandas as pd
-from django.http import JsonResponse
-
 def check_periods(request):
     if request.method == 'POST' and request.FILES.get('file'):
         file = request.FILES['file']
@@ -33869,6 +15645,7 @@ def check_periods(request):
         except Exception as e:
             return JsonResponse({'success': False, 'errors': [{'value': 'Fichier', 'message': str(e)}]})
 
+
 def check_orgunits(request):
     if request.method == 'POST' and request.FILES.get('file'):
         file = request.FILES['file']
@@ -33893,7 +15670,6 @@ def check_orgunits(request):
             return JsonResponse({'success': True})
         except Exception as e:
             return JsonResponse({'success': False, 'errors': [{'value': 'Erreur', 'message': str(e)}]})
-
 
 
 def check_elements(request):
@@ -33922,7 +15698,7 @@ def check_elements(request):
         except Exception as e:
             return JsonResponse({'success': False, 'errors': [{'value': 'Erreur', 'message': str(e)}]})
 
-from asteval import Interpreter
+
 def calculate_formula(formula, period, org_unit):
     """
     Calcule une formule d'indicateur du type:
@@ -33964,6 +15740,8 @@ def calculate_formula(formula, period, org_unit):
         return aeval(expression)
     except Exception:
         return None
+
+
 def calculate_indicators(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -34013,6 +15791,7 @@ def calculate_indicators(request):
 
     return JsonResponse({"results": results})
 
+
 def run_indicator_calculation(period, org_unit, indicators, institution):
 
     print("RUNNING:", period, org_unit)
@@ -34052,6 +15831,8 @@ def run_indicator_calculation(period, org_unit, indicators, institution):
 
         except Exception as e:
             print("ERROR:", e)
+
+
 def final_import_data(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -34138,11 +15919,8 @@ def final_import_data(request):
                         stats['created'] += 1
                     else:
                         stats['updated'] += 1
-                    def launch_task(de_id, s_id, p_id):
-                        print(f"DEBUG: Envoi direct vers Celery pour DE {element_id}")
-                        trigger_analytics_calculation.apply_async(args=[int(element_id), int(structure_id), int(r_period2)])
-                    
-                    launch_task(data_element.id, structure_id, r_period2)
+                    # corrigé : l'ancien second lancement utilisait des variables inexistantes (element_id,
+                    # structure_id, r_period2) et plantait ; le calcul est déjà lancé par .delay() ci-dessus.
 
 
                 except Structure.DoesNotExist:
@@ -34211,6 +15989,7 @@ def final_import_data(request):
         'message': "Aucun fichier reçu"
     })
 
+
 def save_dataelts(request):
     if request.method != "POST":
         return redirect("/dataelts/")
@@ -34251,7 +16030,7 @@ def save_dataelts(request):
         try:
             dE.m_default_value = int(default_value) if default_value else 0
         except ValueError:
-            messages.error(request, "Valeur par défaut invalide.")
+            dj_messages.error(request, "Valeur par défaut invalide.")
             return redirect("/dataelts/")
     else:
         dE.m_default_value = None
@@ -34263,7 +16042,7 @@ def save_dataelts(request):
     
     if r_null_conserv:
         if not periode_debut_id or not periode_fin_id or not dataelts:
-            messages.error(request, "Veuillez sélectionner les périodes début et fin pour une valeur cumulative ou le dataelement .")
+            dj_messages.error(request, "Veuillez sélectionner les périodes début et fin pour une valeur cumulative ou le dataelement .")
             return redirect("/dataelts/")
 
         try:
@@ -34271,7 +16050,7 @@ def save_dataelts(request):
             periode_fin = PeriodeOk.objects.get(id=int(periode_fin_id))
             instance_dataelement = DataElement.objects.get(id=int(dataelts))
         except (ValueError, PeriodeOk.DoesNotExist):
-            messages.error(request, "Périodes invalides.")
+            dj_messages.error(request, "Périodes invalides.")
             return redirect("/dataelts/")
 
         dE.periode_debut = periode_debut
@@ -34282,7 +16061,7 @@ def save_dataelts(request):
     
     dE.save()
 
-    messages.success(request, 'Enregistrement réussi')
+    dj_messages.success(request, 'Enregistrement réussi')
     return redirect("/dataelts/")
 
 
@@ -34309,30 +16088,13 @@ def details_cumul(request, id):
     }
     return render(request, template, context)
 
+
 def import_periode(request):
     template = 'import-periode.html'
 
     return render(request, template)
 
 
-import csv
-import io
-import calendar
-
-import pandas as pd
-import calendar
-from datetime import date, timedelta
-from django.db import transaction as db_transaction
-from django.http import JsonResponse
-import pandas as pd
-from django.db import transaction as db_transaction
-from datetime import date, timedelta
-import calendar
-
-import os
-from django.core.files.storage import default_storage
-from django.core.files.base import ContentFile
-from celery.result import AsyncResult
 def import_periods_view(request):
     if request.method == "POST" and request.FILES.get("file"):
         uploaded_file = request.FILES["file"]
@@ -34356,6 +16118,7 @@ def import_periods_view(request):
     # Optionnel : gérer le cas où ce n'est pas un POST ou s'il manque le fichier
     return JsonResponse({"status": "error", "message": "Requête invalide"}, status=400)
 
+
 def check_import_status(request, task_id):
     """Vue pour vérifier si la tâche est terminée"""
     res = AsyncResult(task_id)
@@ -34363,21 +16126,6 @@ def check_import_status(request, task_id):
         # res.result contient le dictionnaire {'created': 15303, ...}
         return JsonResponse({"status": "done", "result": res.result})
     return JsonResponse({"status": "pending"})
-# =====================================================================
-#  OperaPlus — VOTRE vue dynamic_cible, corrigée.
-#  Les structures affichées sont maintenant celles choisies sur la page « structures applicables »
-#  (modèle IndicateurStructure). Template : indicateurs/dynamic-cible.html
-#  Imports (déjà chez vous en principe) :  from django.db.models import Q  ·  from django.shortcuts import get_object_or_404
-# =====================================================================
-
-# =====================================================================
-#  OperaPlus — VOTRE vue dynamic_cible, corrigée.
-#  Les structures affichées sont maintenant celles choisies sur la page « structures applicables »
-#  (modèle IndicateurStructure). Template : indicateurs/dynamic-cible.html
-#  v107 : le modèle de progression de chaque ligne est enregistré (champ IndicateurStructure.modele_progression) et retrouvé.
-#  v106 : plus de choix d'année — toutes les périodes du projet (début → fin) pour la fréquence de l'indicateur.
-#  Imports (déjà chez vous en principe) :  from django.db.models import Q  ·  from django.shortcuts import get_object_or_404
-# =====================================================================
 
 
 def dynamic_cible(request, id):
@@ -34455,6 +16203,8 @@ def dynamic_cible(request, id):
 #   Adaptez les noms ci-dessous à VOS champs (le premier nom trouvé est utilisé).
 #   Si aucun champ n'existe, toutes les périodes de la fréquence sont affichées (de la première à la dernière créée).
 CHAMPS_DEBUT_PROJET = ('date_debut_projet', 'date_debut', 'debut_projet', 'date_demarrage')
+
+
 CHAMPS_FIN_PROJET = ('date_fin_projet', 'date_fin', 'fin_projet', 'date_cloture')
 
 
@@ -34504,10 +16254,6 @@ def save_modeles_progression(request):
             nb += IndicateurStructure.objects.filter(indicateur=indicateur, structure_id=int(sid),
                                                      structure__institution=inst).update(modele_progression=mode)
     return JsonResponse({'ok': True, 'nb': nb})
-import json
-from django.http import JsonResponse
-from .models import IndicateurValeur, Structure, Periode
-
 
 
 def save_meal_data(request):
@@ -34580,7 +16326,6 @@ def save_meal_data(request):
     return JsonResponse({'status': 'error', 'message': 'Méthode non autorisée'}, status=405)
 
 
-
 def meal_dashboard_analytics(request, indicateur_id):
 
     try:
@@ -34637,8 +16382,6 @@ def meal_dashboard_analytics(request, indicateur_id):
     })
 
 
-
-
 def activer_periode(request, m_value):
     if request.method != 'POST':
         return redirect('/')
@@ -34647,7 +16390,7 @@ def activer_periode(request, m_value):
     actual_institution = context.get('actual_institution')
 
     if not actual_institution:
-        messages.error(request, "Institution introuvable.")
+        dj_messages.error(request, "Institution introuvable.")
         return redirect('/')
 
     periode = get_object_or_404(Periode, m_value=m_value)
@@ -34655,25 +16398,9 @@ def activer_periode(request, m_value):
     actual_institution.default_period = periode
     actual_institution.save()
 
-    messages.success(request, "Période activée avec succès.")
+    dj_messages.success(request, "Période activée avec succès.")
 
     return redirect(request.META.get('HTTP_REFERER') or '/')
-# =====================================================================
-#  OperaPlus — Analyse d'un indicateur : VOS deux fonctions, améliorées sans changer leur logique.
-#  Chaque modification est marquée « ← corrigé » ou « ← ajout ».
-#
-#  analyse_data_indicateur : votre vue (page analysis.html), inchangée sauf select_related (tableau plus rapide).
-#  analyse_data            : votre point d'accès JSON (graphiques), même calcul :
-#      périodes = actual_institution.get_periodes_actif() ; cible = type_donnee "valeur" ; réalisation = "valeur_form".
-#      ← corrigé : .first() ne prenait qu'UNE valeur par période (une seule structure) ; on additionne maintenant
-#        toutes les valeurs de la période (Sum), avec exactement les mêmes filtres.
-#      ← ajout : la même chose par structure (pour le graphique « Comparaison par structure »)
-#        et les totaux que vous calculiez déjà (total_cible, total_realisation) renvoyés dans la réponse.
-#
-#  Imports (déjà chez vous, sauf Sum) :  from django.db.models import Sum
-# =====================================================================
-
-from django.db.models import Sum
 
 
 def analyse_data_indicateur(request, id):
@@ -34771,10 +16498,6 @@ def analyse_data(request, id):
         "structures": sorted(structures.values(), key=lambda s: -(s["taux"] or 0)),   # ← ajout
     })
 
-from django.db.models import Sum, Avg
-from django.http import JsonResponse
-from django.db.models import Sum, Avg, Max, Min
-from django.http import JsonResponse
 
 def aggregation_indicator(request, id):
     """
@@ -34842,7 +16565,6 @@ def defineperiod(request):
     return render(request, template, context)
 
 
-
 def UpdateDate(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -34859,7 +16581,7 @@ def UpdateDate(request):
         # Sauvegarde en base de données
         actual_institution.save()
         
-        messages.success(request, "Période définie avec succès !")
+        dj_messages.success(request, "Période définie avec succès !")
         return redirect('/configurations/')
 
     # Si ce n'est pas du POST, on redirige quand même
@@ -34898,8 +16620,6 @@ def Detailperiode(request):
     return render(request, template, context)
 
 
-
-
 def UpdateStructure(request, id):
     # 1. Récupération du contexte de base (contient 'actual_institution')
     context = basis(request)
@@ -34920,10 +16640,6 @@ def UpdateStructure(request, id):
     
     return render(request, template, context)
 
-
-from django.shortcuts import get_object_or_404, redirect
-from django.contrib import messages
-from .models import Structure, Structure_Hierachy
 
 def UpdateDataStructure(request, id):
     if request.method == 'POST':
@@ -34955,12 +16671,12 @@ def UpdateDataStructure(request, id):
             structure.save()
             
             # 7. Message de succès et redirection
-            messages.success(request, f"L'unité '{nom}' a été modifiée avec succès.")
+            dj_messages.success(request, f"L'unité '{nom}' a été modifiée avec succès.")
             return redirect('/structures/') # Ajustez l'URL de redirection selon vos besoins
             
         except Exception as e:
             # Gestion des erreurs imprévues
-            messages.error(request, f"Une erreur est survenue lors de la modification : {str(e)}")
+            dj_messages.error(request, f"Une erreur est survenue lors de la modification : {str(e)}")
             return redirect(request.META.get('HTTP_REFERER', '/'))
             
     # Si la méthode n'est pas POST, on redirige vers la page précédente
@@ -34975,6 +16691,7 @@ def UploadSubStructure(request, id):
     'structure': structure
     }
     return render(request, template, context)
+
 
 def import_structure_view(request):
     context = basis(request)
@@ -35075,7 +16792,6 @@ def import_structure_view(request):
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
-
 def delete_hierachie(request, id):
     # 1. Récupération sécurisée de l'objet (renvoie une erreur 404 si l'ID n'existe pas)
     hierachie = get_object_or_404(Structure_Hierachy, id=int(id))
@@ -35083,18 +16799,17 @@ def delete_hierachie(request, id):
     # 2. Vérification s'il existe des structures (FOSAS, districts, etc.) liées à cette hiérarchie
     if Structure.objects.filter(hierachy=hierachie).exists():
         # Si oui, on refuse la suppression pour éviter les données orphelines
-        messages.error(
+        dj_messages.error(
             request, 
             f'Impossible de supprimer "{hierachie.nom}" car elle est actuellement liée à des structures existantes.'
         )
     else:
         # Si aucune structure n'est liée, on supprime proprement
         hierachie.delete()
-        messages.success(request, f'La hiérarchie "{hierachie.nom}" a été supprimée avec succès.')
+        dj_messages.success(request, f'La hiérarchie "{hierachie.nom}" a été supprimée avec succès.')
 
     # 3. Redirection vers la page précédente ou la liste des hiérarchies
     return redirect(request.META.get('HTTP_REFERER', '/'))
-
 
 
 def update_level(request, id):
@@ -35122,13 +16837,13 @@ def update_level(request, id):
                 level.save()
                 
                 # Message flash de succès
-                messages.success(request, f'Le niveau "{level.nom}" a été mis à jour avec succès.')
+                dj_messages.success(request, f'Le niveau "{level.nom}" a été mis à jour avec succès.')
             except ValueError:
-                messages.error(request, "Le rang fourni doit être un nombre valide.")
+                dj_messages.error(request, "Le rang fourni doit être un nombre valide.")
             except Exception as e:
-                messages.error(request, f"Une erreur est survenue lors de la sauvegarde : {str(e)}")
+                dj_messages.error(request, f"Une erreur est survenue lors de la sauvegarde : {str(e)}")
         else:
-            messages.error(request, "Tous les champs (Nom et Rang) sont obligatoires.")
+            dj_messages.error(request, "Tous les champs (Nom et Rang) sont obligatoires.")
             
     # 4. Redirection vers la page d'où provenait la requête (ou l'index par défaut)
     return redirect('/structures/')
@@ -35142,6 +16857,8 @@ def ModifyHierachy(request, id):
 
     }
     return render(request, template, context)
+
+
 def get_xaf_to_eur_rate():
     # On regarde si le taux est déjà dans le cache
     rate = cache.get('xaf_to_eur_rate')
@@ -35163,7 +16880,8 @@ def get_xaf_to_eur_rate():
             rate = 0.00152 # Taux de secours
             
     return rate
-from decimal import Decimal
+
+
 def liste_packages(request):
     template = 'package.html'
     
@@ -35199,9 +16917,7 @@ def Upgrade(request, slug):
         'project_id': project_id
     }
     return render(request, template, context)
-import logging
 
-logger = logging.getLogger(__name__)
 
 def ActivePackage(request):
     if request.method != "POST":
@@ -35268,6 +16984,8 @@ def ActivePackage(request):
     except Exception as e:
         logger.error(f"Erreur duplication : {e}", exc_info=True)
         return JsonResponse({'status': 'error', 'message': str(e)}, status=500)
+
+
 @login_required
 def valider_abonnement(request, id):
     # if not request.user.is_staff: # Vérification sécurité
@@ -35326,15 +17044,15 @@ def valider_abonnement(request, id):
         msg.send()
         
         if is_new_user:
-            messages.success(request, "Activation réussie. Identifiants temporaires envoyés.")
+            dj_messages.success(request, "Activation réussie. Identifiants temporaires envoyés.")
         else:
-            messages.success(request, "Abonnement activé. L'utilisateur conserve son mot de passe actuel.")
+            dj_messages.success(request, "Abonnement activé. L'utilisateur conserve son mot de passe actuel.")
             
     except Exception as e:
-        messages.warning(request, f"Activation faite, mais erreur d'envoi du mail : {e}")
+        dj_messages.warning(request, f"Activation faite, mais erreur d'envoi du mail : {e}")
     
     return redirect(request.META.get('HTTP_REFERER', '/'))
-from django.shortcuts import get_object_or_404, render
+
 
 def transactions(request, id):
     context = basis(request)
@@ -35360,6 +17078,7 @@ def transactions(request, id):
     context['operation_dataset'] = operation_dataset
     return render(request, template, context)
 
+
 def ValidTransaction(request):
     template ='validation-transaction.html'
     context=basis(request)
@@ -35369,6 +17088,7 @@ def ValidTransaction(request):
     'actual_institution':actual_institution
     }
     return render(request, template, context)
+
 
 def demander_demo(request):
     if request.method == "POST":
@@ -35404,12 +17124,12 @@ def demander_demo(request):
                 recipient_list=['henockmfouapon3@gmail.com'],
                 fail_silently=False,
             )
-            messages.success(request, "Votre demande a bien été envoyée. Nous vous contacterons rapidement.")
+            dj_messages.success(request, "Votre demande a bien été envoyée. Nous vous contacterons rapidement.")
         
         except Exception as e:
             # Enregistrement de l'erreur dans les logs pour débogage
             print(f"Erreur envoi e-mail : {e}")
-            messages.error(request, "Une erreur est survenue lors de l'envoi. Veuillez réessayer plus tard.")
+            dj_messages.error(request, "Une erreur est survenue lors de l'envoi. Veuillez réessayer plus tard.")
             
         return redirect(request.META.get('HTTP_REFERER', '/'))
         
@@ -35419,6 +17139,8 @@ def demander_demo(request):
 def demos(request):
     template = 'demos.html'
     return render(request, template)
+
+
 def ActivePackageUser(request):
     try:
         # 1. Récupération des données
@@ -35434,7 +17156,7 @@ def ActivePackageUser(request):
         ).select_related('package').first()
 
         if not abonnement_actif:
-            messages.error(request, "Aucun abonnement actif.")
+            dj_messages.error(request, "Aucun abonnement actif.")
             return redirect('/payment/')
         
         package = abonnement_actif.package
@@ -35567,18 +17289,21 @@ def ActivePackageUser(request):
                 est_actif=False, img=request.FILES.get('proof_file')
             )
 
-        messages.success(request, f"Duplication réussie. Nouvel ID : {NOUVEL_ID_INSTITUTION}")
+        dj_messages.success(request, f"Duplication réussie. Nouvel ID : {NOUVEL_ID_INSTITUTION}")
         return redirect('/')
 
     except Exception as e:
-        messages.error(request, f"Erreur : {e}")
+        dj_messages.error(request, f"Erreur : {e}")
         return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
 def payment(request):
     template = "paiement.html"
     context={
     'package':Package.objects.all()
     }
     return render(request, template, context)
+
 
 def confirmcheckout(request, slug):
     template='confirm-payment.html'
@@ -35588,6 +17313,8 @@ def confirmcheckout(request, slug):
     'mode_paiement': ModePaiement.objects.all()
     }
     return render(request, template, context)
+
+
 def detail_archive(request, archive_id):
     """
     Vue appelée par HTMX pour afficher les détails d'une archive
@@ -35610,6 +17337,8 @@ def liste_archives_par_sous_cat(request, sous_cat_id):
         'archives': archives,
         'sous_cat': sous_cat
     })
+
+
 def process_paiement(request):
     if request.method != "POST":
         return JsonResponse({'success': False, 'message': 'Méthode invalide'}, status=405)
@@ -35676,6 +17405,8 @@ def process_paiement(request):
     except Exception as e:
         print(f"Erreur système : {e}")
         return JsonResponse({'success': False, 'message': 'Une erreur est survenue lors de la soumission.'}, status=400)
+
+
 def valid_process_paiement(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'Méthode non autorisée.'}, status=405)
@@ -35725,6 +17456,8 @@ def valid_process_paiement(request):
     except Exception as e:
         print(f"Erreur système : {e}")
         return JsonResponse({'success': False, 'message': 'Une erreur est survenue.'}, status=500)
+
+
 def priorisation(request):
     template = 'priorisation.html'
     
@@ -35794,7 +17527,6 @@ def priorisation_update(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-
 def delete_categorie_archive(request, id):
     # 1. Récupération de la catégorie par son ID
     categorie = get_object_or_404(Categorie, id=int(id))
@@ -35807,7 +17539,7 @@ def delete_categorie_archive(request, id):
     a_des_sous_categories = Sous_categorie.objects.filter(categorie_id=categorie.id).exists()
     
     if a_des_sous_categories:
-        messages.error(
+        dj_messages.error(
             request, 
             f"Suppression impossible : La catégorie '{categorie.nom}' contient encore des sous-catégories associées."
         )
@@ -35816,9 +17548,9 @@ def delete_categorie_archive(request, id):
     # 4. S'il n'y a aucune sous-catégorie liée, on procède à la suppression
     try:
         categorie.delete()
-        messages.success(request, 'La catégorie a été supprimée avec succès !')
+        dj_messages.success(request, 'La catégorie a été supprimée avec succès !')
     except Exception as e:
-        messages.error(request, f"Une erreur technique est survenue lors de la suppression : {e}")
+        dj_messages.error(request, f"Une erreur technique est survenue lors de la suppression : {e}")
         
     return redirect(next_url)
 
@@ -35857,11 +17589,10 @@ def save_fields(request):
         return redirect(request.META.get('HTTP_REFERER','/'))
 
 
-
 def delete_entity_type(request, id):
     entity = InsitutionEntities.objects.get(id=int(id))
     entity.delete()
-    messages.success(request, 'Suppression reussie')
+    dj_messages.success(request, 'Suppression reussie')
     return redirect(request.META.get('HTTP_REFERER','/'))
 
 
@@ -35874,6 +17605,8 @@ def delete_page(request, id):
     'entity': InsitutionEntities.objects.get(id=int(id))
     }
     return render(request, template, context)
+
+
 def search_etape(request):
     nature_id = request.GET.get('nature')
     intensite = request.GET.get('intensite')
@@ -35894,6 +17627,8 @@ def search_etape(request):
 
     context.update({'etapes': etapes, 'intensite': intensite, 'total_duration': total_duration})
     return render(request, 'etapes.html', context)
+
+
 def define_etape(request, id):
     template = "etape_nature.html"
     context = basis(request)
@@ -35926,7 +17661,6 @@ def detail_personnel(request, mail):
         'operations': operations,
     })
     return render(request, 'details-personnel.html', context)
-
 
 
 def save_operation_step(request):
@@ -36054,6 +17788,7 @@ def save_operation_step(request):
             return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
         return redirect(request.META.get('HTTP_REFERER','/'))
 
+
 def details_etapes(request, id):
     context = basis(request)
     operation = Operation.objects.get(id=int(id))
@@ -36068,6 +17803,7 @@ def details_etapes(request, id):
     })
     return render(request, template, context)
 
+
 def a_propos(request):
     template = "presentation_opera.html"
     return render(request, template)
@@ -36077,7 +17813,6 @@ def annonces(request):
     return render(request, 'annonces.html')
 
 
-import anthropic
 @csrf_exempt
 def api_chat(request):
     if request.method == 'POST':
@@ -36149,11 +17884,6 @@ def api_chat(request):
     return JsonResponse({'reply': "Méthode non autorisée."}, status=405)
 
 
-
-import jwt
-import time
-from django.shortcuts import render
-
 def AdvanceDashboard(request):
     # Conservez votre fonction 'basis(request)' si vous l'utilisez pour l'institution active
     context = basis(request) 
@@ -36176,8 +17906,6 @@ def AdvanceDashboard(request):
     
     template = "advance_dashboard.html"
     return render(request, template, context)
-
-
 
 
 TYPE_PREVISION = 'PREVISION'      # les prévisions ne sont pas des déclarations à valider
@@ -36241,6 +17969,7 @@ def accountable(request):
     context['transaction'] = transaction
     return render(request, 'accountable.html', context)
 
+
 def count_accountable_operation(request):
     context = basis(request)
     # Correction : ajout des guillemets pour la clé du dictionnaire
@@ -36270,13 +17999,13 @@ def TacheInformed(request):
     return render(request,'tache_informed.html', context)
 
 
-
 def AvisConsulted(request, id):
     context= basis(request)
     actual_institution = context.get('actual_institution')
     operation = Operation.objects.get(id=int(id))
     context['operation'] = operation
     return render(request, 'avis-consulted.html', context)
+
 
 def SendAvis(request):
     if request.method == "POST":
@@ -36330,7 +18059,7 @@ def SendAvis(request):
             
             # Envoi effectif
             email.send(fail_silently=False)
-            messages.success(request, "Votre Avis a ete Soumit")
+            dj_messages.success(request, "Votre Avis a ete Soumit")
         
         return redirect('/tache_consulted/')
 
@@ -36345,22 +18074,6 @@ def HistoriqueTask(request, id):
     context['historique_list'] = historique_list
     context['operation'] = operation
     return render(request, 'avis_informed.html', context)
-
-
-from django.db.models import Q
-
-
-
-
-from django.contrib import messages
-from django.core.exceptions import FieldDoesNotExist
-from django.db import transaction as db_transaction
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
-
-# from .models import (Operation, IndicateurValeur, DataSetOperation, Structure, PersonnelInformed,
-#                      PersonnelConsulted, FinancementOperation)
-# from .utils import basis
 
 
 def details_operation(request, id):
@@ -36384,11 +18097,6 @@ def details_operation(request, id):
     })
     return render(request, template, context)
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  Duplication d'une opération : une copie par structure cochée,
-#  avec les éléments liés choisis dans la fenêtre « Dupliquer ».
-# ─────────────────────────────────────────────────────────────────────────────
 
 # Éléments liés à copier : clé envoyée par le formulaire -> modèle (lié par le champ `operation`)
 RELATED_MODELS = {
@@ -36448,7 +18156,7 @@ def dupliquer_operation_structures(request, id):
     ids = [i for i in request.POST.getlist('structures') if str(i).isdigit()]
     structures = list(Structure.objects.filter(institution=actual_institution, id__in=ids))
     if not structures:
-        messages.warning(request, "Sélectionnez au moins une structure pour dupliquer l'opération.")
+        dj_messages.warning(request, "Sélectionnez au moins une structure pour dupliquer l'opération.")
         return redirect(retour)
 
     a_copier = set(request.POST.getlist('copier'))
@@ -36477,27 +18185,19 @@ def dupliquer_operation_structures(request, id):
 
     n = len(copies)
     noms = ', '.join(s.nom for s in structures[:3]) + (f' et {n - 3} autre(s)' if n > 3 else '')
-    messages.success(
+    dj_messages.success(
         request,
         f"« {source.nom} » dupliquée en {n} opération{'s' if n > 1 else ''} : {noms}.",
     )
     return redirect(retour)
 
 
-
-from django.contrib import messages
-from django.core.paginator import Paginator
-from django.db import transaction as db_transaction
-from django.db.models import Count, Exists, OuterRef, Q
-from django.shortcuts import redirect, render
-from urllib.parse import urlencode
-
-# from .models import (Operation, Tache, Personnel, Personnel_Structure,
-#                      PersonnelConsulted, PersonnelInformed)
-# from .utils import basis
-
 PAR_PAGE = 50
+
+
 ROLES_SIMPLES = (('r', 'personnel', 'Responsable'), ('a', 'accountable', 'Accountable'), ('m', 'participant', 'Manager'))
+
+
 ROLES_MULTIPLES = (('c', 'PersonnelConsulted', 'consulted', 'Consultés'), ('i', 'PersonnelInformed', 'informed', 'Informés'))
 
 
@@ -36565,7 +18265,7 @@ def planification_by_lot(request):
     if request.method == 'POST':
         cibles = list(base.filter(id__in=_ids(request.POST.getlist('operations'))))
         if not cibles:
-            messages.warning(request, "Étape 1 : cochez au moins une opération.")
+            dj_messages.warning(request, "Étape 1 : cochez au moins une opération.")
             return redirect(_url_retour(request))
 
         # Rôles simples : '' = ne pas modifier, '0' = retirer, sinon id d'un membre de l'institution
@@ -36598,7 +18298,7 @@ def planification_by_lot(request):
                                    'retirer': f"{libelle} − {noms}"}[mode])
 
         if not simples and not multiples:
-            messages.warning(request, "Étape 2 : choisissez au moins une personne pour un rôle.")
+            dj_messages.warning(request, "Étape 2 : choisissez au moins une personne pour un rôle.")
             return redirect(_url_retour(request, garder_selection=True))
 
         with db_transaction.atomic():
@@ -36621,7 +18321,7 @@ def planification_by_lot(request):
                     model.objects.bulk_create([model(operation=op, **{f'{champ}_id': pid}) for pid in a_creer])
 
         n = len(cibles)
-        messages.success(request, f"RACI appliqué à {n} opération{'s' if n > 1 else ''} — " + ' · '.join(resume))
+        dj_messages.success(request, f"RACI appliqué à {n} opération{'s' if n > 1 else ''} — " + ' · '.join(resume))
         return redirect(_url_retour(request))
 
     # ── Affichage ─────────────────────────────────────────────────────────────
@@ -36682,14 +18382,6 @@ def planification_by_lot(request):
         'sans_responsable': total - couverture['r'],
     })
     return render(request, template, context)
-
-
-from django.db.models import Count, Max, Q
-from django.http import Http404
-from django.shortcuts import get_object_or_404, render
-from django.utils import timezone
-
-# from .models import DataSet, IndicateurValeur, PeriodeOk   (déjà importés chez toi)
 
 
 def _lib(obj):
@@ -36869,17 +18561,9 @@ def completude_collecte(request, id):
     return render(request, 'completude-collecte.html', context)
 
 
-from datetime import timedelta
-
-from django.core.paginator import Paginator
-from django.db.models import Avg, Case, CharField, Count, F, IntegerField, Q, Value, When
-from django.db.models.functions import Coalesce, TruncMonth
-from django.http import JsonResponse
-from django.utils import timezone
-
-# from .models import Operation   (déjà importé chez toi)
-
 TAILLES = (25, 50, 100)
+
+
 TRIS = {
     'echeance': ('date_echeance', 'id'),
     '-echeance': ('-date_echeance', '-id'),
@@ -37043,20 +18727,9 @@ def microplan_operations(request):
     })
 
 
-
-
-
-
-
-from django.contrib import messages
-from django.db import transaction as db_transaction   # alias : évite le conflit avec la variable « transaction »
-from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
-
-# from .models import Operation, DataSet, DataSetOperation, DataSetTransaction, IndicateurValeur, StatutDataSet
-
 PORTEES = ('tache', 'transaction')
+
+
 REMPLIE = Q(count_write__gt=0) | Q(soumis=True) | Q(valide=True)
 
 
@@ -37138,17 +18811,17 @@ def SaveDataSet(request):
 
     # ---- Messages ----
     if choix:
-        messages.success(
+        dj_messages.success(
             request,
             f"{operation.nom} : {len(ids_tache)} formulaire(s) à la tâche, "
             f"{len(ids_transaction)} aux transactions ({len(transactions)} transaction(s) concernée(s))."
         )
     else:
-        messages.success(request, f'Tous les formulaires ont été dissociés de {operation.nom}.')
+        dj_messages.success(request, f'Tous les formulaires ont été dissociés de {operation.nom}.')
     if conservees:
-        messages.warning(request, f"{conservees} fiche(s) déjà remplie(s) ont été conservées pour ne pas perdre de données.")
+        dj_messages.warning(request, f"{conservees} fiche(s) déjà remplie(s) ont été conservées pour ne pas perdre de données.")
     if ids_transaction and not transactions:
-        messages.warning(
+        dj_messages.warning(
             request,
             "Cette opération n'a encore aucune transaction : les formulaires « Transactions » "
             "n'ont pas pu être enregistrés. Déclarez d'abord une transaction, puis refaites l'association."
@@ -37188,29 +18861,6 @@ def AjouterFormulaire(request, id):
     return render(request, 'dataset-operation.html', context)
 
 
-
-
-# =====================================================================
-#  OperaPlus — Bibliothèque des champs dynamiques des indicateurs (vues)
-#  Modèles : backend/modeles_champs_dynamiques.py (ChampDynamique, IndicateurChamp, ChampDynamiqueValue)
-#  Template : bibliotheque_champs.html
-#
-#  urls.py :
-#      path('champs-dynamiques/', views.bibliotheque_champs, name='bibliotheque-champs'),
-#      path('champs-dynamiques/enregistrer/', views.enregistrer_champ, name='enregistrer-champ'),
-#      path('champs-dynamiques/<int:id>/archiver/', views.archiver_champ, name='archiver-champ'),
-# =====================================================================
-
-import json
-
-from django.contrib import messages
-from django.db.models import Count
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils.text import slugify
-from django.views.decorators.http import require_POST
-
-# from .models import ChampDynamique
-
 TYPES_VALIDES = {t for t, _ in ChampDynamique.TYPES}
 
 
@@ -37246,7 +18896,7 @@ def enregistrer_champ(request):
     libelle = request.POST.get('libelle', '').strip()[:120]
     type_ = request.POST.get('type', '')
     if not libelle or type_ not in TYPES_VALIDES:
-        messages.error(request, 'Écrivez la question et choisissez la forme de la réponse.')
+        dj_messages.error(request, 'Écrivez la question et choisissez la forme de la réponse.')
         return redirect('bibliotheque-champs')
 
     try:
@@ -37254,7 +18904,7 @@ def enregistrer_champ(request):
     except ValueError:
         choix = []
     if type_ == 'list' and len(choix) < 2:
-        messages.error(request, 'Une question à choix demande au moins deux choix.')
+        dj_messages.error(request, 'Une question à choix demande au moins deux choix.')
         return redirect('bibliotheque-champs')
     if type_ != 'list':
         choix = []
@@ -37265,23 +18915,23 @@ def enregistrer_champ(request):
     if champ_id:
         doublon = doublon.exclude(id=champ_id)
     if doublon.exists():
-        messages.error(request, f'La question « {libelle} » existe déjà : utilisez-la.')
+        dj_messages.error(request, f'La question « {libelle} » existe déjà : utilisez-la.')
         return redirect('bibliotheque-champs')
 
     if champ_id:
         champ = get_object_or_404(ChampDynamique, id=int(champ_id), institution=institution)
         if champ.type != type_ and champ.valeurs.exists():
-            messages.error(request, f'« {champ.libelle} » a déjà des réponses : la forme de la réponse ne peut plus changer.')
+            dj_messages.error(request, f'« {champ.libelle} » a déjà des réponses : la forme de la réponse ne peut plus changer.')
             return redirect('bibliotheque-champs')
         champ.libelle, champ.type, champ.unite, champ.choix = libelle, type_, unite, choix
         champ.save(update_fields=['libelle', 'type', 'unite', 'choix'])      # le code ne change jamais
-        messages.success(request, f'Question « {libelle} » modifiée.')
+        dj_messages.success(request, f'Question « {libelle} » modifiée.')
     else:
         ChampDynamique.objects.create(
             institution=institution, libelle=libelle, type=type_, unite=unite, choix=choix,
             code=_code_libre(institution, _code(request.POST.get('code') or libelle)),
         )
-        messages.success(request, f'Question « {libelle} » ajoutée.')
+        dj_messages.success(request, f'Question « {libelle} » ajoutée.')
 
     return redirect('bibliotheque-champs')
 
@@ -37292,16 +18942,9 @@ def archiver_champ(request, id):
     champ = get_object_or_404(ChampDynamique, id=id, institution=context.get('actual_institution'))
     champ.actif = False
     champ.save(update_fields=['actif'])
-    messages.success(request, f'« {champ.libelle} » archivée : elle ne sera plus proposée, ses réponses sont conservées.')
+    dj_messages.success(request, f'« {champ.libelle} » archivée : elle ne sera plus proposée, ses réponses sont conservées.')
     return redirect('bibliotheque-champs')
 
-
-
-
-import json
-import logging
-
-from decimal import Decimal, InvalidOperation
 
 journal = logging.getLogger('operaplus')
 
@@ -37385,37 +19028,21 @@ def save_indicateur(request):
             # 5. Champs dynamiques (informations complémentaires) de l'indicateur
             erreurs_champs = enregistrer_champs_dynamiques(request, indi, actual_institution)
 
-        messages.success(request, f'Indicateur « {nicename or name} » créé.')
+        dj_messages.success(request, f'Indicateur « {nicename or name} » créé.')
         for erreur in erreurs_champs:
-            messages.warning(request, erreur)
+            dj_messages.warning(request, erreur)
 
     except Entity.DoesNotExist:
-        messages.error(request, "Entité introuvable.")
+        dj_messages.error(request, "Entité introuvable.")
     except OperationalError:
-        messages.error(request, "Erreur de base de données. Réessayez.")
+        dj_messages.error(request, "Erreur de base de données. Réessayez.")
     except ValueError as e:
-        messages.error(request, str(e))
+        dj_messages.error(request, str(e))
     except Exception:
         journal.exception("Erreur lors de la création d'un indicateur")
-        messages.error(request, "L'indicateur n'a pas pu être créé. Réessayez ou contactez l'administrateur.")
+        dj_messages.error(request, "L'indicateur n'a pas pu être créé. Réessayez ou contactez l'administrateur.")
 
     return redirect('/evaluer/0/')
-
-
-# =====================================================================
-#  Champs dynamiques : les 3 éléments ci-dessous vont ENSEMBLE
-#  (vous aviez collé enregistrer_champs_dynamiques seule : elle a besoin de _lire_une_valeur et des constantes)
-# =====================================================================
-# =====================================================================
-#  Bloc « champs dynamiques des indicateurs » à coller dans views.py (remplace l'ancien bloc).
-#  Imports nécessaires en haut de views.py (à ne pas dupliquer s'ils y sont déjà) :
-#      import json
-#      from decimal import Decimal, InvalidOperation
-# =====================================================================
-
-MAX_CHAMPS = 50
-TAILLE_MAX_FICHIER = 5 * 1024 * 1024
-TYPES_FICHIER = ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')
 
 
 def _date_iso(texte):
@@ -37494,15 +19121,9 @@ def enregistrer_champs_dynamiques(request, indicateur, institution):
     return erreurs
 
 
-
-
-import logging
-
-journal = logging.getLogger('operaplus')
-
 MAX_SERIE = 100                       # indicateurs créés d'un coup, au plus
-AGREGATIONS = ('Somme', 'Moyenne', 'Minimum', 'Maximum', 'Dernière valeur', 'Compteur')
-NIVEAUX = ('Impact', 'Effet', 'Produit', 'Activité')
+
+
 FREQUENCES = ('Journalière', 'Hebdomadaire', 'Mensuelle', 'Trimestrielle', 'Semestrielle', 'Annuelle')
 
 
@@ -37555,14 +19176,14 @@ def creer_indicateurs_rapide(request):
             if nom and nom not in noms:
                 noms.append(nom)
         if len(noms) > MAX_SERIE:
-            messages.error(request, f'{len(noms)} lignes : {MAX_SERIE} indicateurs au plus d’un coup.')
+            dj_messages.error(request, f'{len(noms)} lignes : {MAX_SERIE} indicateurs au plus d’un coup.')
             return redirect('atelier-indicateurs')
     else:
         nom = (request.POST.get('nature_indicateur') or '').strip().upper()[:255]
         noms = [nom] if nom else []
 
     if not noms:
-        messages.error(request, "Écrivez le nom d'au moins un indicateur.")
+        dj_messages.error(request, "Écrivez le nom d'au moins un indicateur.")
         return redirect('atelier-indicateurs')
 
     # Pas de doublon dans l'institution
@@ -37586,13 +19207,13 @@ def creer_indicateurs_rapide(request):
             crees = [Indicateur.objects.create(m_name=n, **commun) for n in a_creer]
     except Exception:
         journal.exception('Création rapide d’indicateurs')
-        messages.error(request, "Les indicateurs n'ont pas pu être créés. Réessayez.")
+        dj_messages.error(request, "Les indicateurs n'ont pas pu être créés. Réessayez.")
         return redirect('atelier-indicateurs')
 
     if crees:
-        messages.success(request, f'{len(crees)} indicateur{"s" if len(crees) > 1 else ""} créé{"s" if len(crees) > 1 else ""}.')
+        dj_messages.success(request, f'{len(crees)} indicateur{"s" if len(crees) > 1 else ""} créé{"s" if len(crees) > 1 else ""}.')
     if existants:
-        messages.warning(request, 'Déjà dans votre liste, non recréé(s) : ' + ', '.join(sorted(existants)[:5]) + (' …' if len(existants) > 5 else ''))
+        dj_messages.warning(request, 'Déjà dans votre liste, non recréé(s) : ' + ', '.join(sorted(existants)[:5]) + (' …' if len(existants) > 5 else ''))
     ids = ','.join(str(i.id) for i in crees)
     return redirect(f'/indicateurs/atelier/?nouveaux={ids}' if ids else '/indicateurs/atelier/')
 
@@ -37605,7 +19226,7 @@ def attribuer_indicateurs(request):
     cible = (request.POST.get('entity_id') or '').strip()
 
     if not ids:
-        messages.error(request, 'Cochez au moins un indicateur.')
+        dj_messages.error(request, 'Cochez au moins un indicateur.')
         return redirect('atelier-indicateurs')
 
     # Seuls les indicateurs de l'institution active sont touchés
@@ -37613,24 +19234,17 @@ def attribuer_indicateurs(request):
 
     if cible == 'aucun':
         n = choisis.update(m_enti=None)
-        messages.success(request, f'{n} indicateur{"s" if n > 1 else ""} détaché{"s" if n > 1 else ""} du cadre logique.')
+        dj_messages.success(request, f'{n} indicateur{"s" if n > 1 else ""} détaché{"s" if n > 1 else ""} du cadre logique.')
         return redirect('atelier-indicateurs')
 
     entite_id = _entite_autorisee(institution, cible)
     if entite_id is None:
-        messages.error(request, 'Choisissez l’élément du cadre logique auquel rattacher la sélection.')
+        dj_messages.error(request, 'Choisissez l’élément du cadre logique auquel rattacher la sélection.')
         return redirect('atelier-indicateurs')
 
     n = choisis.update(m_enti_id=entite_id)
-    messages.success(request, f'{n} indicateur{"s" if n > 1 else ""} rattaché{"s" if n > 1 else ""}.')
+    dj_messages.success(request, f'{n} indicateur{"s" if n > 1 else ""} rattaché{"s" if n > 1 else ""}.')
     return redirect('atelier-indicateurs')
-
-
-
-
-
-from django.views.decorators.cache import cache_control, never_cache
-
 
 
 @never_cache                       # toujours la dernière version : sinon une mise à jour du service worker peut tarder des jours
@@ -37660,7 +19274,10 @@ def count_transaction_a_valider(request):
 
 
 URL_PAGE = '/sans-institution/'
+
+
 URL_DECONNEXION = '/log/1/'          # ← à adapter : l'adresse de déconnexion de votre site
+
 
 # Adresses toujours accessibles (sinon l'utilisateur serait bloqué en boucle)
 CHEMINS_LIBRES = (
@@ -37704,36 +19321,6 @@ def sans_institution(request):
     })
 
 
-
-
-# =====================================================================
-#  OperaPlus — structures applicables à un indicateur (modèle IndicateurStructure).
-#  VOTRE vue structure_indicateur, complétée : affichage (GET) + enregistrement (POST).
-#  Template : indicateurs/structure-indicateur.html
-#  Imports (à ne pas dupliquer s'ils existent déjà dans views.py) :
-#      from django.contrib import messages
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import get_object_or_404, redirect, render
-#      from django.db.models import Q
-# =====================================================================
-
-# =====================================================================
-#  OperaPlus — structures applicables à un indicateur (modèle IndicateurStructure).
-#  VOTRE vue structure_indicateur, complétée : affichage (GET) + enregistrement (POST).
-#  Template : indicateurs/structure-indicateur.html
-#  Imports (à ne pas dupliquer s'ils existent déjà dans views.py) :
-#      from django.contrib import messages
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import get_object_or_404, redirect, render
-#      from django.db.models import Q
-#      from django.http import Http404                                    ← ajout (v88)
-#
-#  v88 : renommée save_structure_indicateur (votre nom) ; redirection vers /dynamic-cible/ après l'enregistrement (votre choix) ;
-#        un indicateur d'une AUTRE institution (ex. copie héritée par une institution fille) n'affiche plus
-#        « 404 No Indicateur matches the given query » mais un message clair + retour à la page précédente.
-# =====================================================================
-
-
 def save_structure_indicateur(request, id):
     template = 'structure-indicateur.html'
     context = basis(request)
@@ -37745,7 +19332,7 @@ def save_structure_indicateur(request, id):
         if autre is None:
             raise Http404("Cet indicateur n'existe pas (ou a été supprimé).")
         nom_inst = autre.m_institution.nom if autre.m_institution else "une autre institution"
-        messages.warning(request, f"« {autre.nicename or autre.m_name} » appartient à {nom_inst}. "
+        dj_messages.warning(request, f"« {autre.nicename or autre.m_name} » appartient à {nom_inst}. "
                                   f"Pour définir ses structures et ses cibles, basculez sur {nom_inst}.")
         return redirect(request.META.get('HTTP_REFERER') or '/')
     context['indicateur'] = indicateur
@@ -37771,11 +19358,11 @@ def save_structure_indicateur(request, id):
                 [IndicateurStructure(indicateur=indicateur, structure_id=s) for s in nouvelles])
 
         if nouvelles or retirees:
-            messages.success(request, f"{len(choisies)} structure{'s' if len(choisies) > 1 else ''} applicable{'s' if len(choisies) > 1 else ''} "
+            dj_messages.success(request, f"{len(choisies)} structure{'s' if len(choisies) > 1 else ''} applicable{'s' if len(choisies) > 1 else ''} "
                                       f"à cet indicateur ({len(nouvelles)} ajoutée{'s' if len(nouvelles) > 1 else ''}, "
                                       f"{retirees} retirée{'s' if retirees > 1 else ''}).")
         else:
-            messages.info(request, "Aucun changement : la sélection était déjà enregistrée.")
+            dj_messages.info(request, "Aucun changement : la sélection était déjà enregistrée.")
         return redirect(f'/dynamic-cible/{indicateur.id}/')   # évite le double envoi si on actualise la page
 
     context['structure'] = structure                                  # ← corrigé : la liste n'était pas envoyée au template
@@ -37783,34 +19370,6 @@ def save_structure_indicateur(request, id):
     context['nb_choisies'] = len(deja)
     return render(request, template, context)
 
-
-# Conseil (optionnel) : empêcher les doublons dans la base — à ajouter dans IndicateurStructure, puis makemigrations :
-#     class Meta:
-#         constraints = [models.UniqueConstraint(fields=['indicateur', 'structure'], name='unique_indicateur_structure')]
-
-
-
-
-
-# =====================================================================
-#  OperaPlus — Héritage entre institutions : VOS vues, corrigées et complétées.
-#  Chaque modification est marquée « ← corrigé » ou « ← ajout ».
-#
-#  Ce qui manquait / plantait :
-#   - _migrer_model_vers_enfant n'existait pas → chaque transfert finissait en « Erreur lors du transfert ».
-#   - le formulaire (action="") était envoyé à heritage_institution, qui ignorait le POST : rien ne se passait.
-#   - Indicateur et DataSet n'ont pas de champ « institution » (c'est m_institution) → erreur de champ.
-#   - copier un Personnel = dupliquer un compte (lié à un utilisateur) → on copie ses affectations (Personnel_Structure).
-#   - relancer un transfert dupliquait tout une seconde fois.
-#   - n'importe quel utilisateur pouvait pousser des données dans n'importe quelle institution.
-#
-#  Imports (à ne pas dupliquer s'ils existent déjà dans views.py) :
-#      from urllib.parse import urlencode
-#      from django.contrib import messages
-#      from django.db import transaction as db_transaction
-#      from django.shortcuts import get_object_or_404, redirect, render
-#      from django.urls import reverse
-# =====================================================================
 
 # Modèles copiés, dans cet ordre (les suivants peuvent pointer vers les précédents).
 # ← ajout : Structure_Hierachy (niveaux de structures) avant Structure, pour que Structure.hierachy pointe vers la copie.
@@ -37820,13 +19379,9 @@ def _modeles_a_copier():
     return [Structure_Hierachy, Structure, DataElement, Indicateur, DataSet]
 
 
-# ← ajout : formules des indicateurs.
-# Vos formules désignent les éléments de données par leur identifiant entre $ : « $12$ * 100 / $13$ ».
-# Après l'héritage, l'institution fille a ses PROPRES copies des éléments (nouveaux identifiants) :
-# on remplace chaque $ancien_id$ par $id_de_la_copie$. Les identifiants étant uniques dans toute la base,
-# seul un identifiant d'élément de la mère peut être remplacé ; le reste de la formule n'est pas touché.
-import re as _re
 _JETON_ELEMENT = _re.compile(r'\$(\d+)\$')
+
+
 CHAMPS_FORMULE = ('m_numerateur', 'm_denominateur')
 
 
@@ -37931,7 +19486,10 @@ def _copier_affectations(parent, enfant, correspondances):
         crees += 1
     return crees
 
+
 CHAMPS_INSTITUTION = ('institution', 'm_institution', 'actual_institution')   # le premier qui existe sur le modèle
+
+
 CHAMPS_NOM = ('nom', 'm_name', 'name', 'm_nom', 'libelle', 'intitule')        # sert à éviter les doublons
 
 
@@ -37943,17 +19501,6 @@ def _droit_heritage(request, context):
 def _champ(model, candidats):
     noms = {f.name for f in model._meta.get_fields()}
     return next((c for c in candidats if c in noms), None)
-
-
-def _champ_institution(model):
-    for c in CHAMPS_INSTITUTION:
-        try:
-            f = model._meta.get_field(c)
-        except Exception:
-            continue
-        if getattr(f, 'related_model', None) is Institution:
-            return c
-    return None
 
 
 def _compter_elements(model_class, institution, institution_field=None):
@@ -38156,7 +19703,7 @@ def heritage_institution(request):
     if request.method == 'POST':                                       # ← corrigé : le formulaire est envoyé ici
         return heritage_institutions(request)
     if not _droit_heritage(request, context):                          # ← ajout
-        messages.error(request, "Seul l'administrateur principal peut gérer l'héritage entre institutions.")
+        dj_messages.error(request, "Seul l'administrateur principal peut gérer l'héritage entre institutions.")
         return redirect('/')
 
     template = 'heritage.html'
@@ -38173,7 +19720,7 @@ def heritage_institutions(request):
     context = basis(request)
     actual_institution = context.get("actual_institution")
     if not _droit_heritage(request, context):                          # ← ajout
-        messages.error(request, "Seul l'administrateur principal peut gérer l'héritage entre institutions.")
+        dj_messages.error(request, "Seul l'administrateur principal peut gérer l'héritage entre institutions.")
         return redirect('/')
 
     if request.method == "POST":
@@ -38181,11 +19728,11 @@ def heritage_institutions(request):
         children_ids = [c for c in request.POST.getlist("children_institutions") if c.isdigit()]
 
         if not parent_id or not parent_id.isdigit():
-            messages.error(request, "Veuillez sélectionner une institution parente.")
+            dj_messages.error(request, "Veuillez sélectionner une institution parente.")
             return redirect("heritage_institution")
 
         if not children_ids:
-            messages.warning(request, "Veuillez sélectionner au moins une institution enfant.")
+            dj_messages.warning(request, "Veuillez sélectionner au moins une institution enfant.")
             return redirect("heritage_institution")
 
         parent_inst = get_object_or_404(Institution, id=parent_id, is_copied=True)          # ← corrigé : même liste que la page
@@ -38217,20 +19764,20 @@ def heritage_institutions(request):
                     for cle, n in correspondances.get('_ignores', {}).items():
                         ignores[cle] = ignores.get(cle, 0) + n
 
-            messages.success(
+            dj_messages.success(
                 request,
                 f"Transfert effectué : {total_relations} nouvelle(s) liaison(s) et {total_copies} élément(s) transmis depuis {parent_inst.nom}. "
                 f"Les éléments déjà présents (même nom) n'ont pas été recopiés ; le personnel est affecté aux structures copiées (sans doublon de compte). "
                 f"{total_formules} formule(s) d'indicateur mise(s) à jour automatiquement : elles utilisent les éléments de données de l'institution fille."   # ← ajout
             )
             if introuvables:                                           # ← corrigé : message classé (quoi, pourquoi, que faire)
-                messages.warning(
+                dj_messages.warning(
                     request,
                     f"Formules : {len(introuvables)} élément(s) de données cité(s) sont absents chez l'institution fille. "
                     + " ; ".join(_expliquer_introuvables(introuvables, parent_inst)) + "."
                 )
             for (nom_modele, raison), nb in sorted(ignores.items()):   # ← ajout : pourquoi certains objets n'ont pas été copiés
-                messages.warning(request, f"{nb} {nom_modele}(s) non copié(s) : {raison}.")
+                dj_messages.warning(request, f"{nb} {nom_modele}(s) non copié(s) : {raison}.")
 
             query_string = urlencode({
                 "parent": parent_inst.id,
@@ -38239,7 +19786,7 @@ def heritage_institutions(request):
             return redirect(f"{reverse('flux_transfert_institution')}?{query_string}")
 
         except Exception as e:
-            messages.error(request, f"Erreur lors du transfert des données : {e}. Rien n'a été modifié.")
+            dj_messages.error(request, f"Erreur lors du transfert des données : {e}. Rien n'a été modifié.")
             return redirect("heritage_institution")
 
     return redirect("heritage_institution")                            # ← corrigé : la page est servie par heritage_institution
@@ -38248,7 +19795,7 @@ def heritage_institutions(request):
 def flux_transfert_institution(request):
     context = basis(request)
     if not _droit_heritage(request, context):                          # ← ajout
-        messages.error(request, "Seul l'administrateur principal peut consulter les transferts entre institutions.")
+        dj_messages.error(request, "Seul l'administrateur principal peut consulter les transferts entre institutions.")
         return redirect('/')
 
     parent_id = request.GET.get("parent")
@@ -38317,82 +19864,6 @@ def flux_transfert_institution(request):
     return render(request, "flux_transfert.html", context)
 
 
-
-
-
-
-
-
-
-# =====================================================================
-#  OperaPlus — RAPPORTS BAILLEURS (v103)
-#  Des modèles de rapport configurables, remplis automatiquement avec les chiffres du tableau de bord technique.
-#  Chaque modèle choisit : ses sections, l'ordre des sections, les colonnes du tableau des indicateurs,
-#  les niveaux de résultats (Impact, Effet…), le titre, le bailleur, le logo, les textes par défaut.
-#  Exports : PDF (impression du navigateur), Word (.doc, fait dans le navigateur avec vos textes), Excel (.xlsx ou .csv).
-#  Les textes écrits dans le rapport (résumé, explications des écarts, commentaires) sont enregistrés par période.
-#
-#  Les chiffres viennent de _tet_contexte (dashboard_technics.py, v103) : rapport et tableau de bord sont identiques.
-#
-#  1) MODÈLES — à coller dans models.py (après Institution, PeriodeOk et Personnel), puis :
-#        python manage.py makemigrations
-#        python manage.py migrate
-#
-#  class ModeleRapport(models.Model):
-#      institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name='modeles_rapport')
-#      nom = models.CharField(max_length=150)                                  # ex. « Rapport trimestriel UE »
-#      bailleur = models.CharField(max_length=150, blank=True, default='')
-#      titre_rapport = models.CharField(max_length=200, blank=True, default="Rapport d'avancement")
-#      sections = models.JSONField(default=list, blank=True)                   # clés de RAPPORT_SECTIONS, dans l'ordre
-#      colonnes = models.JSONField(default=list, blank=True)                   # clés de RAPPORT_COLONNES
-#      niveaux = models.JSONField(default=list, blank=True)                    # vide = tous les niveaux
-#      texte_resume = models.TextField(blank=True, default='')                 # texte proposé par défaut chaque période
-#      texte_perspectives = models.TextField(blank=True, default='')
-#      mention_pied = models.CharField(max_length=255, blank=True, default='') # ex. « Projet financé par … »
-#      logo = models.ImageField(upload_to='rapports/logos/', null=True, blank=True)   # logo du bailleur (facultatif)
-#      cree_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='modeles_rapport')
-#      date_maj = models.DateTimeField(auto_now=True)
-#
-#      class Meta:
-#          ordering = ['nom']
-#
-#      def __str__(self):
-#          return self.nom
-#
-#  class RapportTexte(models.Model):
-#      modele = models.ForeignKey(ModeleRapport, on_delete=models.CASCADE, related_name='textes')
-#      periode = models.ForeignKey(PeriodeOk, on_delete=models.CASCADE, related_name='textes_rapport')
-#      textes = models.JSONField(default=dict, blank=True)                     # {'resume': …, 'ecart_12': …, 'com_12': …}
-#      maj_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='textes_rapport')
-#      date_maj = models.DateTimeField(auto_now=True)
-#
-#      class Meta:
-#          unique_together = ('modele', 'periode')
-#
-#  (le logo utilise Pillow, déjà installé si vos personnels ont une photo ; MEDIA_URL / MEDIA_ROOT doivent être réglés)
-#
-#  2) URLS — à ajouter dans urls.py :
-#        path('rapports/', views.rapports_liste, name='rapports_liste'),
-#        path('rapports/nouveau/', views.rapport_modele, name='rapport_nouveau'),
-#        path('rapports/prets/', views.rapport_pret, name='rapport_pret'),
-#        path('rapports/<int:id>/', views.rapport_bailleur, name='rapport_bailleur'),
-#        path('rapports/<int:id>/modifier/', views.rapport_modele, name='rapport_modifier'),
-#        path('rapports/<int:id>/textes/', views.rapport_textes, name='rapport_textes'),
-#        path('rapports/<int:id>/excel/', views.rapport_excel, name='rapport_excel'),
-#        path('rapports/<int:id>/supprimer/', views.rapport_supprimer, name='rapport_supprimer'),
-#
-#  3) VUES — ci-dessous, à coller dans views.py, APRÈS le code du tableau de bord technique (dashboard_technics.py).
-#     Imports (à fusionner) :
-#        import csv, datetime, io, json
-#        from django.contrib import messages
-#        from django.contrib.auth.decorators import login_required
-#        from django.http import HttpResponse, JsonResponse
-#        from django.shortcuts import redirect, render
-#        from django.views.decorators.http import require_POST
-#
-#  4) TEMPLATES — rapports-liste.html, rapport-modele.html, rapport-bailleur.html (même dossier que index.html).
-# =====================================================================
-
 # (clé, titre, explication) — l'ordre ici est l'ordre proposé par défaut
 RAPPORT_SECTIONS = (
     ('page_garde', 'Page de garde', 'Titre, bailleur, période, date et logo'),
@@ -38407,6 +19878,7 @@ RAPPORT_SECTIONS = (
     ('evolution', 'Évolution par période', 'Le taux de chaque période de l\'année'),
     ('perspectives', 'Difficultés et perspectives', 'Votre texte'),
 )
+
 
 # (clé, titre de colonne) — clés = celles de indicateurs_tet (sauf « commentaire », écrit dans le rapport)
 RAPPORT_COLONNES = (
@@ -38425,7 +19897,9 @@ RAPPORT_COLONNES = (
     ('commentaire', 'Commentaire'),
 )
 
+
 RAPPORT_STATUTS = {'atteint': 'Atteint', 'voie': 'En bonne voie', 'surveiller': 'À surveiller', 'retard': 'En retard', 'sans': 'Sans cible'}
+
 
 # modèles prêts à l'emploi (on les copie, puis chacun les adapte)
 RAPPORT_PRETS = {
@@ -38567,13 +20041,13 @@ def rapport_pret(request):
     inst = context.get('actual_institution')
     pret = RAPPORT_PRETS.get(request.POST.get('cle', ''))
     if not inst or not pret:
-        messages.error(request, "Modèle introuvable.")
+        dj_messages.error(request, "Modèle introuvable.")
         return redirect('/rapports/')
     m = ModeleRapport.objects.create(
         institution=inst, nom=pret['nom'], titre_rapport=pret['titre_rapport'],
         sections=list(pret['sections']), colonnes=list(pret['colonnes']), niveaux=[],
         cree_par=getattr(request.user, 'personnel', None))
-    messages.success(request, f"Modèle « {m.nom} » créé. Vous pouvez l'adapter avec « Modifier le modèle ».")
+    dj_messages.success(request, f"Modèle « {m.nom} » créé. Vous pouvez l'adapter avec « Modifier le modèle ».")
     return redirect(f'/rapports/{m.id}/')
 
 
@@ -38588,7 +20062,7 @@ def rapport_modele(request, id=None):
     if id is not None:
         modele = ModeleRapport.objects.filter(id=int(id), institution=inst).first()
         if modele is None:
-            messages.error(request, "Ce modèle n'existe pas dans votre institution.")
+            dj_messages.error(request, "Ce modèle n'existe pas dans votre institution.")
             return redirect('/rapports/')
 
     if request.method == 'POST':
@@ -38604,7 +20078,7 @@ def rapport_modele(request, id=None):
         colonnes = _rapport_nettoyer(request.POST.getlist('colonnes'), [k for k, _ in RAPPORT_COLONNES])
         niveaux = _rapport_nettoyer(request.POST.getlist('niveaux'), list(TET_NIVEAUX) + ['Non précisé'])
         if not nom or not sections:
-            messages.error(request, "Donnez un nom au modèle et cochez au moins une section.")
+            dj_messages.error(request, "Donnez un nom au modèle et cochez au moins une section.")
         else:
             if modele is None:
                 modele = ModeleRapport(institution=inst, cree_par=getattr(request.user, 'personnel', None))
@@ -38620,11 +20094,11 @@ def rapport_modele(request, id=None):
             elif request.FILES.get('logo'):
                 f = request.FILES['logo']
                 if f.size > 2 * 1024 * 1024 or not (f.content_type or '').startswith('image/'):
-                    messages.warning(request, "Logo ignoré : il faut une image de moins de 2 Mo.")
+                    dj_messages.warning(request, "Logo ignoré : il faut une image de moins de 2 Mo.")
                 else:
                     modele.logo = f
             modele.save()
-            messages.success(request, f"Modèle « {modele.nom} » enregistré.")
+            dj_messages.success(request, f"Modèle « {modele.nom} » enregistré.")
             return redirect(f'/rapports/{modele.id}/')
 
     choisies = modele.sections if modele else RAPPORT_PRETS['complet']['sections']
@@ -38649,7 +20123,7 @@ def rapport_bailleur(request, id):
     if inst is None:
         return redirect('/')
     if modele is None:
-        messages.error(request, "Ce modèle n'existe pas dans votre institution.")
+        dj_messages.error(request, "Ce modèle n'existe pas dans votre institution.")
         return redirect('/rapports/')
     ctx = _tet_contexte(request)
     if ctx is None:
@@ -38776,23 +20250,26 @@ def rapport_excel(request, id):
 def rapport_supprimer(request, id):
     _, inst, modele = _rapport_modele_de(request, id)
     if modele is None:
-        messages.error(request, "Ce modèle n'existe pas dans votre institution.")
+        dj_messages.error(request, "Ce modèle n'existe pas dans votre institution.")
     else:
         nom = modele.nom
         modele.delete()
-        messages.success(request, f"Modèle « {nom} » supprimé.")
+        dj_messages.success(request, f"Modèle « {nom} » supprimé.")
     return redirect('/rapports/')
-
-
 
 
 # ============================== À ADAPTER (adresses des pages de détail) ==============================
 # {id} est remplacé par l'identifiant. Si le modèle a get_absolute_url(), il est utilisé en priorité.
 URL_OPERATION = '/gestionnaire/0/0/?operation={id}'
+
+
 URL_INDICATEUR = '/evaluer/0/?indicateur={id}'
+
+
 URL_PERSONNEL = '/personnels/?personnel={id}'
+
+
 PAR_GROUPE = 6                               # résultats maximum par groupe
-# ======================================================================================================
 
 
 def _institution(request):
