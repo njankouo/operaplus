@@ -176,14 +176,69 @@
         }
         @media (prefers-reduced-motion: reduce) { .lg-t, .lg-prog i::after { animation: none !important; opacity: 1; transform: none; } .lg-prog i::after { width: 64%; } }
     </style>
+    <!-- ===================== CONNEXION : alignée sur la nouvelle page d'accueil (ajout) ===================== -->
+    <style>
+        @property --fond { syntax: '<color>'; inherits: true; initial-value: #0F1B2D; }
+        /* ---- panneau gauche : la même carte du monde que le héros de l'accueil ---- */
+        .lg-side { --fond: #0F1B2D; background: var(--fond) !important; color: #fff !important; border-right: 0 !important; isolation: isolate; transition: --fond 1.6s ease; }
+        .lg-carte { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; display: block; }
+        .lg-carte .grat { fill: none; stroke: rgba(255,255,255,.045); stroke-width: 1; vector-effect: non-scaling-stroke; }
+        .lg-carte .pays { fill: rgba(255,255,255,.075); stroke: var(--fond); stroke-width: .7; vector-effect: non-scaling-stroke; transition: fill 1.2s ease; }
+        .lg-carte .pays.on { fill: rgba(255,255,255,.24); }
+        .lg-voile { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+                    background: linear-gradient(180deg, var(--fond) 0%, color-mix(in srgb, var(--fond) 82%, transparent) 38%, color-mix(in srgb, var(--fond) 25%, transparent) 72%, color-mix(in srgb, var(--fond) 70%, transparent) 100%); }
+        .lg-side .text-slate-900 { color: #fff !important; }
+        .lg-side .text-orange-600 { color: var(--acc) !important; }
+        .lg-side .border-slate-200 { border-color: rgba(255,255,255,.18) !important; background: #fff; }
+        .lg-kick { color: rgba(255,255,255,.6) !important; letter-spacing: .16em !important; gap: 0 !important; }
+        .lg-kick i { display: none !important; }                       /* plus de pastilles multicolores, comme sur l'accueil */
+        .lg-pitch { max-width: 460px; }
+        .lg-pitch h1 { color: #fff !important; }
+        .lg-pitch h1 em { color: #fff !important; text-decoration: underline 3px var(--acc); text-underline-offset: .16em; text-decoration-skip-ink: none; }
+        .lg-pitch p { color: rgba(255,255,255,.74) !important; }
+        .lg-today { display: none !important; }                        /* fausses tâches retirées : la page ne montre que du vrai */
+        .lg-trust { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; margin: 22px 0 0 !important; font-size: 13px !important; font-weight: 600; color: rgba(255,255,255,.66) !important; }
+        .lg-trust span + span::before { content: ""; display: inline-block; width: 3px; height: 3px; border-radius: 50%; background: rgba(255,255,255,.4); margin: 0 12px; vertical-align: middle; }
+        .lg-debat { background: rgba(255,255,255,.06) !important; border: 1px solid rgba(255,255,255,.16); margin-top: 30px !important; border-radius: 12px !important; backdrop-filter: blur(2px); }
+        .lg-debat:hover { background: rgba(255,255,255,.11) !important; }
+        .lg-debat > i { background: #fff !important; color: var(--ink) !important; }
+        .lg-debat small { color: rgba(255,255,255,.6) !important; }
+        .lg-debat span:last-child { color: #fff !important; }
+        .lg-bas { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+        .lg-ou { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.5); min-height: 1em; }
+        .lg-foot { color: rgba(255,255,255,.45) !important; } .lg-foot a { color: rgba(255,255,255,.7) !important; } .lg-foot a:hover { color: #fff !important; }
+
+        /* ---- panneau droit ---- */
+        @media (min-width: 961px) { #loginCard > div:first-child > div:first-child { display: none !important; } }   /* la marque est déjà à gauche */
+        #loginCard h2 + p { color: var(--muted) !important; }
+        .lg-mtop a i { background: var(--ink) !important; }
+        .lg-alert, .lg-off { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+        .lg-alert { background: #FEF3F2; border: 1px solid #FECDCA; color: #912018; }
+        .lg-off { background: #FFFAEB; border: 1px solid #FEDF89; color: #93370D; }
+        .lg-alert[hidden], .lg-off[hidden] { display: none !important; }
+        .lg-alert i, .lg-off i { margin-top: 2px; }
+        .input-pro[aria-invalid="true"] { border-color: #D92D20 !important; }
+        .input-pro[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px rgba(217,45,32,.1) !important; }
+        .lg-champ-err { margin: 6px 0 0 !important; font-size: 12.5px; font-weight: 600; color: #B42318; }
+        .lg-champ-err:empty { display: none; }
+        .lg-remember { margin-top: 20px !important; }
+        #loginForm > div:nth-of-type(3) { margin-top: 12px !important; }
+        #loginForm .lg-remember label { display: inline-flex !important; gap: 10px; align-items: center; font-size: 13.5px !important; font-weight: 600 !important; color: #475467 !important; cursor: pointer; }
+        .lg-remember input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
+        #loginForm > div:last-child a.lg-attente { pointer-events: none; opacity: .65; }
+        .lg-debat.lg-debat-m { background: var(--ink) !important; border-color: var(--ink); }   /* sur fond blanc (mobile) */
+        .lg-debat.lg-debat-m:hover { background: #1B2A47 !important; }
+        @media (prefers-reduced-motion: reduce) { .lg-side { transition: none; } .lg-carte .pays { transition: none; } }
+    </style>
 </head>
 <body class="antialiased">
-{% firstof meal_afrique_url "#" as MEAL_AFRIQUE %}
+{% firstof meal_afrique_url "https://meal-afrique.operaplus.org" as MEAL_AFRIQUE %}
 
     <main class="min-h-screen flex items-center justify-center p-6">
         <aside class="lg-side" aria-hidden="false">
-            <a href="/" class="lg-brand">
-                <a href="/" class="flex items-center gap-x-3 cursor-pointer group">
+            <svg class="lg-carte" id="lgCarte" aria-hidden="true" focusable="false"></svg>
+            <div class="lg-voile" aria-hidden="true"></div>
+            <a href="/" class="flex items-center gap-x-3 cursor-pointer group">
     <div class="w-11 h-11 rounded-2xl overflow-hidden shadow-sm border border-slate-200">
         <img src="{% static 'img/logov1.png' %}" alt="Logo {{ actual_institution.sigle }}" class="w-full h-full object-cover">
     </div>
@@ -196,6 +251,7 @@
                 <span class="lg-kick" aria-hidden="true"><i style="background:var(--m-plan)">M</i><i style="background:var(--m-suivi)">E</i><i style="background:var(--m-eval)">A</i><i style="background:var(--m-app)">L</i>Espace de pilotage</span>
                 <h1>Bon retour.<br>Vos projets <em>vous attendent</em>.</h1>
                 <p>Retrouvez vos indicateurs, vos activités et les dernières saisies du terrain, là où vous les avez laissés.</p>
+                <p class="lg-trust"><span>Collecte hors-ligne</span><span>Exports PDF · Excel</span><span>Données chiffrées</span></p>
                 <ul class="lg-points">
                     <li><i class="fa-solid fa-chart-column"></i>Tableaux de bord à jour</li>
                     <li><i class="fa-solid fa-bell"></i>Alertes RACI et échéances</li>
@@ -215,7 +271,8 @@
                 </div>
                 <a class="lg-debat" href="{{ MEAL_AFRIQUE }}" rel="noopener"><i aria-hidden="true">MA</i><span><small>Débat MEAL Afrique</small><b>Comment rendre la redevabilité vraiment utile aux bénéficiaires ?</b></span><span>Participer</span></a>
             </div>
-            <div class="lg-foot"><a href="/">Accueil</a><a href="/securite/">Sécurité</a><a href="/confidentialite/">Confidentialité</a><span>© OperaPlus</span></div>
+            <div class="lg-bas"><p class="lg-ou" id="lgOu" aria-hidden="true"></p>
+            <div class="lg-foot"><a href="/">Accueil</a><a href="/securite/">Sécurité</a><a href="/confidentialite/">Confidentialité</a><span>© OperaPlus</span></div></div>
         </aside>
         <div class="lg-right">
         <div class="lg-mtop"><a href="/"><i class="fa-solid fa-chart-line"></i>Opera<span>Plus</span></a><span class="lg-kick" aria-hidden="true"><i style="background:var(--m-plan)">M</i><i style="background:var(--m-suivi)">E</i><i style="background:var(--m-eval)">A</i><i style="background:var(--m-app)">L</i></span></div>
@@ -232,10 +289,13 @@
 
             <form id="loginForm" class="space-y-6" method="POST" action="/log/">
                 {% csrf_token %}
+                <p class="lg-off" id="lgOff" role="status" hidden><i class="fa-solid fa-wifi"></i><span>Vous êtes hors ligne. La connexion reprendra dès que le réseau revient.</span></p>
+                <p class="lg-alert" id="lgAlert" role="alert" tabindex="-1" hidden><i class="fa-solid fa-circle-exclamation"></i><span id="lgAlertTxt"></span></p>
                 
                 <div class="space-y-2">
                     <label for="email" class="text-[9px] uppercase tracking-widest font-bold text-slate-400">Adresse e-mail</label>
-                    <input type="email" name="email" required class="input-pro w-full p-4 text-sm rounded-xl" placeholder="expert@institution.org" id="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" autofocus>
+                    <input type="email" name="email" required class="input-pro w-full p-4 text-sm rounded-xl" placeholder="expert@institution.org" id="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" autofocus aria-describedby="lgEmailErr">
+                    <p class="lg-champ-err" id="lgEmailErr" aria-live="polite"></p>
                 </div>
 
                 <div class="space-y-2 relative">
@@ -246,6 +306,7 @@
                     </button>
                     <p class="lg-caps" id="lgCaps" role="status"><i class="fa-solid fa-triangle-exclamation"></i>Majuscules activées</p>
                 </div>
+                <p class="lg-remember"><label for="lgSouvenir"><input type="checkbox" id="lgSouvenir"> Se souvenir de mon e-mail sur cet appareil</label></p>
 
                 <div class="flex justify-between items-center text-[9px] font-bold uppercase tracking-widest">
                     <a href="/bad_auth/" class="text-slate-400 hover:text-orange-600 transition-colors">Mot de passe oublié ?</a>
@@ -329,6 +390,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
 
     messages.forEach((msg) => {
+        if (/error|danger/.test(msg.type) && window.lgErreur) { window.lgErreur(msg.text); return; }   /* ajout : erreur lisible dans la page */
         Swal.fire({
             toast: true,
             position: "top-end",
@@ -337,13 +399,104 @@ document.addEventListener('DOMContentLoaded', () => {
             showConfirmButton: false,
             timer: 3000,
             timerProgressBar: true,
-            background: "#1f2937",
+            background: "#0F1B2D",
             color: "#fff",
             showClass: { popup: 'animate__animated animate__fadeInRight' },
             hideClass: { popup: 'animate__animated animate__fadeOutRight' }
         });
     });
 });
+</script>
+<!-- ===== Ajouts : erreurs dans la page, hors-ligne, e-mail mémorisé, carte du monde ===== -->
+<script>
+(function () {
+    var form = document.getElementById('loginForm'), em = document.getElementById('email'), pw = document.getElementById('password');
+    var btn = document.getElementById('submitBtn'), alerte = document.getElementById('lgAlert'), txt = document.getElementById('lgAlertTxt');
+    var off = document.getElementById('lgOff'), souv = document.getElementById('lgSouvenir'), emErr = document.getElementById('lgEmailErr');
+    var CLE = 'op-connexion-email';
+
+    function stock(fn) { try { return fn(); } catch (e) { return null; } }
+    function reArmer() { btn.disabled = false; document.getElementById('loader').classList.add('hidden'); document.getElementById('btnText').innerText = 'Se connecter'; }
+
+    /* erreur affichée dans le formulaire (lue par les lecteurs d'écran) */
+    window.lgErreur = function (m) {
+        txt.textContent = m; alerte.hidden = false;
+        pw.setAttribute('aria-invalid', 'true'); pw.value = '';
+        if (em.value) pw.focus(); else em.focus();
+    };
+    [em, pw].forEach(function (c) { c.addEventListener('input', function () { c.removeAttribute('aria-invalid'); if (c === em) emErr.textContent = ''; }); });
+
+    /* e-mail mémorisé (jamais le mot de passe) */
+    var connu = stock(function () { return localStorage.getItem(CLE); });
+    if (connu) { if (!em.value) em.value = connu; souv.checked = true; if (alerte.hidden) pw.focus(); }
+
+    /* hors ligne : on prévient au lieu de laisser le bouton tourner dans le vide */
+    function reseau() { off.hidden = navigator.onLine; }
+    addEventListener('online', reseau); addEventListener('offline', reseau); reseau();
+
+    /* vérifications avant envoi : passe avant le script d'origine (phase de capture) */
+    form.addEventListener('submit', function (e) {
+        var bloque = null;
+        if (!navigator.onLine) bloque = 'reseau';
+        else if (!em.value.trim() || !em.checkValidity()) { bloque = 'email'; em.setAttribute('aria-invalid', 'true'); emErr.textContent = 'Saisissez une adresse e-mail valide, par exemple nom@organisation.org.'; em.focus(); }
+        else if (!pw.value) { bloque = 'mdp'; pw.setAttribute('aria-invalid', 'true'); pw.focus(); }
+        if (bloque) { e.preventDefault(); e.stopImmediatePropagation(); if (bloque === 'reseau') off.hidden = false; return; }
+        alerte.hidden = true;
+        if (souv.checked) stock(function () { localStorage.setItem(CLE, em.value.trim().toLowerCase()); });
+        else stock(function () { localStorage.removeItem(CLE); });
+        setTimeout(function () { if (btn.disabled) { reArmer(); window.lgErreur('Le serveur met du temps à répondre. Vérifiez votre connexion et réessayez.'); } }, 20000);
+    }, true);
+    form.noValidate = true;   /* nos messages en français remplacent les bulles du navigateur */
+
+    /* Google / Microsoft : un seul clic */
+    form.querySelectorAll('a[href*="google"], a[href*="microsoft"]').forEach(function (a) {
+        a.addEventListener('click', function () { a.classList.add('lg-attente'); a.setAttribute('aria-busy', 'true'); });
+    });
+    addEventListener('pageshow', function (e) { if (e.persisted) form.querySelectorAll('.lg-attente').forEach(function (a) { a.classList.remove('lg-attente'); a.removeAttribute('aria-busy'); }); });
+})();
+
+/* Carte du monde du panneau gauche : même visite des continents que l'accueil, chargée seulement sur grand écran */
+(function () {
+    var svg = document.getElementById('lgCarte'); if (!svg || !matchMedia('(min-width: 961px)').matches) return;
+    var side = svg.closest('aside'), ou = document.getElementById('lgOu'), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var CONT = [['Afrique', '#4A2616', [-19, -36], [52, 37.5]], ['Europe', '#1B2A47', [-25, 35], [42, 72]], ['Océanie', '#0E3A39', [110, -48], [180, -5]],
+                ['Asie', '#37213C', [26, -11], [150, 72]], ['Amérique du Sud', '#1D3823', [-82, -56], [-34, 13]], ['Amérique du Nord', '#2F2A1C', [-168, 7], [-10, 84]]];
+    var VISITE = ['Afrique', 'Europe', 'Asie', 'Océanie', 'Amérique du Sud', 'Amérique du Nord'];
+    function charger(src) { return new Promise(function (ok, ko) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+    charger('https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js')
+        .then(function () { return charger('https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js'); })
+        .then(function () { return d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json'); })
+        .then(demarrer).catch(function () { /* sans carte, le fond uni suffit */ });
+
+    function demarrer(topo) {
+        var W, H, proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj), sel = d3.select(svg), g = sel.append('g'), vue = null, idx = 0;
+        var monde = topojson.feature(topo, topo.objects.countries).features.filter(function (f) { return f.id !== '010'; });
+        monde.forEach(function (f) { var c = d3.geoCentroid(f); f.cont = null;
+            for (var i = 0; i < CONT.length; i++) { var b = CONT[i]; if (c[0] >= b[2][0] && c[0] <= b[3][0] && c[1] >= b[2][1] && c[1] <= b[3][1]) { f.cont = b[0]; break; } } });
+        g.append('path').datum(d3.geoGraticule10()).attr('class', 'grat');
+        var pays = g.selectAll('path.pays').data(monde).enter().append('path').attr('class', 'pays');
+        function taille() { W = side.clientWidth; H = side.clientHeight; sel.attr('viewBox', '0 0 ' + W + ' ' + H); proj.fitExtent([[0, 0], [W, H]], { type: 'Sphere' }); g.selectAll('path').attr('d', path); }
+        function cible(nom) {   /* le continent occupe le bas du panneau, sous le texte */
+            var b = CONT.find(function (x) { return x[0] === nom; }), p = [];
+            for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++) p.push(proj([b[2][0] + (b[3][0] - b[2][0]) * i / 4, b[2][1] + (b[3][1] - b[2][1]) * j / 4]));
+            var xs = p.map(function (q) { return q[0]; }), ys = p.map(function (q) { return q[1]; });
+            var x0 = Math.min.apply(0, xs), x1 = Math.max.apply(0, xs), y0 = Math.min.apply(0, ys), y1 = Math.max.apply(0, ys);
+            return [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, (y1 - y0) * 1.25)];
+        }
+        function poser(v) { var k = W * .95 / v[2]; g.attr('transform', 'translate(' + (W * .55 - v[0] * k) + ',' + (H * .62 - v[1] * k) + ') scale(' + k + ')'); }
+        function aller(nom, net) {
+            var c = CONT.find(function (x) { return x[0] === nom; }), t = cible(nom);
+            side.style.setProperty('--fond', c[1]); ou.textContent = nom;
+            pays.classed('on', function (f) { return f.cont === nom; });
+            if (net || !vue) { vue = t; poser(t); return; }
+            var iz = d3.interpolateZoom(vue, t);
+            g.interrupt().transition().duration(2200).ease(d3.easeCubicInOut).tween('v', function () { return function (u) { vue = iz(u); poser(vue); }; });
+        }
+        taille(); aller('Afrique', true);
+        addEventListener('resize', function () { if (side.clientWidth) { taille(); poser(vue); } });
+        if (!reduce) setInterval(function () { if (!document.hidden) { idx = (idx + 1) % VISITE.length; aller(VISITE[idx]); } }, 5600);
+    }
+})();
 </script>
 </body>
 </html>
