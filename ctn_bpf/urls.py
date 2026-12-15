@@ -36,6 +36,7 @@ urlpatterns = [
    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
    path('api/login/', views.CustomLoginView.as_view(), name='api-login'),
    path('api/logout/',views.LogoutView.as_view(), name='api-logout'),
+   path('api/recherche/', views.recherche, name='recherche'),
 
    path('',views.index,name ='index'),
    path('assistance/',views.assistance,name= 'assistance'),

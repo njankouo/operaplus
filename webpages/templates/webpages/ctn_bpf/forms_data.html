@@ -53,6 +53,13 @@
   :root{--ds-ink:#1f2a37;--ds-muted:#6b7686;--ds-line:#e3e8ef;--ds-brand:#2c6693;--ds-brand-d:#1d4e74;
            --ds-ok:#43a074;--ds-warn:#e3a23a;--ds-ko:#d4697a;}
   [hidden]{display:none!important}
+  /* ← corrigé : la page de base a déjà son fond, ses marges et son espace bas : on n'en ajoute pas une deuxième couche */
+  .ds-wrap{background:transparent!important;min-height:0!important;padding-bottom:1rem!important}
+  .ds-wrap > .container{max-width:none!important;padding-left:0!important;padding-right:0!important}
+  .ds-crumb{display:none!important}                         /* ← corrigé : la barre du haut de la base affiche déjà le fil d'Ariane */
+  .ds-toolbar-l.is-off{visibility:hidden}                    /* « N affiché(s) » seulement quand un filtre est actif */
+  .ds-search button[type=submit]{display:none}               /* la recherche est instantanée : bouton FILTRER inutile */
+  .ds-search label{padding-right:6px}
   .ds-wrap a,.ds-modal a{text-decoration:none}
   .ds-search button,.ds-btn,.ds-fab button,.ds-modal button{border:0;cursor:pointer;font-family:inherit}
   .ds-ghost{border:1px solid #dbe2ea!important}
@@ -229,7 +236,7 @@
       {# ← ajout : totaux calculés dans la page à partir des formulaires affichés #}
       <div class="ds-stat">
         <i style="background:#eef6f1;color:#2f7a55"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></i>
-        <div><b id="dsNbInd">—</b> <span>indicateurs collectés</span></div>
+        <div><b id="dsNbInd">—</b> <span>indicateurs distincts</span></div>{# ← corrigé : un indicateur présent dans 2 formulaires ne compte plus 2 fois #}
       </div>
       <div class="ds-stat">
         <i style="background:#fff6e6;color:#a86d10"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path stroke-linecap="round" d="M3 10h18M8 3v4M16 3v4"/></svg></i>
@@ -237,13 +244,13 @@
       </div>
       <div class="ds-stat">
         <i style="background:#f3f0fb;color:#5b4bb0"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linejoin="round" d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg></i>
-        <div><b id="dsNbStr">—</b> <span>structures rattachées (cumul)</span></div>
+        <div><b id="dsNbStr">—</b> <span>structures distinctes</span></div>
       </div>
     </div>
     {% endwith %}
 
     <div class="ds-toolbar">{# ← ajout #}
-      <div class="ds-toolbar-l"><b id="dsShown">{{ dataset|length }}</b> formulaire(s) affiché(s)</div>
+      <div class="ds-toolbar-l is-off"><b id="dsShown">{{ dataset|length }}</b> formulaire(s) affiché(s)</div>
       <div class="ds-toolbar-r">
         <select class="ds-sel" id="dsPerFilter" aria-label="Filtrer par périodicité"><option value="">Toutes les périodicités</option></select>
         <select class="ds-sel" id="dsSort" aria-label="Trier">
@@ -265,7 +272,8 @@
       {% with ni=datasets.m_indicateurs.count ns=datasets.m_structures.count %}
       <article class="ds-card dhis2-card" style="--i:{{ forloop.counter0 }}"
                data-search="{{ datasets.m_name|lower }} {{ datasets.id }}"
-               data-nom="{{ datasets.m_name|lower }}" data-id="{{ datasets.id }}" data-ni="{{ ni }}" data-ns="{{ ns }}" data-per="{{ datasets.periodicite|default:'' }}">{# ← ajout : données pour trier / filtrer #}
+               data-nom="{{ datasets.m_name|lower }}" data-id="{{ datasets.id }}" data-ni="{{ ni }}" data-ns="{{ ns }}" data-per="{{ datasets.periodicite|default:'' }}"
+               data-ind-ids="{% for x in datasets.m_indicateurs.all %}{{ x.pk }} {% endfor %}" data-str-ids="{% for x in datasets.m_structures.all %}{{ x.pk }} {% endfor %}">{# ← ajout : données pour trier / filtrer ; ← corrigé : identifiants pour compter sans doublons #}
         <div class="ds-head">
           <div class="ds-ico">
             <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path stroke-linecap="round" d="M8 8h8M8 12h8M8 16h5"/></svg>
@@ -501,18 +509,30 @@
     const per = perFilter ? perFilter.value : '';                                    // ← ajout : filtre périodicité
     let n = 0;
     cards.forEach(c => { const ok = (!q || c.dataset.search.includes(q)) && (!per || c.dataset.per === per); c.hidden = !ok; if (ok) n++; });
-    $('dsVisible').textContent = n;
+    /* ← corrigé : « N formulaires » en haut reste le total ; le nombre affiché est dans la barre d'outils */
     if ($('dsShown')) $('dsShown').textContent = n;                                  // ← ajout
+    if ($('dsShown')) $('dsShown').parentElement.classList.toggle('is-off', n === cards.length);   // ← corrigé : pas de doublon avec « N formulaires »
     $('dsNoMatch').hidden = !(cards.length && n === 0);
     $('dsTerm').textContent = search.value;
   }
   if (search) { search.addEventListener('input', filterCards); if (search.value) filterCards(); }
+  /* ← corrigé : la page de base (evaluer.html) renvoie le formulaire 1 s après la frappe : la page se rechargeait
+     pendant que la liste était déjà filtrée. On retire ce rechargement ici, et Entrée ne recharge plus non plus. */
+  const formRecherche = search && search.closest('form');
+  function rechercheSansRecharger(e) {
+    e.preventDefault(); filterCards();
+    const u = new URL(location.href); search.value.trim() ? u.searchParams.set('q', search.value.trim()) : u.searchParams.delete('q');
+    history.replaceState(null, '', u);                       // l'adresse garde la recherche (lien partageable)
+  }
+  /* jQuery respecte cette annulation, que l'envoi vienne de la touche Entrée ou du script de la base ($(form).submit()) */
+  if (formRecherche) { if (window.jQuery) jQuery(formRecherche).on('submit', rechercheSansRecharger); else formRecherche.addEventListener('submit', rechercheSansRecharger); }
 
   /* ---------- ← ajout : totaux, filtre périodicité, tri, vue liste / cartes ---------- */
   const somme = k => cards.reduce((t, c) => t + (parseInt(c.dataset[k], 10) || 0), 0);
+  const distincts = k => new Set(cards.flatMap(c => (c.dataset[k] || '').split(/\s+/).filter(Boolean))).size;   // ← corrigé
   const perios = Array.from(new Set(cards.map(c => c.dataset.per).filter(Boolean))).sort();
-  if ($('dsNbInd')) $('dsNbInd').textContent = somme('ni');
-  if ($('dsNbStr')) $('dsNbStr').textContent = somme('ns');
+  if ($('dsNbInd')) $('dsNbInd').textContent = distincts('indIds');
+  if ($('dsNbStr')) $('dsNbStr').textContent = distincts('strIds');
   if ($('dsNbPer')) $('dsNbPer').textContent = perios.length;
   if (perFilter) {
     perios.forEach(p => perFilter.add(new Option(p, p)));
@@ -747,6 +767,7 @@
       updateGlobalProgress(100);
       const b = $('globalBadge');
       b.textContent = 'Importé'; b.style.background = '#e2f3ea'; b.style.color = '#2f7a55';
+      importFait = true;
       showToast("Données importées avec succès.", 'success');
     } catch (e) {
       console.error(e);
@@ -756,13 +777,15 @@
   window.confirmAndImport = () => { if (!$('continueBtn').disabled) executeFinalImport(); };
 
   window.openModal = () => { $('dsFab').classList.remove('open'); $('importModal').hidden = false; };
-  window.closeModal = () => location.reload();
+  let importFait = false;                                    // ← corrigé : on ne recharge que si des données ont été importées
+  window.closeModal = () => { if (importFait) return location.reload(); $('importModal').hidden = true; };
   window.closeErrorModal = () => { $('errorModal').hidden = true; };
 
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (!$('errorModal').hidden) closeErrorModal();
     else if (!$('indicatorModal').hidden) closeIndicatorModal();
+    else if (!$('importModal').hidden && !$('startBtn').disabled) closeModal();   // ← corrigé : Échap ferme aussi l'import
   });
 })();
 </script>

@@ -36047,10 +36047,9 @@ def fields_institution(request):
     context = basis(request)
     actual_institution=context.get('actual_institution')
     template='fields-institution.html'
-    context={
-    'fields':FieldsTaks.objects.filter(institution=actual_institution),
-    'actual_institution':actual_institution
-    }
+    context['fields']= FieldsTaks.objects.filter(institution=actual_institution),
+    context['actual_institution'] = actual_institution
+    
     return render(request, template, context)
 
 
@@ -39003,3 +39002,98 @@ def rapport_supprimer(request, id):
         modele.delete()
         messages.success(request, f"Modèle « {nom} » supprimé.")
     return redirect('/rapports/')
+
+
+
+
+# ============================== À ADAPTER (adresses des pages de détail) ==============================
+# {id} est remplacé par l'identifiant. Si le modèle a get_absolute_url(), il est utilisé en priorité.
+URL_OPERATION = '/gestionnaire/0/0/?operation={id}'
+URL_INDICATEUR = '/evaluer/0/?indicateur={id}'
+URL_PERSONNEL = '/personnels/?personnel={id}'
+PAR_GROUPE = 6                               # résultats maximum par groupe
+# ======================================================================================================
+
+
+def _institution(request):
+    """La même institution que la page d'accueil (basis(request)['actual_institution'])."""
+    from .views import basis                 # import tardif : views importe aussi ce module
+    try:
+        return basis(request).get('actual_institution')
+    except Exception:
+        return None
+
+
+def _champ_institution(modele):
+    """Nom du champ qui relie le modèle à l'institution, ou None (on ne cherche alors PAS dans ce modèle)."""
+    for nom in ('m_institution', 'institution', 'institutions'):
+        try:
+            modele._meta.get_field(nom)
+            return nom
+        except Exception:
+            continue
+    return None
+
+
+def _url(obj, modele_url):
+    try:
+        return obj.get_absolute_url()
+    except Exception:
+        return modele_url.format(id=obj.pk)
+
+
+def _date(d):
+    return d.strftime('%d/%m/%Y') if d else ''
+
+
+@login_required
+def recherche(request):
+    q = (request.GET.get('q') or '').strip()[:80]
+    if len(q) < 2:
+        return JsonResponse({'resultats': []})
+    institution = _institution(request)
+    if institution is None:                  # pas d'institution : aucun résultat (jamais toute la base)
+        return JsonResponse({'resultats': []})
+
+    from .models import Indicateur, Operation, Personnel
+    mots = q.split()
+    out = []
+
+    # --- opérations ---
+    champ = _champ_institution(Operation)
+    if champ:
+        filtre = Q()
+        for m in mots:
+            filtre &= Q(nom__icontains=m)
+        for o in (Operation.objects.filter(filtre, **{champ: institution})
+                  .select_related('personnel').order_by('-date_echeance')[:PAR_GROUPE]):
+            resp = getattr(o, 'personnel', None)
+            detail = ' · '.join(x for x in (
+                f'Échéance {_date(getattr(o, "date_echeance", None))}' if getattr(o, 'date_echeance', None) else '',
+                f'R : {resp.nom}' if resp is not None and getattr(resp, 'nom', None) else '') if x)
+            out.append(dict(groupe='Opérations', titre=o.nom or f'Opération n° {o.pk}', detail=detail,
+                            icone='fa-solid fa-list-check', url=_url(o, URL_OPERATION)))
+
+    # --- indicateurs ---
+    champ = _champ_institution(Indicateur)
+    if champ:
+        filtre = Q()
+        for m in mots:
+            filtre &= Q(m_name__icontains=m)
+        for i in Indicateur.objects.filter(filtre, **{champ: institution}).order_by('m_name')[:PAR_GROUPE]:
+            niveau = (getattr(i, 'niveau_pyramide', '') or '').strip()
+            out.append(dict(groupe='Indicateurs', titre=i.m_name, detail=niveau,
+                            icone='fa-solid fa-gauge-high', url=_url(i, URL_INDICATEUR)))
+
+    # --- personnes ---
+    champ = _champ_institution(Personnel)
+    if champ:
+        filtre = Q()
+        for m in mots:
+            filtre &= (Q(nom__icontains=m) | Q(prenom__icontains=m) | Q(mail__icontains=m))
+        for p in Personnel.objects.filter(filtre, **{champ: institution}).distinct().order_by('nom')[:PAR_GROUPE]:
+            nom = ' '.join(x for x in ((p.prenom or '').strip(), (p.nom or '').strip()) if x) or (p.mail or '') or f'Personnel n° {p.pk}'
+            out.append(dict(groupe='Personnes', titre=nom, detail=p.mail or '',
+                            icone='fa-solid fa-user', url=_url(p, URL_PERSONNEL)))
+
+    return JsonResponse({'resultats': out})

@@ -98,6 +98,269 @@
         #iconSidebar .sbx-item.sbx-active::before { display: none !important; }
         #iconSidebar > a:first-of-type { box-shadow: none !important; border-radius: 16px !important; }
     </style>
+    <!-- ===== RAIL DE NAVIGATION (ajout) : forme « pilule » avec encoche sur la page active =====
+         La couleur reste dynamique : var(--lm-dom) = var(--nav-bg-color) = color_fond du personnel (fenêtre Couleurs).
+         Sélecteurs préfixés « html body » : ils priment sur les anciennes règles sans les supprimer. -->
+    <style>
+        @media (min-width: 768px) {
+            html body #page-content { padding-left: 104px !important; }
+            html body #navProgressBar, html body #scroll-progress { left: 104px !important; }
+            html body #iconSidebar {
+                top: 14px !important; bottom: 14px !important; left: 16px !important; width: 68px !important;
+                padding: 0 0 14px !important; border-radius: 0 !important; overflow: visible;
+                background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+            }
+            /* le rail : une pilule à la couleur dominante, sous le logo */
+            html body #iconSidebar::before {
+                content: ""; position: absolute; left: 0; right: 0; top: 80px; bottom: 0; z-index: 0; border-radius: 34px;
+                background: var(--lm-dom); box-shadow: 0 22px 44px -26px rgba(15, 23, 42, .55);
+                transition: background-color .3s;
+            }
+            /* le logo : un rond séparé, même couleur */
+            html body #iconSidebar > a:first-of-type {
+                position: relative; z-index: 1; flex: none; width: 68px !important; height: 68px !important; margin: 0 0 30px !important;
+                padding: 9px; border-radius: 50% !important; background: var(--lm-dom) !important; box-shadow: none !important;
+                --tw-ring-shadow: 0 0 #0000 !important; overflow: visible !important;
+            }
+            html body #iconSidebar > a:first-of-type img { border-radius: 50%; background: #fff; }
+            html body #iconSidebar > nav, html body #iconSidebar > div { position: relative; z-index: 1; }
+            html body #iconSidebar > nav { gap: 6px !important; }
+            html body #iconSidebar > #sbxFavs, html body #iconSidebar > nav:first-of-type { padding-top: 30px; }
+            html body #iconSidebar > #sbxFavs:not(:empty) + nav { padding-top: 0; }
+            html body #iconSidebar > div.border-t { border-top: 0 !important; gap: 6px !important; padding-top: 10px !important; }
+
+            /* les icônes : ronds discrets */
+            html body #iconSidebar .sbx-item { width: 46px; height: 46px; border-radius: 50% !important; font-size: 16px;
+                color: color-mix(in srgb, var(--nav-ink, #fff) 72%, transparent) !important; }
+            html body #iconSidebar .sbx-item:hover, html body #iconSidebar .sbx-item:focus-visible {
+                color: var(--nav-ink, #fff) !important; background: color-mix(in srgb, var(--nav-ink, #fff) 13%, transparent) !important; }
+            html body #iconSidebar .lm-blob { border-radius: 50% !important; }
+
+            /* page active : rond couleur de page, décalé vers l'extérieur, le rail se bombe autour */
+            html body #iconSidebar .sbx-item.sbx-active,
+            html body #iconSidebar .sbx-item.sbx-active:hover { background: transparent !important; color: var(--lm-dom) !important; box-shadow: none !important; transform: translateX(9px); }
+            html body #iconSidebar .sbx-item.sbx-active::before {
+                content: "" !important; display: block !important; position: absolute; inset: -3px; left: -3px; top: -3px; bottom: -3px; width: auto;
+                border-radius: 50% !important; background: var(--lm-canvas, #f3f4f6) !important; z-index: 0;
+                box-shadow: 0 6px 14px -8px rgba(15, 23, 42, .45);
+            }
+            html body #iconSidebar .sbx-item.sbx-active::after {
+                content: ""; position: absolute; z-index: -1; pointer-events: none;
+                left: -20px; width: 90px; top: 50%; height: 104px; transform: translateY(-50%);
+                background: var(--lm-dom);
+                -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 116'%3E%3Cpath d='M63 0H68C68 28 90 24 90 58C90 92 68 88 68 116H63Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+                        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 116'%3E%3Cpath d='M63 0H68C68 28 90 24 90 58C90 92 68 88 68 116H63Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+                transition: background-color .3s;
+            }
+            html body #iconSidebar .sbx-item.sbx-active > i { position: relative; z-index: 1; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-badge { z-index: 2; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-tip { z-index: 60; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-tip { margin-left: -9px; }
+
+            /* avatar en bas, dans un rond clair */
+            html body #iconSidebar .sbx-avatar { background: var(--lm-canvas, #f3f4f6) !important; padding: 3px; }
+            html body #iconSidebar .sbx-avatar > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+            html body #iconSidebar .sbx-avatar:hover { background: #fff !important; }
+
+            @media (max-height: 1000px) {
+                html body #iconSidebar .sbx-item { width: 40px; height: 40px; font-size: 15px; }
+                html body #iconSidebar > nav, html body #iconSidebar > div.border-t { gap: 3px !important; }
+                html body #iconSidebar > a:first-of-type { width: 60px !important; height: 60px !important; margin: 0 4px 22px !important; padding: 8px; }
+                html body #iconSidebar::before { top: 72px; }
+            }
+            @media (max-height: 800px) {
+                html body #iconSidebar .sbx-item { width: 34px; height: 34px; font-size: 13px; }
+                html body #iconSidebar > nav, html body #iconSidebar > div.border-t { gap: 1px !important; }
+                html body #iconSidebar > a:first-of-type { width: 52px !important; height: 52px !important; margin: 0 8px 16px !important; padding: 7px; }
+                html body #iconSidebar::before { top: 60px; }
+                html body #iconSidebar .sbx-item.sbx-active::after { height: 84px; }
+                html body #iconSidebar > #sbxFavs, html body #iconSidebar > nav:first-of-type { padding-top: 26px; }
+            }
+        }
+        @media (prefers-reduced-motion: reduce) { html body #iconSidebar .sbx-item.sbx-active { transition: none !important; } }
+
+        /* ===== Boutons flottants retirés : leurs actions sont dans la barre du haut (ajout) ===== */
+        body > div.fixed.bottom-24.right-8, .fixed.bottom-6.right-6:has(> #openModalBtn) { display: none !important; }
+        .lm-hd-btn { width: 44px; height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; position: relative;
+            border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; color: #475569; cursor: pointer; transition: background-color .2s, color .2s, border-color .2s; }
+        .lm-hd-btn:hover { background: color-mix(in srgb, var(--lm-dom) 8%, #fff); color: var(--lm-dom); border-color: color-mix(in srgb, var(--lm-dom) 35%, #e2e8f0); }
+        .lm-hd-btn:focus-visible { outline: 2px solid var(--lm-acc); outline-offset: 2px; }
+        .lm-hd-btn[hidden] { display: none !important; }
+        @media (min-width: 768px) { .lm-hd-mobile { display: none !important; } }
+        @media (max-width: 640px) {
+            #page-content > nav .border-l.pl-6 { gap: 8px !important; padding-left: 10px !important; }
+            #page-content > nav .border-l.pl-6 > .lm-hd-btn, #page-content > nav .border-l.pl-6 > .modalOpen, #page-content > nav .border-l.pl-6 .lm-notif-btn,
+            #page-content > nav .border-l.pl-6 > .relative.inline-block > button { width: 38px !important; height: 38px !important; }
+        }
+
+        /* ===================== RANGÉE « TABLEAU DE BORD AFFICHÉ » (ajout) ===================== */
+        .lm-tdb { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; padding: 12px 14px 12px 16px;
+            background: #fff; border: 1px solid var(--lm-line); border-radius: 22px; box-shadow: var(--lm-shadow); }
+        .lm-tdb-titre { display: flex; align-items: center; gap: 12px; min-width: 200px; }
+        .lm-tdb-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none;
+            background: color-mix(in srgb, var(--lm-dom) 10%, #fff); color: var(--lm-dom); }
+        .lm-tdb-titre h3 { margin: 0; font-size: 13.5px; font-weight: 800; color: #0f172a; letter-spacing: -.01em; }
+        .lm-tdb-titre p { margin: 1px 0 0; font-size: 11.5px; color: #64748b; }
+        .lm-tdb-choix { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; flex: 1 1 auto; }
+        .lm-tdb-btn { --t: var(--lm-dom); display: inline-flex; align-items: center; gap: 10px; padding: 5px 16px 5px 5px; border-radius: 999px; cursor: pointer;
+            border: 1px solid #e2e8f0; background: #fff; color: #0f172a; text-align: left; transition: border-color .2s, background-color .2s, box-shadow .2s, transform .15s; }
+        .lm-tdb-btn:hover { border-color: color-mix(in srgb, var(--t) 45%, #e2e8f0); background: color-mix(in srgb, var(--t) 5%, #fff); }
+        .lm-tdb-btn:active { transform: scale(.98); }
+        .lm-tdb-btn:focus-visible { outline: 2px solid var(--t); outline-offset: 2px; }
+        .lm-tdb-bi { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 14px;
+            background: color-mix(in srgb, var(--t) 12%, #fff); color: var(--t); transition: background-color .2s, color .2s; }
+        .lm-tdb-bt { display: flex; flex-direction: column; line-height: 1.15; }
+        .lm-tdb-bt b { font-size: 12.5px; font-weight: 800; }
+        .lm-tdb-bt small { font-size: 10.5px; color: #64748b; font-weight: 500; }
+        .lm-tdb-ok { display: none; font-size: 14px; margin-left: 2px; }
+        .lm-tdb-btn.on { background: var(--t); border-color: var(--t); color: #fff; box-shadow: 0 10px 22px -14px var(--t); cursor: default; }
+        .lm-tdb-btn.on .lm-tdb-bi { background: rgba(255, 255, 255, .18); color: #fff; }
+        .lm-tdb-btn.on small { color: rgba(255, 255, 255, .78); }
+        .lm-tdb-btn.on .lm-tdb-ok { display: inline-block; }
+        html.sbx-light-dom .lm-tdb-btn.on[style*="--lm-dom"] { color: #111; }
+        html.sbx-light-dom .lm-tdb-btn.on[style*="--lm-dom"] small { color: #334155; }
+        .lm-tdb-cfg { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+            border: 1px dashed color-mix(in srgb, var(--lm-dom) 40%, #cbd5e1); background: transparent; color: var(--lm-dom); font-size: 12px; font-weight: 700; }
+        .lm-tdb-cfg:hover { background: color-mix(in srgb, var(--lm-dom) 8%, #fff); border-style: solid; }
+        .lm-tdb-cfg[hidden] { display: none !important; }
+        @media (max-width: 640px) {
+            .lm-tdb { padding: 12px; border-radius: 18px; }
+            .lm-tdb-choix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+            .lm-tdb-btn { flex-direction: column; padding: 10px 6px; border-radius: 16px; gap: 6px; text-align: center; }
+            .lm-tdb-bt { align-items: center; } .lm-tdb-bt small, .lm-tdb-ok { display: none !important; }
+            .lm-tdb-cfg { margin-left: 0; width: 100%; justify-content: center; }
+        }
+
+        /* ===================== BARRE DU HAUT : MISE EN PAGE (ajout, aucun élément retiré) ===================== */
+        html body #page-content > nav { border-bottom: 1px solid var(--lm-line) !important; box-shadow: none !important;
+            background: color-mix(in srgb, var(--lm-canvas) 80%, transparent) !important; }
+        html body #page-content > nav .h-20 { height: 68px !important; gap: 16px; }
+        /* espace de travail */
+        html body #page-content > nav .op-ws { gap: 12px !important; }
+        html body #page-content > nav .op-ws-logo { width: 40px !important; height: 40px !important; border-radius: 12px !important; border: 0 !important;
+            box-shadow: 0 0 0 1px var(--lm-line), 0 4px 10px -6px rgba(15, 23, 42, .3) !important; }
+        html body #page-content > nav .op-ws-txt span { font-size: 9px !important; letter-spacing: .14em !important; opacity: .7; }
+        html body #page-content > nav .op-ws-txt h1 { font-size: 16px !important; letter-spacing: -.01em; }
+        /* matrice RACI : une barre segmentée propre, chiffre au-dessus, libellé dessous */
+        html body #page-content > nav .shadow-inner { gap: 2px !important; padding: 4px !important; border-radius: 999px !important;
+            background: #fff !important; border: 1px solid var(--lm-line) !important; box-shadow: none !important; }
+        html body #page-content > nav .shadow-inner > div:first-child { border-right: 1px solid var(--lm-line) !important; padding: 0 12px 0 10px !important; }
+        html body #page-content > nav .shadow-inner > div:first-child span { letter-spacing: .1em !important; }
+        html body #page-content > nav .shadow-inner > a { padding: 4px 14px 4px 4px !important; border-radius: 999px !important; gap: 8px !important; box-shadow: none !important; }
+        html body #page-content > nav .shadow-inner > a:hover { background: var(--lm-canvas) !important; }
+        html body #page-content > nav .shadow-inner > a > span:first-child { width: 28px !important; height: 28px !important; border-radius: 50% !important; box-shadow: none !important; font-size: 11px !important; }
+        html body #page-content > nav .shadow-inner > a > div { flex-direction: column-reverse !important; line-height: 1.1; }
+        html body #page-content > nav .shadow-inner > a > div > span:first-child { text-transform: none !important; font-size: 10px !important; font-weight: 600 !important; color: #64748b !important; }
+        html body #page-content > nav .shadow-inner > a > div > span:last-child,
+        html body #page-content > nav .shadow-inner > a .lm-a-ligne > span:first-child { font-size: 13px !important; font-weight: 800 !important; font-variant-numeric: tabular-nums; }
+        /* actions à droite : toutes de la même famille */
+        html body #page-content > nav .border-l.pl-6 { border-left: 0 !important; padding-left: 0 !important; gap: 6px !important; }
+        html body #page-content > nav .border-l.pl-6 .lm-notif-btn,
+        html body #page-content > nav .border-l.pl-6 > .modalOpen,
+        html body #page-content > nav .border-l.pl-6 > .relative.inline-block > button {
+            width: 40px !important; height: 40px !important; border-radius: 50% !important; box-shadow: none !important;
+            background: transparent !important; border: 1px solid transparent !important; color: #475569 !important; font-size: 15px;
+            transition: background-color .2s, border-color .2s, color .2s !important; }
+        html body #page-content > nav .border-l.pl-6 .lm-notif-btn:hover,
+        html body #page-content > nav .border-l.pl-6 > .modalOpen:hover,
+        html body #page-content > nav .border-l.pl-6 > .relative.inline-block > button:hover { background: #fff !important; border-color: var(--lm-line) !important; color: var(--lm-dom) !important; }
+        html body #page-content > nav .border-l.pl-6 > .modalOpen { background: color-mix(in srgb, var(--lm-dom) 10%, #fff) !important; color: var(--lm-dom) !important; }
+        /* profil : séparé, avatar rond + nom + flèche */
+        html body #page-content > nav .border-l.pl-6 > .relative.z-\[100\] { margin-left: 6px; padding-left: 12px; border-left: 1px solid var(--lm-line); }
+        html body #page-content > nav #profileDropdownBtn { flex-direction: row-reverse; gap: 10px !important; padding: 3px 12px 3px 3px; border-radius: 999px;
+            background: #fff; border: 1px solid var(--lm-line); transition: border-color .2s; }
+        html body #page-content > nav #profileDropdownBtn:hover { border-color: color-mix(in srgb, var(--lm-dom) 35%, #e2e8f0); }
+        html body #page-content > nav #profileDropdownBtn > div:last-child { width: 34px !important; height: 34px !important; border-radius: 50% !important; box-shadow: none !important; --tw-ring-shadow: 0 0 #0000 !important; }
+        html body #page-content > nav #profileDropdownBtn > div:first-child { text-align: left !important; }
+        html body #page-content > nav #profileDropdownBtn > div:first-child p { font-size: 12px !important; font-weight: 700 !important; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        html body #page-content > nav #profileDropdownBtn::after { content: ""; width: 7px; height: 7px; margin-left: 2px; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; transform: translateY(-2px) rotate(45deg); order: -1; }
+        @media (max-width: 640px) {
+            html body #page-content > nav .h-20 { height: 60px !important; }
+            html body #page-content > nav .border-l.pl-6 > .relative.z-\[100\] { margin-left: 0; padding-left: 4px; border-left: 0; }
+            html body #page-content > nav #profileDropdownBtn { padding: 2px; }
+            html body #page-content > nav #profileDropdownBtn::after { display: none; }
+            html body #page-content > nav .border-l.pl-6 .lm-notif-btn, html body #page-content > nav .border-l.pl-6 > .modalOpen,
+            html body #page-content > nav .border-l.pl-6 > .relative.inline-block > button { width: 36px !important; height: 36px !important; }
+        }
+
+        /* ===================== RECHERCHE GLOBALE (ajout) ===================== */
+        .lm-kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; font: 600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; border-bottom-width: 2px; white-space: nowrap; }
+        .lm-cherche-btn { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 14px; border-radius: 999px; cursor: pointer; flex: none;
+            background: #fff; border: 1px solid var(--lm-line); color: #64748b; font-size: 13px; min-width: 220px; transition: border-color .2s, box-shadow .2s; }
+        .lm-cherche-btn:hover { border-color: color-mix(in srgb, var(--lm-dom) 35%, #e2e8f0); box-shadow: 0 6px 16px -12px rgba(15, 23, 42, .4); }
+        .lm-cherche-btn:focus-visible { outline: 2px solid var(--lm-acc); outline-offset: 2px; }
+        .lm-cherche-btn > i { color: var(--lm-dom); }
+        .lm-cherche-btn .lm-kbd { margin-left: auto; }
+        @media (min-width: 1280px) and (max-width: 1535px) { .lm-cherche-btn { min-width: 0; width: 40px; padding: 0; justify-content: center; } .lm-cherche-txt, .lm-cherche-btn .lm-kbd { display: none; } }
+        @media (max-width: 1023px) { .lm-cherche-btn { min-width: 0; width: 40px; padding: 0; justify-content: center; } .lm-cherche-txt, .lm-cherche-btn .lm-kbd { display: none; } }
+        @media (max-width: 640px) { .lm-cherche-btn { width: 36px; height: 36px; border-color: transparent; background: transparent; } }
+
+        .lm-cherche { position: fixed; inset: 0; z-index: 20000; display: flex; justify-content: center; align-items: flex-start; padding: 11vh 16px 16px;
+            background: rgba(15, 23, 42, .32); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+        .lm-cherche[hidden] { display: none; }
+        html.lm-cherche-ouvert, html.lm-cherche-ouvert body { overflow: hidden; }
+        .lm-cherche-boite { width: 100%; max-width: 640px; max-height: 72vh; display: flex; flex-direction: column; overflow: hidden;
+            background: #fff; border-radius: 20px; border: 1px solid var(--lm-line); box-shadow: 0 30px 80px -24px rgba(15, 23, 42, .5); animation: lmChIn .16s ease-out; }
+        @keyframes lmChIn { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+        .lm-cherche-champ { display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--lm-line); }
+        .lm-cherche-champ > i { color: var(--lm-dom); font-size: 16px; }
+        .lm-cherche-champ input { flex: 1; height: 58px; border: 0; outline: 0; background: transparent; font-size: 16px; color: #0f172a; }
+        .lm-cherche-champ input::placeholder { color: #94a3b8; }
+        .lm-cherche-liste { overflow-y: auto; padding: 6px 8px 10px; }
+        .lm-cherche-groupe { padding: 12px 10px 6px; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; color: #94a3b8; }
+        .lm-cherche-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; cursor: pointer; }
+        .lm-cherche-item.on { background: color-mix(in srgb, var(--lm-dom) 8%, #fff); }
+        .lm-cherche-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; font-size: 14px;
+            background: #f1f5f9; color: #475569; }
+        .lm-cherche-item.on .lm-cherche-ico { background: var(--lm-dom); color: var(--nav-ink, #fff); }
+        .lm-cherche-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+        .lm-cherche-t b { font-size: 13.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lm-cherche-t small { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lm-cherche-type { font-size: 10.5px; color: #94a3b8; flex: none; }
+        .lm-cherche-item:not(.on) .lm-cherche-type { visibility: hidden; }
+        .lm-cherche-vide { margin: 0; padding: 28px 10px; text-align: center; color: #64748b; font-size: 13px; }
+        .lm-cherche-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 16px; border-top: 1px solid var(--lm-line); background: #f8fafc;
+            font-size: 11.5px; color: #64748b; }
+        .lm-cherche-pied .lm-kbd { margin-right: 2px; }
+        .lm-cherche-etat { margin-left: auto; }
+        @media (max-width: 640px) { .lm-cherche { padding: 10px; } .lm-cherche-boite { max-height: 86vh; } .lm-cherche-pied span:nth-child(3) { display: none; } }
+
+        /* « En cours » : icône fixe (le spinner tournait sans arrêt) */
+        a[href="/tache-Attente/"] .fa-spinner.animate-spin { animation: none !important; }
+
+        /* ===================== MODE SOMBRE DES AJOUTS ===================== */
+        html.sbx-dark .lm-tdb, html.sbx-dark .lm-cherche-btn, html.sbx-dark .lm-cherche-boite,
+        html.sbx-dark body #page-content > nav #profileDropdownBtn, html.sbx-dark body #page-content > nav .shadow-inner { background: #181c25 !important; border-color: rgba(255, 255, 255, .08) !important; }
+        html.sbx-dark .lm-tdb-titre h3, html.sbx-dark .lm-cherche-t b,
+        html.sbx-dark .lm-cherche-champ input { color: #e5e7eb !important; }
+        html.sbx-dark .lm-tdb-btn:not(.on) { background: #1f2430; border-color: rgba(255, 255, 255, .08); color: #e5e7eb; }
+        html.sbx-dark .lm-cherche-pied { background: #141821; }
+        html.sbx-dark .lm-cherche-item.on { background: rgba(255, 255, 255, .06); }
+        html.sbx-dark .lm-cherche-ico, html.sbx-dark .lm-kbd { background: #232937; border-color: rgba(255, 255, 255, .08); color: #cbd5e1; }
+
+        /* ===================== BAROMÈTRES DES CARTES GESTIONNAIRES (ajout) ===================== */
+        .lm-gest-baro + [id^="chartc-"], .lm-gest-baro + .w-full.space-y-3 { display: none !important; }   /* anciens donut et montants, gardés mais masqués */
+        html body .lm-gest-baro { width: 100%; max-width: 230px; margin: 2px auto 16px; min-height: 0 !important; display: block; }   /* les jauges pleine page ont 230–320 px de hauteur minimale */
+        .lm-gest-baro .lm-jauge.cadran { max-width: 230px; display: block; }
+        .lm-gest-baro .lm-jauge.cadran .lm-jauge-centre { margin-top: 2px; }
+        .lm-gest-baro .lm-jauge.cadran .lm-jauge-centre b { font-size: 30px; }
+        .lm-gest-baro .lm-jauge-centre b small { font-size: 13px; }
+        .lm-gest-baro .lm-jauge.cadran .lm-jauge-etat { font-size: 10.5px; padding: 2px 9px; margin-top: 5px; }
+        .lm-gest-baro .lm-jauge-titre { font-size: 10px; margin-top: 4px; }
+        .lm-gest-baro .lm-jauge-leg { display: none !important; }
+        .lm-gest-baro .lm-jauge-cote { display: block !important; padding: 0 !important; border: 0 !important; min-width: 0 !important; }
+        .lm-gest-baro .lm-jauge-infos { gap: 4px; margin-top: 8px; padding-top: 8px !important; }
+        .lm-gest-baro .lm-jauge-infos > div { font-size: 11px; }
+        .lm-gest-baro .lm-jauge-infos .h { display: none !important; }      /* valeur fixe du gabarit : pas d'heure de mise à jour */
+        .lm-gest-baro .lm-jauge-infos:not(:has(> .r:not([hidden]))) { display: none !important; }
+        html body .lm-gest-baro.lm-gest-vide { display: flex; min-height: 190px !important; }
+        .lm-gest-vide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 190px; padding: 10px; text-align: center;
+            border: 1px dashed #e2e8f0; border-radius: 18px; color: #94a3b8; }
+        .lm-gest-vide i { font-size: 22px; }
+        .lm-gest-vide b { font-size: 12.5px; color: #475569; }
+        .lm-gest-vide span { font-size: 11px; line-height: 1.35; }
+    </style>
     <!-- ===== Écran d'attente : styles (ajout) ===== -->
     <style>
         .lm-chargement {
@@ -609,6 +872,10 @@ body {
             <i class="fa-solid fa-palette"></i>
             <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-palette"></i></span><span><span class="sbx-tip-title">Couleurs</span><span class="sbx-tip-desc">Personnaliser l'interface</span></span></span>
         </button>
+        <a href="/profile/" aria-label="Mon profil" class="sbx-item sbx-avatar">
+            <img src="https://ui-avatars.com/api/?name={{ request.user.personnel.nom|urlencode }}&background={{ request.user.personnel.color_fond|slice:'1:' }}&color=fff" alt="">
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-user"></i></span><span><span class="sbx-tip-title">{{ request.user.personnel.nom|default:"Mon profil" }}</span><span class="sbx-tip-desc">Voir mon profil</span></span></span>
+        </a>
         <a href="/log/1/" aria-label="Se déconnecter" class="sbx-item sbx-danger">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-right-from-bracket"></i></span><span><span class="sbx-tip-title">Se déconnecter</span><span class="sbx-tip-desc">Quitter la session</span></span></span>
@@ -1875,6 +2142,12 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
             </div>
 
             <div class="flex items-center gap-4 border-l border-slate-200 pl-6">
+                <!-- Recherche globale (ajout) : Ctrl + K ou « / » -->
+                <button type="button" class="lm-cherche-btn" id="lmChercheBtn" aria-haspopup="dialog" aria-controls="lmCherche" title="Rechercher (Ctrl + K)">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <span class="lm-cherche-txt">Rechercher…</span>
+                    <kbd class="lm-kbd" aria-hidden="true">Ctrl K</kbd>
+                </button>
 <!-- ===== Centre de notifications (ajout) : cloche + panneau =====
      Aucune nouvelle requête : les chiffres sont lus dans les compteurs que la page remplit déjà (R, A, C, I),
      plus les tâches en retard fournies par la vue. Une ligne = un include de partials/notif_ligne.html. -->
@@ -1967,6 +2240,14 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
         <i class="fa-solid fa-folder-tree text-slate-400"></i> License
     </a>
     {%endif%}
+    <!-- Visite guidée (ajout) : relance le parcours utilisateur -->
+    <button type="button" id="lmParcoursRelancer" class="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-all text-left">
+        <i class="fa-solid fa-compass text-slate-400"></i> Visite guidée
+    </button>
+    <!-- Couleurs (ajout) : sur mobile, remplace le bouton flottant ; sur ordinateur, il est dans le rail -->
+    <button type="button" id="lmHdCouleurs" class="lm-hd-mobile flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-all text-left">
+        <i class="fa-solid fa-palette text-slate-400"></i> Couleurs
+    </button>
     <hr class="my-2 border-slate-100">
     
     <a href="/log/1/" class="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">
@@ -2150,6 +2431,38 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     </div>
 </header>
 {%endif%}
+<!-- ===== Tableaux de bord (ajout) : un bouton par tableau de bord, juste après les cartes de statistiques =====
+     Même formulaire que la fenêtre « Configuration du suivi » : POST /gest_dashboard_data/ avec selector = process | technics | financial. -->
+<section class="lm-tdb" aria-label="Tableau de bord affiché">
+    <div class="lm-tdb-titre">
+        <span class="lm-tdb-ic" aria-hidden="true"><i class="fa-solid fa-table-columns"></i></span>
+        <div>
+            <h3>Tableau de bord affiché</h3>
+            <p>Changez de suivi en un clic</p>
+        </div>
+    </div>
+    <form method="POST" action="/gest_dashboard_data/" class="lm-tdb-choix" role="group" aria-label="Choisir le tableau de bord">
+        {% csrf_token %}
+        <button type="submit" name="selector" value="process" class="lm-tdb-btn{% if request.user.personnel.is_process %} on{% endif %}" style="--t: var(--lm-dom)" aria-pressed="{% if request.user.personnel.is_process %}true{% else %}false{% endif %}">
+            <span class="lm-tdb-bi" aria-hidden="true"><i class="fa-solid fa-diagram-project"></i></span>
+            <span class="lm-tdb-bt"><b>Processus</b><small>Étapes et délais</small></span>
+            <i class="fa-solid fa-circle-check lm-tdb-ok" aria-hidden="true"></i>
+        </button>
+        <button type="submit" name="selector" value="technics" class="lm-tdb-btn{% if request.user.personnel.technic %} on{% endif %}" style="--t: #0F766E" aria-pressed="{% if request.user.personnel.technic %}true{% else %}false{% endif %}">
+            <span class="lm-tdb-bi" aria-hidden="true"><i class="fa-solid fa-microchip"></i></span>
+            <span class="lm-tdb-bt"><b>Technique</b><small>Indicateurs et cibles</small></span>
+            <i class="fa-solid fa-circle-check lm-tdb-ok" aria-hidden="true"></i>
+        </button>
+        <button type="submit" name="selector" value="financial" class="lm-tdb-btn{% if request.user.personnel.is_finance %} on{% endif %}" style="--t: #B45309" aria-pressed="{% if request.user.personnel.is_finance %}true{% else %}false{% endif %}">
+            <span class="lm-tdb-bi" aria-hidden="true"><i class="fa-solid fa-wallet"></i></span>
+            <span class="lm-tdb-bt"><b>Finance</b><small>Budget et décaissements</small></span>
+            <i class="fa-solid fa-circle-check lm-tdb-ok" aria-hidden="true"></i>
+        </button>
+    </form>
+    <button type="button" class="lm-tdb-cfg" id="lmTdbConfig" title="Configuration du suivi" hidden>
+        <i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Configuration du suivi</span>
+    </button>
+</section>
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
     
    <div class="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_10px_30px_-15px_rgba(0,0,0,0.1)] flex flex-col justify-between relative overflow-hidden group">
@@ -2343,6 +2656,14 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
                 </h4>
                 <p class="text-[10px] text-slate-400 uppercase tracking-[0.2em] mb-6">Gestionnaire</p>
                 
+                {% if entity.entity.montant_planifiee %}
+                <!-- Baromètre (ajout) : validé ÷ planifié (au dixième de %), repère sur le déclaré ; remplace les montants ci-dessous, masqués -->
+                <div class="lm-gest-baro" data-lm-jauge="valide_financier" data-lm-style="cadran" data-titre="Exécution financière validée"
+                     data-valeur="{% widthratio entity.entity.montant_valide entity.entity.montant_planifiee 1000 %}" data-echelle="0.1"
+                     data-repere-valeur="{% widthratio entity.entity.montant_declare entity.entity.montant_planifiee 1000 %}" data-repere-echelle="0.1" data-repere-libelle="Déclaré"></div>
+                {% else %}
+                <div class="lm-gest-baro lm-gest-vide"><i class="fa-solid fa-scale-unbalanced" aria-hidden="true"></i><b>Aucun budget planifié</b><span>Le taux d'exécution s'affichera dès qu'un montant sera planifié.</span></div>
+                {% endif %}
                 <div class="w-full space-y-3 mb-6">
                     {% with devise_symbole="" %}
                         {% for d in devise %}{% if actual_institution.devise %}{% with devise_symbole=d.symbole %}{% endwith %}{% endif %}{% endfor %}
@@ -2397,6 +2718,9 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
                 </h4>
                 <p class="text-[9px] text-slate-400 uppercase tracking-widest mb-4">Gestionnaire</p>
                 
+                <!-- Baromètre (ajout) : remplace le donut ci-dessous, masqué -->
+                <div class="lm-gest-baro" data-lm-jauge="valide_physique" data-lm-style="cadran" data-titre="Exécution physique validée"
+                     data-valeur="{{ entity.entity.resultat_niveau_execution_valide|default:0 }}"></div>
                 <div id="chartc-{{ entity.entity.id }}" class="w-full h-28"></div>
                 
              <a href="/gestionnaire/0/{{ entity.entity.id }}" 
@@ -6071,5 +6395,480 @@ document.addEventListener("DOMContentLoaded", getData);
 </script>
 <!-- ===================== FIN HORS CONNEXION ===================== -->
 
+<!-- ===== Barre du haut (ajout) : boutons qui déclenchent les boutons d'origine, et plus aucun bouton flottant sur le rail ===== -->
+<script>
+(function () {
+    /* 1. Configuration du suivi : bouton « Configuration du suivi » de la rangée des tableaux de bord */
+    var cfg = document.getElementById('lmTdbConfig'), orig = document.getElementById('openModalBtn');
+    if (cfg && orig) {
+        cfg.hidden = false;
+        cfg.addEventListener('click', function () { orig.click(); });
+        if (orig.parentElement) orig.parentElement.style.display = 'none';   /* secours si :has() n'est pas reconnu */
+    }
+    /* le tableau de bord déjà affiché ne renvoie pas le formulaire */
+    document.querySelectorAll('.lm-tdb-btn.on').forEach(function (b) { b.addEventListener('click', function (e) { e.preventDefault(); }); });
+    /* 2. Couleurs (menu du profil, sur mobile) */
+    var coul = document.getElementById('lmHdCouleurs'), modale = document.getElementById('theme-modal');
+    if (coul) {
+        if (!modale) coul.hidden = true;
+        else coul.addEventListener('click', function () {
+            var menu = document.getElementById('profileMenu'); if (menu) menu.classList.add('hidden');
+            modale.classList.remove('hidden');
+        });
+    }
+    var flottant = document.querySelector('body > div.fixed.bottom-24.right-8');
+    if (flottant) flottant.style.display = 'none';
+
+    /* 3. Tout petit bouton flottant posé sur le bord gauche (il recouvrait le rail), quel que soit le fichier d'où il vient :
+          il est masqué, sans copie ailleurs. Il reste dans la page : ses scripts ne cassent pas. */
+    var rail = document.getElementById('iconSidebar');
+    function fixe(el) {
+        for (var n = el; n && n !== document.body; n = n.parentElement) { if (getComputedStyle(n).position === 'fixed') return n; }
+        return null;
+    }
+    function relayer() {
+        if (window.innerWidth < 768) return;
+        document.querySelectorAll('body button, body a[href], body [role="button"]').forEach(function (b) {
+            if ((rail && rail.contains(b)) || b.closest('#page-content > nav, [role="dialog"], .hidden, #theme-modal, #modalOverlay, #lmCherche')) return;
+            var r = b.getBoundingClientRect();
+            if (!r.width || r.width > 140 || r.height > 140 || r.left > 110) return;
+            if (r.bottom <= 0 || r.top >= window.innerHeight) return;
+            var cs = getComputedStyle(b); if (cs.visibility === 'hidden' || +cs.opacity === 0) return;
+            var bloc = fixe(b); if (!bloc || bloc === rail) return;
+            var rb = bloc.getBoundingClientRect(); if (rb.width > window.innerWidth * .6 || rb.height > window.innerHeight * .6) return;
+            bloc.style.display = 'none'; bloc.setAttribute('data-lm-masque', '');
+        });
+    }
+    function lancer() { relayer(); setTimeout(relayer, 800); setTimeout(relayer, 2500); }
+    if (document.readyState === 'complete') lancer(); else window.addEventListener('load', lancer);
+})();
+</script>
+<!-- ===== Recherche globale (ajout) : pages, actions, opérations de la page, et /api/recherche/ (opérations, indicateurs, personnes) ===== -->
+<div class="lm-cherche" id="lmCherche" role="dialog" aria-modal="true" aria-label="Recherche globale" hidden data-source="/api/recherche/">
+    <div class="lm-cherche-boite">
+        <div class="lm-cherche-champ">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="text" id="lmChercheQ" placeholder="Rechercher une page, une opération, un indicateur, une personne…" autocomplete="off" spellcheck="false"
+                   role="combobox" aria-expanded="true" aria-controls="lmChercheListe" aria-autocomplete="list">
+            <kbd class="lm-kbd">Échap</kbd>
+        </div>
+        <div class="lm-cherche-liste" id="lmChercheListe" role="listbox" aria-label="Résultats"></div>
+        <footer class="lm-cherche-pied">
+            <span><kbd class="lm-kbd">↑</kbd><kbd class="lm-kbd">↓</kbd> naviguer</span>
+            <span><kbd class="lm-kbd">↵</kbd> ouvrir</span>
+            <span><kbd class="lm-kbd">Ctrl K</kbd> ou <kbd class="lm-kbd">/</kbd> depuis n'importe où</span>
+            <span class="lm-cherche-etat" id="lmChercheEtat" aria-live="polite"></span>
+        </footer>
+    </div>
+</div>
+<script>
+(function () {
+    var boite = document.getElementById('lmCherche'); if (!boite || boite.dataset.ok) return; boite.dataset.ok = '1';
+    var champ = document.getElementById('lmChercheQ'), liste = document.getElementById('lmChercheListe'), etat = document.getElementById('lmChercheEtat');
+    var SOURCE = boite.dataset.source, CLE = 'lm-recherche-recents', distantOK = true, minuteur = null, demande = 0, actif = -1, items = [], retour = null;
+
+    function norm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function texte(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+
+    /* ---- sources locales, lues dans la page ---- */
+    function locales() {
+        var out = [], vus = {};
+        function ajouter(o) { var k = o.groupe + '|' + (o.url || o.titre); if (!vus[k]) { vus[k] = 1; out.push(o); } }
+        document.querySelectorAll('#iconSidebar a.sbx-item[href]').forEach(function (a) {
+            var i = a.querySelector(':scope > i');
+            ajouter({ groupe: 'Pages', titre: a.getAttribute('aria-label') || texte(a.querySelector('.sbx-tip-title')), detail: texte(a.querySelector('.sbx-tip-desc')),
+                      icone: i ? i.className : 'fa-solid fa-arrow-right', url: a.getAttribute('href') });
+        });
+        document.querySelectorAll('#modalMenu a[href]').forEach(function (a) {
+            var lignes = Array.prototype.map.call(a.querySelectorAll('h1,h2,h3,h4,h5,p,span'), texte).filter(Boolean);
+            var i = a.querySelector('i');
+            if (lignes.length) ajouter({ groupe: 'Pages', titre: lignes[0], detail: lignes[1] || '', icone: i ? i.className : 'fa-solid fa-arrow-right', url: a.getAttribute('href') });
+        });
+        function action(titre, detail, icone, el) { if (el) ajouter({ groupe: 'Actions', titre: titre, detail: detail, icone: icone, faire: function () { el.click(); } }); }
+        document.querySelectorAll('.lm-tdb-btn:not(.on)').forEach(function (b) {
+            action('Afficher le tableau de bord ' + texte(b.querySelector('b')), texte(b.querySelector('small')), 'fa-solid fa-table-columns', b);
+        });
+        action('Configuration du suivi', 'Choisir le périmètre affiché', 'fa-solid fa-sliders', document.getElementById('openModalBtn'));
+        action('Couleurs', "Personnaliser l'interface", 'fa-solid fa-palette', document.getElementById('sbxThemeBtn'));
+        action('Mode sombre', 'Basculer clair / sombre', 'fa-solid fa-moon', document.getElementById('sbxDarkBtn'));
+        action('Visite guidée', 'Revoir le parcours de découverte', 'fa-solid fa-compass', document.getElementById('lmParcoursRelancer'));
+        document.querySelectorAll('tr[data-id][data-name]').forEach(function (tr) {
+            var nom = tr.getAttribute('data-name'); if (!nom) return;
+            ajouter({ groupe: 'Opérations de cette page', titre: nom, detail: texte(tr.querySelector('td div:nth-child(2)')), icone: 'fa-solid fa-list-check',
+                      faire: function () { tr.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(function () { tr.click(); }, 350); }, cle: 'op' + tr.getAttribute('data-id') });
+        });
+        return out;
+    }
+    var LOCALES = null;
+
+    function score(o, mots) {
+        var t = norm(o.titre), d = norm(o.detail), s = 0;
+        for (var k = 0; k < mots.length; k++) {
+            var m = mots[k];
+            if (t.indexOf(m) === 0) s += 6; else if (t.indexOf(' ' + m) > -1) s += 4; else if (t.indexOf(m) > -1) s += 3; else if (d.indexOf(m) > -1) s += 1; else return 0;
+        }
+        return s;
+    }
+    function recents() { try { return JSON.parse(localStorage.getItem(CLE) || '[]'); } catch (e) { return []; } }
+    function retenir(o) {
+        if (!o.url) return;
+        try { var r = recents().filter(function (x) { return x.url !== o.url; }); r.unshift({ groupe: 'Récents', titre: o.titre, detail: o.detail, icone: o.icone, url: o.url }); localStorage.setItem(CLE, JSON.stringify(r.slice(0, 5))); } catch (e) {}
+    }
+
+    function afficher(groupes) {
+        items = []; var h = '';
+        groupes.forEach(function (g) {
+            if (!g.items.length) return;
+            h += '<div class="lm-cherche-groupe" role="presentation">' + esc(g.nom) + '</div>';
+            g.items.forEach(function (o) {
+                var n = items.length; items.push(o);
+                h += '<div class="lm-cherche-item" role="option" id="lmCh' + n + '" data-n="' + n + '" aria-selected="false">' +
+                     '<span class="lm-cherche-ico"><i class="' + esc(o.icone || 'fa-solid fa-arrow-right') + '" aria-hidden="true"></i></span>' +
+                     '<span class="lm-cherche-t"><b>' + esc(o.titre) + '</b>' + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + '</span>' +
+                     '<span class="lm-cherche-type">' + esc(o.type || g.nom) + '</span></div>';
+            });
+        });
+        liste.innerHTML = h || '<p class="lm-cherche-vide">Aucun résultat. Essayez un autre mot.</p>';
+        choisir(items.length ? 0 : -1);
+    }
+    function choisir(n) {
+        actif = n;
+        liste.querySelectorAll('.lm-cherche-item').forEach(function (el) { var on = +el.dataset.n === n; el.setAttribute('aria-selected', on); el.classList.toggle('on', on); if (on) el.scrollIntoView({ block: 'nearest' }); });
+        if (n > -1) champ.setAttribute('aria-activedescendant', 'lmCh' + n); else champ.removeAttribute('aria-activedescendant');
+    }
+    function ouvrirItem(o) {
+        if (!o) return; retenir(o); fermer(false);
+        if (o.faire) o.faire(); else if (o.url) window.location.href = o.url;
+    }
+
+    function chercher() {
+        var q = champ.value, mots = norm(q).split(/\s+/).filter(Boolean);
+        if (!LOCALES) LOCALES = locales();
+        if (!mots.length) {
+            afficher([{ nom: 'Récents', items: recents() }, { nom: 'Actions', items: LOCALES.filter(function (o) { return o.groupe === 'Actions'; }) },
+                      { nom: 'Pages', items: LOCALES.filter(function (o) { return o.groupe === 'Pages'; }).slice(0, 6) }]);
+            etat.textContent = ''; return;
+        }
+        var trouves = LOCALES.map(function (o) { return { o: o, s: score(o, mots) }; }).filter(function (x) { return x.s; })
+                             .sort(function (a, b) { return b.s - a.s; }).map(function (x) { return x.o; });
+        var noms = ['Pages', 'Actions', 'Opérations de cette page'];
+        var groupes = noms.map(function (n) { return { nom: n, items: trouves.filter(function (o) { return o.groupe === n; }).slice(0, 6) }; });
+        afficher(groupes);
+        clearTimeout(minuteur);
+        if (!distantOK || norm(q).length < 2 || !SOURCE) return;
+        etat.textContent = 'Recherche…';
+        var num = ++demande;
+        minuteur = setTimeout(function () {
+            fetch(SOURCE + '?q=' + encodeURIComponent(q.trim()), { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (r) { if (r.status === 404) { distantOK = false; throw 0; } return r.ok ? r.json() : null; })
+                .then(function (d) {
+                    if (num !== demande || !d) return;
+                    var parType = {};
+                    (d.resultats || []).forEach(function (o) { (parType[o.groupe] = parType[o.groupe] || []).push(o); });
+                    afficher(groupes.concat(Object.keys(parType).map(function (k) { return { nom: k, items: parType[k] }; })));
+                    var n = (d.resultats || []).length; etat.textContent = n ? n + ' résultat' + (n > 1 ? 's' : '') + ' dans la base' : '';
+                })
+                .catch(function () { if (num === demande) etat.textContent = ''; });
+        }, 220);
+    }
+
+    function ouvrir() {
+        if (!boite.hidden) return;
+        retour = document.activeElement; LOCALES = null;
+        boite.hidden = false; document.documentElement.classList.add('lm-cherche-ouvert');
+        champ.value = ''; chercher(); setTimeout(function () { champ.focus(); }, 0);
+    }
+    function fermer(rendre) {
+        boite.hidden = true; document.documentElement.classList.remove('lm-cherche-ouvert');
+        if (rendre !== false && retour && retour.focus) retour.focus();
+    }
+
+    champ.addEventListener('input', chercher);
+    champ.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) choisir((actif + 1) % items.length); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) choisir((actif - 1 + items.length) % items.length); }
+        else if (e.key === 'Enter') { e.preventDefault(); ouvrirItem(items[actif]); }
+        else if (e.key === 'Escape') { e.preventDefault(); fermer(); }
+        else if (e.key === 'Tab') { e.preventDefault(); }                       /* le focus reste dans la recherche */
+    });
+    liste.addEventListener('mousemove', function (e) { var it = e.target.closest('.lm-cherche-item'); if (it && +it.dataset.n !== actif) choisir(+it.dataset.n); });
+    liste.addEventListener('click', function (e) { var it = e.target.closest('.lm-cherche-item'); if (it) ouvrirItem(items[+it.dataset.n]); });
+    boite.addEventListener('mousedown', function (e) { if (e.target === boite) fermer(); });
+    var btn = document.getElementById('lmChercheBtn'); if (btn) btn.addEventListener('click', ouvrir);
+    document.addEventListener('keydown', function (e) {
+        var saisie = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); boite.hidden ? ouvrir() : fermer(); }
+        else if (e.key === '/' && !saisie && boite.hidden) { e.preventDefault(); ouvrir(); }
+    });
+    if (btn && /Mac|iPhone|iPad/.test(navigator.platform || '')) { var k = btn.querySelector('.lm-kbd'); if (k) k.textContent = '⌘ K'; }
+})();
+</script>
+<!-- ===== Repères : page active du rail, libellés des compteurs RACI (ajout) ===== -->
+<script>
+(function () {
+    /* page active : annoncée par les lecteurs d'écran */
+    document.querySelectorAll('#iconSidebar .sbx-item.sbx-active').forEach(function (a) { a.setAttribute('aria-current', 'page'); });
+    /* compteurs RACI : « Responsable de l'exécution : 4 » lu en entier, mis à jour quand le nombre change */
+    var raci = [['/alert_notifs/', '.count_to_done2', "tâches à exécuter (Responsable)"], ['/accountable/', '#accountable_operation', 'opérations à valider (Approbateur)'],
+                ['/tache_consulted/', '#regroup_consulted', 'opérations où vous êtes consulté'], ['/tache-informed/', '#count_informed', 'opérations dont vous êtes informé']];
+    raci.forEach(function (r) {
+        var a = document.querySelector('#page-content > nav a[href^="' + r[0] + '"]'), n = a && a.querySelector(r[1]); if (!n) return;
+        var maj = function () { a.setAttribute('aria-label', (parseInt(n.textContent, 10) || 0) + ' ' + r[2]); };
+        maj(); new MutationObserver(maj).observe(n, { childList: true, characterData: true, subtree: true });
+    });
+    /* cartes de statistiques : nombre + sens lus ensemble */
+    document.querySelectorAll('a[href="/tache-archive/"], a[href="/tache-effectuee/"], a[href="/tache-Attente/"], a[href="/tache-valide/"], a[href="/tache-retards/"]').forEach(function (a) {
+        var s = a.querySelectorAll('.flex-col > span'); if (s.length > 1) a.setAttribute('aria-label', s[0].textContent.trim() + ' — ' + s[1].textContent.trim().toLowerCase());
+    });
+})();
+</script>
+<!-- ===================== FINITIONS (ajout) : fenêtres qui se ferment, ondes au survol, pastilles alignées, largeurs à virgule ===================== -->
+<style>
+    /* la fenêtre RACI (z-index 50) passait sous le rail (60) */
+    #modal_member { z-index: 120 !important; }
+    .lm-onde-cadre { position: fixed; z-index: 2147483000; pointer-events: none; overflow: hidden; }
+    .lm-onde { position: absolute; border-radius: 50%; transform: scale(0); opacity: .9; animation: lmOnde .65s cubic-bezier(.22, 1, .36, 1) forwards; }
+    .lm-onde.forte { animation-duration: .55s; }
+    @keyframes lmOnde { 60% { opacity: .55; } to { transform: scale(1); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .lm-onde-cadre { display: none; } }
+</style>
+<script>
+(function () {
+    /* ---------- 1. Fenêtres : Échap, clic sur le fond, et la croix de « Configuration du suivi » ---------- */
+    function visible(el) {
+        if (!el || el.classList.contains('hidden')) return false;
+        var cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden';   /* pas l'opacité : certaines fenêtres s'ouvrent en fondu depuis 0 */
+    }
+    function cacher(el) { el.classList.add('hidden'); el.style.display = ''; }
+    var MODALES = {
+        modal_member:   cacher,
+        operationModal: function (el) { cacher(el); el.classList.remove('flex'); },
+        modalOverlay:   function (el) { cacher(el); document.body.style.overflow = 'auto'; },
+        'theme-modal':  function (el) { cacher(el); el.classList.remove('flex'); },
+        modalTaches:    function (el) { cacher(el); el.classList.remove('flex'); },
+        modalProcessus: function (el) { cacher(el); el.classList.remove('flex'); },
+        modalMenu:      function (el) { var x = el.querySelector('.modalClose'); if (x) x.click(); else cacher(el); }
+    };
+    function ouvertes() {
+        return Object.keys(MODALES).map(function (id) { return document.getElementById(id); }).filter(visible)
+            .sort(function (a, b) { return (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0); });
+    }
+    function fermer(el) { if (el && MODALES[el.id]) MODALES[el.id](el); }
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        var cherche = document.getElementById('lmCherche'); if (cherche && !cherche.hidden) return;   /* la recherche gère sa touche */
+        var haut = ouvertes()[0]; if (haut) { e.preventDefault(); fermer(haut); }
+    });
+    ['modal_member', 'operationModal'].forEach(function (id) {                 /* clic sur le fond sombre */
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('mousedown', function (e) { if (e.target === el) fermer(el); });
+    });
+    /* deux boutons portent l'id « closeModalBtn » (Annuler du RACI et croix du suivi) : la croix du suivi ne recevait rien */
+    var croix = document.querySelector('#modalOverlay .lm-suivi-x');
+    if (croix) croix.addEventListener('click', function () { fermer(document.getElementById('modalOverlay')); });
+
+    /* ---------- 2. Ondes : au survol d'un lien ou d'un bouton (souris), et au clic (souris et doigt) ---------- */
+    var CIBLE = 'a[href], button:not([disabled]), [role="button"], .sbx-item, summary, label[for], .lm-cherche-item';
+    function teinte(el) {
+        var m = getComputedStyle(el).color.match(/\d+(\.\d+)?/g) || [15, 23, 42];
+        return 'rgba(' + m[0] + ',' + m[1] + ',' + m[2] + ',';
+    }
+    function onde(el, x, y, forte) {
+        var r = el.getBoundingClientRect();
+        if (!r.width || !r.height || r.width * r.height > window.innerWidth * window.innerHeight * .2) return;   /* pas sur les très grands blocs */
+        var cadre = document.createElement('span'), o = document.createElement('span');
+        cadre.className = 'lm-onde-cadre';
+        cadre.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border-radius:' + getComputedStyle(el).borderRadius;
+        var d = 2 * Math.hypot(Math.max(x - r.left, r.right - x), Math.max(y - r.top, r.bottom - y));
+        o.className = 'lm-onde' + (forte ? ' forte' : '');
+        o.style.cssText = 'left:' + (x - r.left - d / 2) + 'px;top:' + (y - r.top - d / 2) + 'px;width:' + d + 'px;height:' + d + 'px;background:' + teinte(el) + (forte ? '.24)' : '.14)');
+        cadre.appendChild(o); document.body.appendChild(cadre);
+        setTimeout(function () { cadre.remove(); }, 700);
+    }
+    document.addEventListener('pointerover', function (e) {
+        if (e.pointerType !== 'mouse') return;
+        var el = e.target.closest && e.target.closest(CIBLE); if (!el) return;
+        if (e.relatedTarget && el.contains(e.relatedTarget)) return;             /* seulement en entrant dans l'élément */
+        onde(el, e.clientX, e.clientY, false);
+    }, { passive: true });
+    document.addEventListener('pointerdown', function (e) {
+        var el = e.target.closest && e.target.closest(CIBLE); if (el) onde(el, e.clientX, e.clientY, true);
+    }, { passive: true });
+
+    /* ---------- 3. Largeurs écrites avec une virgule (« width: 45,50% » en français) : le navigateur les ignorait ---------- */
+    document.querySelectorAll('[style*="width"], [style*="height"]').forEach(function (el) {
+        var s = el.getAttribute('style') || '', m;
+        var re = /(width|height)\s*:\s*(-?\d+),(\d+)\s*%/g;
+        while ((m = re.exec(s))) el.style.setProperty(m[1], m[2] + '.' + m[3] + '%');
+    });
+
+    /* ---------- 4. Pastille des cartes Gestionnaires : même couleur et même mot que le baromètre ---------- */
+    function pastilles() {
+        document.querySelectorAll('.lm-gest-baro').forEach(function (b) {
+            var carte = b.closest('.group'), point = carte && carte.querySelector(':scope > .absolute.rounded-full'); if (!point) return;
+            var etat = b.querySelector('.lm-jauge-etat'), c = etat && etat.style.getPropertyValue('--c');
+            if (b.classList.contains('lm-gest-vide')) { point.style.setProperty('background-color', '#cbd5e1', 'important'); point.title = 'Aucun budget planifié'; }
+            else if (c) { point.style.setProperty('background-color', c, 'important'); point.title = etat.textContent; }
+        });
+    }
+    if (document.readyState === 'complete') setTimeout(pastilles, 300); else window.addEventListener('load', function () { setTimeout(pastilles, 300); });
+})();
+</script>
+<!-- ===================== PARCOURS UTILISATEUR (ajout) : visite guidée au premier passage, relançable depuis le menu du profil ===================== -->
+<div class="lm-tour" id="lmTour" hidden data-cle="lm-parcours-v1-{{ request.user.personnel.id|default:request.user.id|default:'0' }}" data-prenom="{{ request.user.personnel.prenom|default:request.user.personnel.nom|default:'' }}">
+    <div class="lm-tour-spot" aria-hidden="true"></div>
+    <div class="lm-tour-carte" role="dialog" aria-modal="true" aria-labelledby="lmTourTitre" aria-describedby="lmTourTexte">
+        <div class="lm-tour-haut">
+            <span class="lm-tour-ic" aria-hidden="true"><i class="fa-solid fa-compass"></i></span>
+            <span class="lm-tour-pas" id="lmTourPas"></span>
+            <button type="button" class="lm-tour-x" data-tour="passer" aria-label="Fermer la visite"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <h3 id="lmTourTitre"></h3>
+        <p id="lmTourTexte"></p>
+        <div class="lm-tour-points" aria-hidden="true"></div>
+        <div class="lm-tour-bas">
+            <button type="button" class="lm-tour-lien" data-tour="passer">Passer la visite</button>
+            <span class="lm-tour-nav">
+                <button type="button" class="lm-tour-btn sec" data-tour="prec">Précédent</button>
+                <button type="button" class="lm-tour-btn" data-tour="suiv">Suivant</button>
+            </span>
+        </div>
+    </div>
+</div>
+<style>
+    .lm-tour { position: fixed; inset: 0; z-index: 30000; }
+    .lm-tour[hidden] { display: none; }
+    .lm-tour::before { content: ""; position: absolute; inset: 0; }                       /* bloque les clics sur la page */
+    .lm-tour-spot { position: fixed; border-radius: 18px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .58), 0 0 0 3px var(--lm-acc, #4361ee);
+        transition: left .35s cubic-bezier(.22, 1, .36, 1), top .35s cubic-bezier(.22, 1, .36, 1), width .35s cubic-bezier(.22, 1, .36, 1), height .35s cubic-bezier(.22, 1, .36, 1); }
+    .lm-tour.centre .lm-tour-spot { left: 50% !important; top: 50% !important; width: 0 !important; height: 0 !important; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .58); }
+    .lm-tour-carte { position: fixed; width: min(360px, calc(100vw - 24px)); padding: 18px 18px 14px; border-radius: 20px; background: #fff; color: #0f172a;
+        box-shadow: 0 30px 70px -20px rgba(15, 23, 42, .55); transition: left .35s cubic-bezier(.22, 1, .36, 1), top .35s cubic-bezier(.22, 1, .36, 1); }
+    .lm-tour.centre .lm-tour-carte { width: min(440px, calc(100vw - 24px)); padding: 24px 24px 18px; }
+    .lm-tour-haut { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .lm-tour-ic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--lm-dom, #1e293b); color: var(--nav-ink, #fff); font-size: 14px; }
+    .lm-tour-pas { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; }
+    .lm-tour-x { margin-left: auto; width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: #94a3b8; cursor: pointer; }
+    .lm-tour-x:hover { background: #f1f5f9; color: #0f172a; }
+    .lm-tour-carte h3 { margin: 0 0 6px; font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; }
+    .lm-tour.centre .lm-tour-carte h3 { font-size: 21px; }
+    .lm-tour-carte p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #475569; }
+    .lm-tour-carte p kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 6px; background: #f1f5f9; border: 1px solid #e2e8f0; border-bottom-width: 2px; }
+    .lm-tour-points { display: flex; gap: 5px; margin: 14px 0 12px; }
+    .lm-tour-points i { height: 4px; flex: 1; border-radius: 99px; background: #e2e8f0; transition: background-color .3s; }
+    .lm-tour-points i.fait { background: var(--lm-dom, #1e293b); }
+    .lm-tour-bas { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .lm-tour-lien { border: 0; background: none; padding: 6px 0; font-size: 12.5px; font-weight: 600; color: #64748b; cursor: pointer; }
+    .lm-tour-lien:hover { color: #0f172a; text-decoration: underline; }
+    .lm-tour-nav { display: flex; gap: 8px; }
+    .lm-tour-btn { height: 38px; padding: 0 16px; border-radius: 999px; border: 0; cursor: pointer; font-size: 13px; font-weight: 700;
+        background: var(--lm-dom, #1e293b); color: var(--nav-ink, #fff); }
+    .lm-tour-btn.sec { background: #f1f5f9; color: #334155; }
+    .lm-tour-btn[hidden] { display: none; }
+    .lm-tour button:focus-visible { outline: 2px solid var(--lm-acc, #4361ee); outline-offset: 2px; }
+    html.sbx-dark .lm-tour-carte { background: #181c25; color: #e5e7eb; }
+    html.sbx-dark .lm-tour-carte p { color: #cbd5e1; }
+    html.sbx-dark .lm-tour-btn.sec, html.sbx-dark .lm-tour-points i:not(.fait) { background: #262c3a; color: #e5e7eb; }
+    @media (prefers-reduced-motion: reduce) { .lm-tour-spot, .lm-tour-carte { transition: none; } }
+</style>
+<script>
+(function () {
+    var T = document.getElementById('lmTour'); if (!T || T.dataset.ok) return; T.dataset.ok = '1';
+    var spot = T.querySelector('.lm-tour-spot'), carte = T.querySelector('.lm-tour-carte'), CLE = T.dataset.cle, prenom = T.dataset.prenom;
+    var $ = function (q) { return document.querySelector(q); };
+    var ETAPES = [
+        { titre: 'Bienvenue' + (prenom ? ', ' + prenom : '') + ' !', texte: 'Voici OperaPlus, votre espace de suivi-évaluation. En une minute, découvrez où trouver chaque chose. Vous pourrez revoir cette visite à tout moment depuis le menu de votre profil.' },
+        { cible: '#iconSidebar', titre: 'Le rail de navigation', texte: 'Tous les modules sont ici : cadre logique, indicateurs, planification, collecte, ressources humaines… La page où vous êtes est mise en avant. Survolez une icône pour voir son nom.' },
+        { cible: '#lmChercheBtn', titre: 'Tout retrouver en un instant', texte: 'Cherchez une page, une opération, un indicateur ou une personne. Raccourci : <kbd>Ctrl</kbd> + <kbd>K</kbd>, ou la touche <kbd>/</kbd>.' },
+        { cible: '#page-content > nav .shadow-inner', titre: 'Vos responsabilités (RACI)', texte: 'R : ce que vous réalisez · A : ce que vous validez · C : où l\'on vous consulte · I : ce dont on vous informe. Cliquez sur une lettre pour voir la liste.' },
+        { cible: '#lmNotif', titre: 'Notifications', texte: 'Les retards et les actions qui vous attendent s\'affichent ici, avec un compteur.' },
+        { cible: function () { var a = $('a[href="/tache-archive/"]'); return a && a.closest('header'); }, titre: 'Vos chiffres clés', texte: 'Archivées, planifiées, en cours, validées, en retard : un clic sur une carte ouvre la liste correspondante.' },
+        { cible: '.lm-tdb', titre: 'Changer de tableau de bord', texte: 'Passez du suivi des processus au suivi technique ou financier en un clic. « Configuration du suivi » règle le périmètre affiché.' },
+        { cible: function () { var j = $('#chartdiv') || $('#chart_finance') || $('#chartdivs'); return j && (j.closest('.rounded-3xl') || j); }, titre: 'Les baromètres', texte: 'L\'aiguille montre le taux validé ; le repère montre le déclaré. L\'écart entre les deux, c\'est ce qui reste à valider.' },
+        { cible: function () { var b = $('.lm-gest-baro'); return b && b.closest('section'); }, titre: 'Chaque gestionnaire', texte: 'Un baromètre par gestionnaire, pour repérer d\'un coup d\'œil qui avance et qui a besoin d\'aide. « Accéder au suivi » ouvre son détail.' },
+        { cible: '#profileDropdownBtn', titre: 'Votre profil', texte: 'Votre compte, vos projets, les couleurs de l\'interface… et cette visite guidée, si vous voulez la revoir.' },
+        { titre: 'C\'est parti !', texte: 'Vous connaissez l\'essentiel. Bon suivi !', fin: true }
+    ];
+    var liste = [], i = 0, cible = null, retour = null;
+
+    function trouver(e) { var el = typeof e.cible === 'function' ? e.cible() : (e.cible ? $(e.cible) : null); return el; }
+    function montrable(el) { if (!el) return false; var r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden'; }
+
+    function placer() {
+        var vw = window.innerWidth, vh = window.innerHeight, cw = carte.offsetWidth, ch = carte.offsetHeight;
+        if (!cible) { carte.style.left = (vw - cw) / 2 + 'px'; carte.style.top = Math.max(12, (vh - ch) / 2) + 'px'; return; }
+        var r = cible.getBoundingClientRect(), m = 8;
+        var top = Math.max(r.top - m, 6), bas = Math.min(r.bottom + m, vh - 6);
+        spot.style.left = (r.left - m) + 'px'; spot.style.top = top + 'px'; spot.style.width = (r.width + 2 * m) + 'px'; spot.style.height = (bas - top) + 'px';
+        var x, y;
+        if (r.right + 16 + cw < vw && r.width < vw * .35) { x = r.right + 16; y = r.top; }                 /* à droite d'un élément étroit (rail) */
+        else if (bas + 14 + ch < vh) { x = r.left; y = bas + 14; }                                          /* dessous */
+        else if (top - 14 - ch > 0) { x = r.left; y = top - 14 - ch; }                                      /* dessus */
+        else { x = (vw - cw) / 2; y = vh - ch - 12; }
+        carte.style.left = Math.min(Math.max(12, x), vw - cw - 12) + 'px'; carte.style.top = Math.min(Math.max(12, y), vh - ch - 12) + 'px';
+    }
+    function montrer(n) {
+        i = Math.max(0, Math.min(n, liste.length - 1));
+        var e = liste[i];
+        cible = e.el || null;
+        T.classList.toggle('centre', !cible);
+        document.getElementById('lmTourTitre').textContent = e.titre;
+        document.getElementById('lmTourTexte').innerHTML = e.texte;
+        document.getElementById('lmTourPas').textContent = 'Étape ' + (i + 1) + ' sur ' + liste.length;
+        T.querySelector('.lm-tour-points').innerHTML = liste.map(function (_, k) { return '<i class="' + (k <= i ? 'fait' : '') + '"></i>'; }).join('');
+        T.querySelector('[data-tour="prec"]').hidden = i === 0;
+        var suiv = T.querySelector('[data-tour="suiv"]'); suiv.textContent = e.fin ? 'Commencer' : (i === 0 ? 'Démarrer la visite' : 'Suivant');
+        T.querySelector('.lm-tour-lien').hidden = !!e.fin;
+        if (cible) {
+            cible.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            placer(); setTimeout(placer, 380);
+        } else placer();
+        suiv.focus({ preventScroll: true });
+    }
+    function demarrer() {
+        liste = ETAPES.map(function (e) { var el = e.cible ? trouver(e) : null; return (!e.cible || montrable(el)) ? Object.assign({ el: el }, e) : null; }).filter(Boolean);
+        retour = document.activeElement;
+        T.hidden = false; document.documentElement.classList.add('lm-tour-ouvert');
+        montrer(0);
+    }
+    function terminer() {
+        T.hidden = true; document.documentElement.classList.remove('lm-tour-ouvert');
+        try { localStorage.setItem(CLE, new Date().toISOString()); } catch (e) {}
+        if (retour && retour.focus) retour.focus({ preventScroll: true });
+    }
+    T.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-tour]'); if (!b) return;
+        var a = b.dataset.tour;
+        if (a === 'passer') terminer();
+        else if (a === 'prec') montrer(i - 1);
+        else if (a === 'suiv') { if (liste[i].fin) terminer(); else montrer(i + 1); }
+    });
+    document.addEventListener('keydown', function (e) {
+        if (T.hidden) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); terminer(); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); if (liste[i].fin) terminer(); else montrer(i + 1); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); montrer(i - 1); }
+        else if (e.key === 'Tab') {                                         /* le focus reste dans la carte */
+            var f = [].filter.call(carte.querySelectorAll('button'), function (x) { return !x.hidden; });
+            var k = f.indexOf(document.activeElement); e.preventDefault();
+            f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+        }
+    }, true);
+    window.addEventListener('resize', function () { if (!T.hidden) placer(); });
+    document.addEventListener('scroll', function () { if (!T.hidden) placer(); }, true);
+
+    window.lmParcours = demarrer;                                           /* relance : bouton du menu du profil, recherche */
+    var relance = document.getElementById('lmParcoursRelancer');
+    if (relance) relance.addEventListener('click', function () { var m = document.getElementById('profileMenu'); if (m) m.classList.add('hidden'); demarrer(); });
+
+    /* premier passage sur ce navigateur : la visite démarre seule, après l'écran de chargement */
+    var dejaVu = true; try { dejaVu = !!localStorage.getItem(CLE); } catch (e) {}
+    if (!dejaVu) {
+        var go = function () { setTimeout(function () { if (T.hidden && !document.querySelector('.lm-chargement:not(.fin)')) demarrer(); else if (T.hidden) setTimeout(go, 600); }, 900); };
+        if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
+    }
+})();
+</script>
 </body>
 </html>

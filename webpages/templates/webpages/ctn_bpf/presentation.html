@@ -57,7 +57,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.8/dist/htmx.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+{# ← corrigé : three.js n'est chargé que si la page contient #canvas-wrapper (voir en bas de page) #}
 <script defer src="https://unpkg.com/topojson-client@3"></script>
 <script defer src="https://d3js.org/d3.v7.min.js"></script>
     <style>
@@ -1077,13 +1077,219 @@
     .op-stamp { display: none !important; }
     /* statistiques : chiffres plus fins, alignés */
     .op-stat strong, .op-stat b { font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+
+    /* ================= CORRECTIFS (ajout) ================= */
+    /* le bandeau d'annonces n'est plus dans la page : on ne lui réserve plus 40 px au-dessus de la navigation */
+    html:not(:has(#opAnn)) { --ann-h: 0px; }
+    /* menu Fonctionnalités : centré sous la barre, il ne sort plus de l'écran sur tablette */
+    @media (min-width: 768px) {
+        #nav-wrapper nav .group { position: static !important; }
+        #nav-wrapper nav .group > div.absolute { left: 50% !important; transform: translateX(-50%) !important; translate: none !important; }
+    }
+    /* menu mobile ouvert : le bouton d'assistance ne passe plus par-dessus */
+    body.overflow-hidden > .fixed.bottom-6.right-6 { display: none !important; }
+    /* mobile : le bandeau cookies laisse la place au bouton d'assistance */
+    /* bandeau cookies : jamais par-dessus le menu mobile ; compact sur téléphone */
+    body.overflow-hidden .op-cookie { display: none !important; }
+    @media (max-width: 600px) {
+        .op-cookie { bottom: 12px; padding: 12px 14px; gap: 10px; font-size: 12px; line-height: 1.45; border-radius: 14px; }
+        .op-cookie i.fa-cookie-bite { font-size: 16px; }
+        .op-cookie button { margin-top: 8px; padding: 7px 12px; font-size: 12px; }
+        body:has(#opCookie.on) > .fixed.bottom-6.right-6 { display: none !important; }   /* le bouton d'assistance revient dès « J'ai compris » */
+    }
+    /* mobile : zones tactiles d'au moins 44 px dans le menu */
+    @media (max-width: 767px) {
+        #mobile-fullscreen-menu a { min-height: 44px; }
+        #mobile-fullscreen-menu .mobile-link span small { white-space: normal; }
+        .op-sector button { height: 38px; }
+    }
+    /* ================= HÉROS PHOTO, ESPRIT ONG (ajout) =================
+       Photo plein cadre, voile encre pour la lisibilité, titre blanc, légende de photo.
+       Sélecteurs « #globe-3d-container.op-hero » : ils priment sur les réglages précédents du héros. */
+    #globe-3d-container.op-hero { position: relative; overflow: hidden; isolation: isolate; background: var(--ink) !important;
+        border-bottom: 0 !important; min-height: min(92vh, 880px); display: flex; align-items: center; padding-bottom: 72px !important; }
+    #globe-3d-container .op-hero-bg { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center 35%;
+        animation: opHeroZoom 18s ease-out both; }
+    @keyframes opHeroZoom { from { transform: scale(1.06); } to { transform: scale(1); } }
+    #globe-3d-container .op-hero-voile { position: absolute; inset: 0; z-index: -1;
+        background: linear-gradient(90deg, rgba(9, 18, 32, .92) 0%, rgba(9, 18, 32, .78) 38%, rgba(9, 18, 32, .35) 72%, rgba(9, 18, 32, .2) 100%),
+                    linear-gradient(0deg, rgba(9, 18, 32, .55) 0%, transparent 30%); }
+    #globe-3d-container .op-hero-grid { width: 100%; padding-bottom: 0 !important; }
+    #globe-3d-container.op-hero .op-kicker { color: #FDBA74 !important; } #globe-3d-container.op-hero .op-kicker::before { background: #FDBA74; }
+    #globe-3d-container.op-hero h1 { color: #fff !important; text-shadow: 0 2px 24px rgba(0, 0, 0, .25); }
+    #globe-3d-container.op-hero h1 .hl { color: #fff !important; box-shadow: inset 0 -.16em 0 rgba(234, 88, 12, .75) !important; }
+    #globe-3d-container.op-hero .op-lead { color: rgba(255, 255, 255, .86) !important; max-width: 560px; }
+    #globe-3d-container.op-hero .op-btn.ghost { background: rgba(255, 255, 255, .08) !important; color: #fff !important; border-color: rgba(255, 255, 255, .45) !important;
+        -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+    #globe-3d-container.op-hero .op-btn.ghost:hover { background: #fff !important; color: var(--ink) !important; border-color: #fff !important; }
+    #globe-3d-container.op-hero .op-trust { color: rgba(255, 255, 255, .82) !important; } #globe-3d-container.op-hero .op-trust i { color: #5EEAD4 !important; }
+    #globe-3d-container .op-sector span { color: rgba(255, 255, 255, .75); }
+    #globe-3d-container .op-sector button { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .35); color: #fff; }
+    #globe-3d-container .op-sector button:hover { border-color: #fff; }
+    #globe-3d-container .op-sector button.on { background: #fff; border-color: #fff; color: var(--ink); }
+    #globe-3d-container.op-hero .op-meal-pill { background: rgba(255, 255, 255, .1) !important; border-color: rgba(255, 255, 255, .3) !important; color: #fff !important; }
+    #globe-3d-container.op-hero .op-meal-pill b { color: #F4B860 !important; }
+    #globe-3d-container .op-plan { box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .6); border-color: rgba(255, 255, 255, .6); }
+    /* légende de la photo, comme sur les sites d'ONG */
+    .op-hero-credit { position: absolute; right: max(20px, calc((100vw - 1180px) / 2 + 20px)); bottom: 18px; z-index: 1; margin: 0;
+        display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .75); letter-spacing: .01em; }
+    .op-hero-credit i { font-size: 11px; opacity: .8; }
+    @media (max-width: 980px) {
+        #globe-3d-container.op-hero { min-height: 0; padding-bottom: 56px !important; }
+        #globe-3d-container .op-hero-voile { background: linear-gradient(180deg, rgba(9, 18, 32, .55) 0%, rgba(9, 18, 32, .72) 30%, rgba(9, 18, 32, .86) 60%, rgba(9, 18, 32, .94) 100%); }
+        #globe-3d-container .op-hero-bg { height: 70%; object-position: 70% center; }   /* la photo occupe le haut, là où on la voit */
+    }
+    @media (max-width: 600px) { .op-hero-credit { left: 20px; right: 20px; bottom: 14px; font-size: 11px; } }
+    @media (prefers-reduced-motion: reduce) { #globe-3d-container .op-hero-bg { animation: none; } }
+    /* ================= HÉROS : CARTE DU MONDE, UNE TEINTE PAR CONTINENT (ajout) =================
+       Aplat profond, carte monochrome dans la même teinte, typographie seule : pas de lueur, pas de verre, pas de dégradé décoratif. */
+    @property --fond { syntax: '<color>'; inherits: true; initial-value: #0F1B2D; }
+    #globe-3d-container.op-hero { --fond: #0F1B2D; background: var(--fond) !important; transition: --fond 2s ease; }
+    .op-hero-carte { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; display: block; }
+    .op-hero-carte .grat { fill: none; stroke: rgba(255, 255, 255, .045); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .op-hero-carte .pays { fill: rgba(255, 255, 255, .075); stroke: var(--fond); stroke-width: .7; vector-effect: non-scaling-stroke; transition: fill 1.2s ease; }
+    .op-hero-carte .pays.mb { fill: rgba(255, 255, 255, .14); }
+    .op-hero-carte .pays.on { fill: rgba(255, 255, 255, .2); }
+    .op-hero-carte .pays.on.mb { fill: rgba(255, 255, 255, .42); }
+    /* voile dans la teinte du fond, pour la lisibilité du texte */
+    #globe-3d-container .op-hero-voile { background: linear-gradient(90deg, var(--fond) 0%, color-mix(in srgb, var(--fond) 88%, transparent) 32%, transparent 62%) !important; }
+    @media (max-width: 980px) {
+        #globe-3d-container .op-hero-voile { background: linear-gradient(180deg, color-mix(in srgb, var(--fond) 30%, transparent) 0%, color-mix(in srgb, var(--fond) 92%, transparent) 40%, var(--fond) 100%) !important; }
+    }
+    /* typographie et éléments : sobres */
+    #globe-3d-container.op-hero { padding-bottom: 110px !important; }
+    #globe-3d-container.op-hero h1 { text-shadow: none !important; letter-spacing: -.035em !important; }
+    #globe-3d-container.op-hero h1 .hl { box-shadow: inset 0 -.09em 0 #EA580C !important; }
+    #globe-3d-container.op-hero .op-rotate { color: #fff !important; border-bottom: 2px solid rgba(255, 255, 255, .35) !important; padding-bottom: 0 !important; }
+    #globe-3d-container.op-hero .op-kicker { color: rgba(255, 255, 255, .72) !important; letter-spacing: .14em !important; font-weight: 700 !important; }
+    #globe-3d-container.op-hero .op-kicker::before { display: none; }
+    #globe-3d-container .op-meal-letters, #globe-3d-container .op-sector { display: none !important; }   /* pastilles colorées et choix du secteur : retirés du héros */
+    #globe-3d-container.op-hero .op-lead { color: rgba(255, 255, 255, .8) !important; font-size: 18px; }
+    #globe-3d-container.op-hero .op-btn { border-radius: 8px !important; height: 50px; }
+    #globe-3d-container.op-hero .op-btn.ghost { background: transparent !important; border: 1px solid rgba(255, 255, 255, .4) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+    #globe-3d-container.op-hero .op-btn.ghost:hover { background: #fff !important; color: var(--fond) !important; }
+    #globe-3d-container.op-hero .op-trust { gap: 0 !important; color: rgba(255, 255, 255, .7) !important; font-size: 13px; }
+    #globe-3d-container.op-hero .op-trust span + span::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, .45); margin: 0 14px; }
+    #globe-3d-container.op-hero .op-trust i { display: none; }
+    @media (max-width: 600px) { #globe-3d-container.op-hero .op-trust { gap: 6px 18px !important; } #globe-3d-container.op-hero .op-trust span + span::before { display: none; } }
+    #globe-3d-container.op-hero .op-meal-pill { background: none !important; border: 0 !important; padding: 0 !important; margin-top: 22px; gap: 8px; color: rgba(255, 255, 255, .78) !important; font-weight: 600; border-radius: 0 !important; }
+    #globe-3d-container.op-hero .op-meal-pill .ma { display: none; }
+    #globe-3d-container.op-hero .op-meal-pill b { color: #fff !important; }
+    #globe-3d-container.op-hero .op-meal-pill::after { content: "→"; transition: transform .2s; }
+    #globe-3d-container.op-hero .op-meal-pill:hover { color: #fff !important; } #globe-3d-container.op-hero .op-meal-pill:hover::after { transform: translateX(3px); }
+    /* index des continents, en bas du héros */
+    .op-carte-index { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; border-top: 1px solid rgba(255, 255, 255, .12); }
+    .op-carte-index .op-wrap { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px; }
+    .op-carte-info { font-size: 13px; color: rgba(255, 255, 255, .7); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .op-carte-btns { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+    .op-carte-btns::-webkit-scrollbar { display: none; }
+    .op-carte-btns button { position: relative; flex: none; height: 64px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .55); cursor: pointer; transition: color .3s; }
+    .op-carte-btns button:hover, .op-carte-btns button.on { color: #fff; }
+    .op-carte-btns button i { position: absolute; left: 12px; right: 12px; top: -1px; height: 2px; background: #fff; transform: scaleX(0); transform-origin: left; transition: transform .5s ease; }
+    .op-carte-btns button.on i { transform: scaleX(1); }
+    .op-carte-btns button:focus-visible { outline: 2px solid #fff; outline-offset: -6px; border-radius: 4px; }
+    @media (max-width: 980px) { .op-carte-info { display: none; } .op-carte-index .op-wrap { height: 52px; } .op-carte-btns button { height: 52px; padding: 0 10px; } }
+    @media (prefers-reduced-motion: reduce) { #globe-3d-container.op-hero { transition: none; } }
+    /* section « Planification en temps réel » (carte sortie du héros) */
+    .op-plan-wrap { display: grid; grid-template-columns: .85fr 1.15fr; gap: 56px; align-items: center; }
+    .op-plan-sec .op-plan { box-shadow: 0 30px 60px -40px rgba(15, 27, 45, .45); }
+    @media (max-width: 980px) { .op-plan-wrap { grid-template-columns: 1fr; gap: 28px; } }
+    /* =====================================================================
+       HARMONISATION AVEC LE HÉROS (ajout) — une encre, un accent orange, le vert seulement pour « fait / à jour »
+       Plus de pastilles multicolores, plus d'ombres portées, des bordures fines, un seul rayon.
+       ===================================================================== */
+    :root { --m-plan: #0F1B2D; --m-suivi: #EA580C; --m-eval: #C2410C; --m-app: #2A8A7D; --r-carte: 12px; }
+    /* titres de section : même ton que le héros */
+    .op-home .op-kicker { color: #6B7280 !important; letter-spacing: .14em !important; }
+    .op-home .op-kicker::before { display: none !important; }
+    .op-home .op-h2 { font-weight: 800 !important; }
+    .op-home .op-btn { border-radius: 8px !important; }
+    /* sections : blanc et papier en alternance, rythme régulier */
+    .op-home > section { padding-top: 88px !important; padding-bottom: 88px !important; border: 0 !important; }
+    .op-home > section.op-hero { padding-top: calc(var(--nav-h) + 70px) !important; padding-bottom: 110px !important; }
+    .op-home > section.op-stats { padding: 0 !important; }
+    .op-home > section.op-logos { padding: 28px 0 !important; border-top: 1px solid var(--line) !important; }
+    .op-home > section.op-demo { background: #fff; }
+    .op-home > section:has(#opVs), .op-home > section#fonctionnalites { background: var(--bg) !important; }
+    .op-home > section#faq { padding-top: 0 !important; background: #fff !important; }
+    .op-home > section#contact { background: #fff !important; }
+    @media (max-width: 600px) { .op-home > section { padding-top: 56px !important; padding-bottom: 56px !important; } }
+    /* chiffres : sans tiret orange, chiffres encre */
+    .op-stat::before { display: none !important; }
+    .op-stats { border-bottom: 1px solid var(--line) !important; }
+    .op-stats .op-stats-note i { animation: none !important; }
+
+    /* ---- démonstration en onglets ---- */
+    .op-demo-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px 40px; margin-bottom: 34px; }
+    .op-demo-tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--line); }
+    .op-demo-tabs button { position: relative; height: 44px; padding: 0 16px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: #6B7280; cursor: pointer; }
+    .op-demo-tabs button::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: -1px; height: 2px; background: var(--ink); transform: scaleX(0); transition: transform .3s ease; }
+    .op-demo-tabs button[aria-selected="true"] { color: var(--ink); } .op-demo-tabs button[aria-selected="true"]::after { transform: scaleX(1); }
+    .op-demo-tabs button:hover { color: var(--ink); }
+    .op-demo-pane[hidden] { display: none !important; }
+    .op-demo-pane > section { padding: 0 !important; background: none !important; border: 0 !important; }
+    .op-demo-pane .op-dev-head { margin-bottom: 26px !important; }
+    .op-demo-pane .op-dev-head h2, .op-demo-pane .op-plan-sec .op-h2 { font-size: clamp(22px, 2.2vw, 28px) !important; }
+    .op-demo-pane .op-dev-head .op-kicker, .op-demo-pane .op-plan-sec .op-kicker { display: none !important; }   /* l'onglet dit déjà de quoi il s'agit */
+    #showcase-operaplus h2, #showcase-operaplus .op-kicker { display: none !important; }                    /* le titre de la vidéo : l'onglet le remplace (les 3 vidéos restent au choix) */
+    @media (max-width: 980px) { .op-demo-tabs { overflow-x: auto; flex-wrap: nowrap; width: 100%; scrollbar-width: none; } .op-demo-tabs button { flex: none; } }
+
+    /* ---- cartes de démonstration : un seul langage ---- */
+    .op-plan, .op-desk, .op-lf, .op-rv, .op-card, .op-dk div, .op-quote, .op-vs, .op-mods, .op-deal, .op-role-ui { border-radius: var(--r-carte) !important; box-shadow: none !important; }
+    .op-plan, .op-desk, .op-lf, .op-rv { border: 1px solid var(--line) !important; }
+    .op-plan-sec .op-plan, #globe-3d-container .op-plan { box-shadow: none !important; }
+    /* avatars et rôles : gris neutre, plus d'arc-en-ciel */
+    .op-home .av, .op-team span i, .op-ghost i { background: #E7E3DA !important; color: var(--ink) !important; }
+    .op-raci-slots .sl { --c: var(--ink) !important; background: #fff !important; border-color: var(--line) !important; }
+    .op-raci-slots .sl em { background: var(--ink) !important; }
+    .op-raci-slots .sl.hover { border-color: var(--acc) !important; }
+    .op-raci-slots .sl.empty em { background: #D6D1C6 !important; }
+    .op-team span { border-color: var(--line) !important; }
+    /* Gantt : barres encre, vert = terminé, orange = retard */
+    .op-g-row .bar { background: #ECE8DF !important; border-radius: 4px !important; }
+    .op-g-row .bar i { border-radius: 4px !important; }
+    .op-g-row.sel { background: #F7F5F0 !important; }
+    .op-plan-toast { border-radius: 8px !important; }
+    /* téléphone et ordinateur : étapes et indicateurs sans couleurs décoratives */
+    .op-dev-steps li { --c: var(--ink) !important; border-radius: 6px !important; }
+    .op-dk div { --c: transparent !important; } .op-dk div::before { display: none !important; }
+    .op-hb i::after { background: #B8B2A6 !important; } .op-hb div.hit i::after { background: var(--acc) !important; }
+    .op-phone { border-radius: 36px !important; }
+    /* cadre logique : niveaux par la typographie, pas par la couleur */
+    .op-lf-tree button, .op-lf-d, .op-lf-ind div, .op-lf-d .lv { --c: var(--ink) !important; }
+    .op-lf-tree button { border-radius: 8px !important; }
+    .op-lf-tree button.on { background: #F7F5F0 !important; border-color: var(--ink) !important; }
+    .op-lf-ind .bar i { background: var(--ink) !important; }
+    /* redevabilité : colonnes neutres, la plainte en cours en orange */
+    .op-rv-cols > div { background: #F7F5F0 !important; border-radius: 8px !important; }
+    .op-rv-cols h5 i { --c: #B8B2A6 !important; }
+    .tk { border-radius: 6px !important; }
+    .tk.live { --c: var(--acc) !important; box-shadow: none !important; }
+    /* modules : survol discret (plus de remplissage qui monte, plus d'icône qui tourne) */
+    .op-mod::before { display: none !important; }
+    .op-mod:hover h3, .op-mod:hover a { color: var(--ink) !important; } .op-mod:hover p { color: var(--muted) !important; }
+    .op-mod:hover .tag { background: var(--bg) !important; color: var(--muted) !important; }
+    .op-mod i, .op-mod:hover i { transform: none !important; color: var(--ink) !important; font-size: 20px !important; }
+    .op-mod:hover { background: #fff !important; }
+    .op-mod .tag { display: none !important; }
+    /* avant / avec : sobre */
+    .op-vs .avec li i { color: #9FD8CE !important; }
+    /* communauté : sans carte penchée ni pastilles dorées */
+    .op-comm-perks li i { background: rgba(255, 255, 255, .08) !important; color: #F4B860 !important; border-radius: 6px !important; }
+    .op-card-m li i { border-radius: 6px !important; }
+    .op-card-m li:hover { transform: none !important; }
+    .op-dev-head h2 span, .op-dev-head h2 em { color: inherit !important; }
+    .op-card-m li i[style] { background: #0E3B35 !important; }
+    .op-card-m-stats div { border-radius: 8px !important; }
+    /* apparition au défilement : un simple fondu */
+    .op-in { transform: none !important; }
 </style>
 </head>
 <body class="font-sans antialiased text-gray-200 bg-slate-100 overflow-x-hidden" id="body-root">
 {# ===== Adresse du site MEAL Afrique : à renseigner UNE fois ici (remplacez "#") ===== #}
-{% firstof meal_afrique_url "#" as MEAL_AFRIQUE %}
+{% firstof meal_afrique_url "https://meal-afrique.operaplus.org" as MEAL_AFRIQUE %}{# ← corrigé : plus de lien vide si la vue ne fournit rien #}
 {# ===== Adresse de votre documentation (remplacez "#") ===== #}
-{% firstof documentation_url "#" as DOC_URL %}
+{% firstof documentation_url "/#faq" as DOC_URL %}
 
    
 
@@ -1091,23 +1297,7 @@
 
 <!-- ================= ANNONCES MEAL AFRIQUE (ajout) : bandeau défilant au-dessus de la navigation ================= -->
 {% meal_afrique_actus 6 as ann_actus %}
-<div class="op-ann" id="opAnn" role="region" aria-label="Débats de la communauté MEAL Afrique">
-    <a class="op-ann-l" href="{{ MEAL_AFRIQUE }}" rel="noopener"><i aria-hidden="true">MA</i><span>Débats MEAL Afrique</span></a>
-    <div class="op-ann-v" id="opAnnV">
-        <div class="op-ann-t" id="opAnnT">
-            {# débats publiés sur MEAL Afrique (flux) : seuls ceux de la rubrique « Débats » sont gardés, voir le script #}
-            {% for a in ann_actus %}<a class="op-ann-i op-ann-rss" href="{{ a.lien }}" rel="noopener" target="_blank"><em data-k="{{ a.categorie|lower }}">Débat</em>{{ a.titre }}{% if a.date %}<time>{{ a.date }}</time>{% endif %}<span class="op-ann-go">Participer</span></a>{% endfor %}
-            {# sujets de débat proposés tant qu'aucun débat n'arrive par le flux #}
-            <a class="op-ann-i op-ann-fb" href="{{ MEAL_AFRIQUE }}" rel="noopener"><em data-k="debat">Débat</em>Faut-il des indicateurs communs à tous les projets d'une même zone ?<span class="op-ann-go">Donner mon avis</span></a>
-            <a class="op-ann-i op-ann-fb" href="{{ MEAL_AFRIQUE }}" rel="noopener"><em data-k="debat">Débat</em>Comment rendre la redevabilité vraiment utile aux bénéficiaires ?<span class="op-ann-go">Donner mon avis</span></a>
-            <a class="op-ann-i op-ann-fb" href="{{ MEAL_AFRIQUE }}" rel="noopener"><em data-k="debat">Débat</em>Collecte mobile hors-ligne : quelles leçons du terrain ?<span class="op-ann-go">Donner mon avis</span></a>
-            <a class="op-ann-i op-ann-fb" href="{{ MEAL_AFRIQUE }}" rel="noopener"><em data-k="debat">Débat</em>Cible non atteinte : comment en rendre compte au bailleur ?<span class="op-ann-go">Donner mon avis</span></a>
-            <a class="op-ann-i op-ann-fb" href="{{ MEAL_AFRIQUE }}" rel="noopener"><em data-k="debat">Débat</em>Partager ses échecs : la vraie clé de l'apprentissage ?<span class="op-ann-go">Donner mon avis</span></a>
-        </div>
-    </div>
-    <a class="op-ann-all" href="{{ MEAL_AFRIQUE }}" rel="noopener">Tous les débats</a>
-    <button type="button" class="op-ann-x" id="opAnnX" aria-label="Masquer les annonces"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-</div>
+
 <header id="main-header" class=" backdrop-blur-md fixed top-4 left-0 right-0 z-50 transition-all duration-700 px-4 flex flex-col items-center">
     <div id="nav-wrapper" class="w-full max-w-6xl flex items-center justify-between transition-all duration-500 ease-out px-4 sm:px-6 py-3 rounded-2xl bg-white border border-slate-200 shadow-xl shadow-slate-200/50 relative">
      <a href="/" class="flex items-center gap-x-3 cursor-pointer group">
@@ -1132,7 +1322,7 @@
                         <span class="op-mm-h" style="--c:var(--m-suivi)"><b>S</b>Suivre</span>
                         <span class="op-mm-h" style="--c:var(--m-eval)"><b>É</b>Évaluer · rendre compte</span>
                         <span class="op-mm-h" style="--c:var(--m-app)"><b>A</b>Apprendre</span>
-                        <a href="#" class="flex gap-x-3 p-3 rounded-xl hover:bg-orange-50 transition-all group/item op-feat op-feat-orig" data-feat="collecte">
+                        <a href="/fonctionnalites/collecte-terrain/" class="flex gap-x-3 p-3 rounded-xl hover:bg-orange-50 transition-all group/item op-feat op-feat-orig" data-feat="collecte">
                             <span class="op-feat-ill" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="14" y="6" width="20" height="36" rx="4" class="s"/><rect x="18" y="13" width="12" height="3" rx="1.5" class="f a1"/><rect x="18" y="19" width="9" height="3" rx="1.5" class="f a2"/><rect x="18" y="25" width="12" height="3" rx="1.5" class="f a3"/><path d="M38 14v8m-3-3 3 3 3-3" class="s up"/></svg></span>
                             <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
                                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V10.12" /></svg>
@@ -1205,32 +1395,33 @@
     <div class="flex flex-col gap-y-4 text-left max-w-md mx-auto w-full">
         <span class="text-xs font-bold uppercase tracking-widest text-orange-500 border-b border-orange-900/30 pb-3">Navigation Écosystème</span>
         
-        <a href="#" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
+        <a href="/fonctionnalites/collecte-terrain/" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
             <div class="p-2 bg-orange-950/50 rounded-lg text-orange-400"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V10.12" /></svg></div>
             <span>Collecte terrain<small>Saisie hors-ligne et synchronisation</small></span>
         </a>
-        <a href="#" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
+        <a href="/fonctionnalites/indicateurs/" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
             <div class="p-2 bg-orange-950/50 rounded-lg text-orange-400"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z" /></svg></div>
             <span>Indicateurs & Suivi<small>Cibles, réalisations et tableaux de bord</small></span>
         </a>
-        <a href="#" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
+        <a href="/fonctionnalites/archives-apprentissage/" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
             <div class="p-2 bg-orange-950/50 rounded-lg text-orange-400"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 1 1 7.072 0l-.548.547A3.374 3.374 0 0 0 14 18.469V19a2 2 0 1 1-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg></div>
             <span>Apprentissage continu<small>Leçons apprises et archives</small></span>
         </a>
-        <a href="#" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
+        <a href="/fonctionnalites/redevabilite/" class="mobile-link flex items-center gap-x-4 text-lg font-bold text-white hover:text-orange-400 py-1.5 transition-colors">
             <div class="p-2 bg-orange-950/50 rounded-lg text-orange-400"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" /></svg></div>
             <span>Redevabilité automatisée<small>Plaintes, retours et rapports</small></span>
         </a>
 
         <div class="flex flex-col gap-y-1 mt-2 pt-4 border-t border-zinc-800">
-            <a href="#" class="text-sm font-semibold text-slate-300 hover:text-white py-2">À Propos</a>
-            <a href="#" class="text-sm font-semibold text-slate-300 hover:text-white py-2">Tarifs</a>
+            <a href="/a-propos/" class="text-sm font-semibold text-slate-300 hover:text-white py-2">À Propos</a>
+            <a href="/annonces/" class="text-sm font-semibold text-slate-300 hover:text-white py-2">Annonces</a>{# ← ajout : absent du menu mobile #}
+            <a href="/packages/" class="text-sm font-semibold text-slate-300 hover:text-white py-2">Tarifs</a>
             <a href="{{ MEAL_AFRIQUE }}" class="op-nav-meal m" rel="noopener"><i aria-hidden="true">MA</i>Communauté MEAL Afrique</a>
         </div>
 
         <div class="mobile-link flex flex-col gap-y-3 mt-4 pt-4 border-t border-orange-900/40">
-            <a href="#" class="w-full text-center rounded-xl bg-orange-600 py-3 text-sm font-bold uppercase tracking-wider text-white shadow-lg shadow-orange-600/20">Accès Démo Gratuit</a>
-            <a href="#" class="w-full text-center py-3 text-sm font-semibold text-slate-400 border border-orange-900/30 rounded-xl bg-zinc-900/50">Espace Client</a>
+            <a href="/demos/" class="w-full text-center rounded-xl bg-orange-600 py-3 text-sm font-bold uppercase tracking-wider text-white shadow-lg shadow-orange-600/20">Accès Démo Gratuit</a>
+            <a href="/log_account/" class="w-full text-center py-3 text-sm font-semibold text-slate-400 border border-orange-900/30 rounded-xl bg-zinc-900/50">Espace Client</a>
         </div>
     </div>
 </div>
@@ -1246,6 +1437,9 @@
 
 <!-- ================= HÉROS ================= -->
 <section class="op-hero" id="globe-3d-container">
+    {# ← ajout : carte du monde animée, qui passe d'un continent à l'autre (d3 + topojson, déjà chargés par la page) #}
+    <svg class="op-hero-carte" id="opCarte" aria-hidden="true" focusable="false"></svg>
+    <div class="op-hero-voile" aria-hidden="true"></div>
     <div class="op-wrap op-hero-grid">
         <div>
             <span class="op-kicker"><span class="op-meal-letters" aria-hidden="true"><i style="background:#2B3A67">M</i><i style="background:#C98A1B">E</i><i style="background:#EA580C">A</i><i style="background:#2A8A7D">L</i></span>Plateforme MEAL intégrée</span>
@@ -1297,52 +1491,12 @@
                 </div>
             </div>
         </div>
-        <!-- ===== Planification en temps réel (ajout) : Gantt + matrice RACI manipulée ===== -->
-        <div class="op-plan op-in" id="opPlan" aria-label="Aperçu de la planification dans OperaPlus">
-            <div class="op-plan-h">
-                <div><small>Planification · semaine 47</small><b id="opPlProj">Projet Éducation · Extrême-Nord</b></div>
-                <div class="op-plan-k"><span>Avancement</span><b id="opPlAv">58 %</b></div>
-            </div>
-            <div class="op-gantt" id="opGantt">
-                <div class="op-g-weeks"><span></span><div><i>S44</i><i>S45</i><i>S46</i><i>S47</i><i>S48</i><i>S49</i></div></div>
-                <div class="op-g-body">
-                    <div class="op-g-today" style="--x:3.2"><em>Aujourd'hui</em></div>
-                    <div class="op-g-row" data-i="0"><span class="nm"><i class="av" style="--c:#2B3A67">AN</i>Recrutement relais</span><div class="tl"><div class="bar done" style="--s:0;--d:2;--p:100"><i></i><b>100 %</b></div></div></div>
-                    <div class="op-g-row" data-i="1"><span class="nm"><i class="av" style="--c:#2A8A7D">JF</i>Achat des kits</span><div class="tl"><div class="bar" id="opBarAchat" style="--s:1;--d:2;--p:80"><i></i><b>80 %</b></div></div></div>
-                    <div class="op-g-row" data-i="2"><span class="nm"><i class="av" style="--c:#C98A1B">ME</i>Distribution des kits</span><div class="tl"><div class="bar" id="opBarDist" style="--s:2;--d:3;--p:30"><i></i><b>30 %</b></div></div></div>
-                    <div class="op-g-row" data-i="3"><span class="nm"><i class="av" style="--c:#2B3A67">AN</i>Suivi terrain</span><div class="tl"><div class="bar zero" id="opBarSuivi" style="--s:3.6;--d:1.6;--p:0"><i></i><b>À venir</b></div></div></div>
-                    <div class="op-g-row" data-i="4"><span class="nm"><i class="av" style="--c:#EA580C">PM</i>Rapport bailleur</span><div class="tl"><div class="ms" style="--s:5.4"><i></i><b id="opMs">J-12</b></div></div></div>
-                </div>
-            </div>
-            <div class="op-raci">
-                <div class="op-raci-h"><b>Matrice RACI</b><span id="opRaciAct">Distribution des kits</span></div>
-                <div class="op-raci-slots" id="opSlots">
-                    <div class="sl" data-r="R" style="--c:#2B3A67"><em>R</em><span><small>Responsable</small><b>Marie E.</b></span></div>
-                    <div class="sl empty" data-r="A" style="--c:#EA580C"><em>A</em><span><small>Approbateur</small><b>Glisser un membre</b></span></div>
-                    <div class="sl" data-r="C" style="--c:#2A8A7D"><em>C</em><span><small>Consulté</small><b>Jean F.</b></span></div>
-                    <div class="sl empty" data-r="I" style="--c:#64748B"><em>I</em><span><small>Informé</small><b>Glisser un membre</b></span></div>
-                </div>
-                <div class="op-team" id="opTeam"><small>Équipe</small>
-                    <span data-n="Paul M." style="--c:#EA580C"><i>PM</i>Paul M.</span><span data-n="Aïcha N." style="--c:#2B3A67"><i>AN</i>Aïcha N.</span><span data-n="Bailleur" style="--c:#64748B"><i>BL</i>Bailleur</span>
-                </div>
-            </div>
-            <div class="op-plan-toast" id="opPlToast" role="status"></div>
-            <svg class="op-cursor" id="opCursor" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2l13 7-6 1.6L7.4 17z" fill="#0F1B2D" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
-        </div>
     </div>
     <div class="op-frise" role="presentation"></div>
-</section>
-
-<!-- ================= PARTENAIRES (uniquement ceux qui ont donné leur accord, voir l'admin) ================= -->
-{% vitrine_partenaires as partenaires %}
-{% if partenaires %}
-<section class="op-logos" aria-label="Ils utilisent OperaPlus">
-    <div class="op-wrap">
-        <p>Ils pilotent leurs projets avec OperaPlus</p>
-        <ul>{% for p in partenaires %}<li>{% if p.site %}<a href="{{ p.site }}" rel="noopener nofollow" target="_blank">{% endif %}<img src="{{ p.logo.url }}" alt="{{ p.nom }}" loading="lazy" decoding="async" width="150" height="34">{% if p.site %}</a>{% endif %}</li>{% endfor %}</ul>
+    <div class="op-carte-index" id="opCarteIndex" role="group" aria-label="Continents">
+        <div class="op-wrap"><span class="op-carte-info" id="opCarteInfo" aria-live="polite">Présents sur tous les continents</span><span class="op-carte-btns" id="opCarteBtns"></span></div>
     </div>
 </section>
-{% endif %}
 
 <!-- ================= CHIFFRES (dynamiques, agrégés, mis en cache — voir templatetags/opera_stats.py) ================= -->
 {% opera_stats as st %}
@@ -1365,6 +1519,32 @@
 </section>
 
 
+<!-- ================= PARTENAIRES (uniquement ceux qui ont donné leur accord, voir l'admin) ================= -->
+{% vitrine_partenaires as partenaires %}
+{% if partenaires %}
+<section class="op-logos" aria-label="Ils utilisent OperaPlus">
+    <div class="op-wrap">
+        <p>Ils pilotent leurs projets avec OperaPlus</p>
+        <ul>{% for p in partenaires %}<li>{% if p.site %}<a href="{{ p.site }}" rel="noopener nofollow" target="_blank">{% endif %}<img src="{{ p.logo.url }}" alt="{{ p.nom }}" loading="lazy" decoding="async" width="150" height="34">{% if p.site %}</a>{% endif %}</li>{% endfor %}</ul>
+    </div>
+</section>
+{% endif %}
+
+<!-- ================= DÉMONSTRATION (ajout) : une seule section, quatre démonstrations en onglets ================= -->
+<section class="op-demo" id="demonstration" aria-labelledby="titreDemo">
+    <div class="op-wrap op-demo-head">
+        <div>
+            <span class="op-kicker">Démonstration</span>
+            <h2 class="op-h2" id="titreDemo">Le cycle MEAL, tel qu'il se vit dans OperaPlus.</h2>
+        </div>
+        <div class="op-demo-tabs" role="tablist" aria-label="Démonstrations">
+            <button type="button" role="tab" id="demo-collecte-tab" aria-controls="demo-collecte" aria-selected="true">Collecte et analyse</button>
+            <button type="button" role="tab" id="demo-planification-tab" aria-controls="demo-planification" aria-selected="false" tabindex="-1">Planification</button>
+            <button type="button" role="tab" id="demo-cadre-tab" aria-controls="demo-cadre" aria-selected="false" tabindex="-1">Cadre logique et redevabilité</button>
+            <button type="button" role="tab" id="demo-video-tab" aria-controls="demo-video" aria-selected="false" tabindex="-1">Vidéo</button>
+        </div>
+    </div>
+<div class="op-demo-pane" id="demo-collecte" role="tabpanel" aria-labelledby="demo-collecte-tab">
 <!-- ================= MOBILE + ORDINATEUR (ajout) : la fiche saisie sur le terrain arrive dans l'analyse ================= -->
 <section class="op-dev" id="acces" aria-labelledby="titreAcces">
     <div class="op-wrap">
@@ -1426,11 +1606,54 @@
         </div>
     </div>
 </section>
-<div class="op-band" aria-hidden="true"><div class="op-band-track">
-    <span>Collecte hors-ligne</span><span>Cadre logique</span><span>Rôles RACI</span><span>Calcul des indicateurs</span><span>Import Excel &amp; CSV</span><span>Tableaux de bord</span><span>Plaintes &amp; retours</span><span>Exports PDF</span>
-    <span>Collecte hors-ligne</span><span>Cadre logique</span><span>Rôles RACI</span><span>Calcul des indicateurs</span><span>Import Excel &amp; CSV</span><span>Tableaux de bord</span><span>Plaintes &amp; retours</span><span>Exports PDF</span>
-</div></div>
+</div>
+<div class="op-demo-pane" id="demo-planification" role="tabpanel" aria-labelledby="demo-planification-tab" hidden>
+<!-- ================= PLANIFICATION EN TEMPS RÉEL (déplacée hors du héros : la carte du monde y est visible) ================= -->
+<section class="op-sec op-plan-sec" id="planification-demo" aria-labelledby="titrePlanDemo">
+    <div class="op-wrap op-plan-wrap">
+        <div class="op-in">
+            <span class="op-kicker">Planification en temps réel</span>
+            <h2 class="op-h2" id="titrePlanDemo">Les retards se voient avant le rapport.</h2>
+            <p class="op-lead">Gantt, échéances et rôles RACI au même endroit : chaque changement est notifié aux bonnes personnes, au bon moment.</p>
+            <div class="op-sector small" role="group" aria-label="Secteur de l'exemple" style="margin-top:22px"><button type="button" data-s="edu" class="on">Éducation</button><button type="button" data-s="sante">Santé</button><button type="button" data-s="eau">Eau</button><button type="button" data-s="agri">Agriculture</button></div>
+        </div>
+        <!-- ===== Planification en temps réel (ajout) : Gantt + matrice RACI manipulée ===== -->
+        <div class="op-plan op-in" id="opPlan" aria-label="Aperçu de la planification dans OperaPlus">
+            <div class="op-plan-h">
+                <div><small>Planification · semaine 47</small><b id="opPlProj">Projet Éducation · Extrême-Nord</b></div>
+                <div class="op-plan-k"><span>Avancement</span><b id="opPlAv">58 %</b></div>
+            </div>
+            <div class="op-gantt" id="opGantt">
+                <div class="op-g-weeks"><span></span><div><i>S44</i><i>S45</i><i>S46</i><i>S47</i><i>S48</i><i>S49</i></div></div>
+                <div class="op-g-body">
+                    <div class="op-g-today" style="--x:3.2"><em>Aujourd'hui</em></div>
+                    <div class="op-g-row" data-i="0"><span class="nm"><i class="av" style="--c:#2B3A67">AN</i>Recrutement relais</span><div class="tl"><div class="bar done" style="--s:0;--d:2;--p:100"><i></i><b>100 %</b></div></div></div>
+                    <div class="op-g-row" data-i="1"><span class="nm"><i class="av" style="--c:#2A8A7D">JF</i>Achat des kits</span><div class="tl"><div class="bar" id="opBarAchat" style="--s:1;--d:2;--p:80"><i></i><b>80 %</b></div></div></div>
+                    <div class="op-g-row" data-i="2"><span class="nm"><i class="av" style="--c:#C98A1B">ME</i>Distribution des kits</span><div class="tl"><div class="bar" id="opBarDist" style="--s:2;--d:3;--p:30"><i></i><b>30 %</b></div></div></div>
+                    <div class="op-g-row" data-i="3"><span class="nm"><i class="av" style="--c:#2B3A67">AN</i>Suivi terrain</span><div class="tl"><div class="bar zero" id="opBarSuivi" style="--s:3.6;--d:1.6;--p:0"><i></i><b>À venir</b></div></div></div>
+                    <div class="op-g-row" data-i="4"><span class="nm"><i class="av" style="--c:#EA580C">PM</i>Rapport bailleur</span><div class="tl"><div class="ms" style="--s:5.4"><i></i><b id="opMs">J-12</b></div></div></div>
+                </div>
+            </div>
+            <div class="op-raci">
+                <div class="op-raci-h"><b>Matrice RACI</b><span id="opRaciAct">Distribution des kits</span></div>
+                <div class="op-raci-slots" id="opSlots">
+                    <div class="sl" data-r="R" style="--c:#2B3A67"><em>R</em><span><small>Responsable</small><b>Marie E.</b></span></div>
+                    <div class="sl empty" data-r="A" style="--c:#EA580C"><em>A</em><span><small>Approbateur</small><b>Glisser un membre</b></span></div>
+                    <div class="sl" data-r="C" style="--c:#2A8A7D"><em>C</em><span><small>Consulté</small><b>Jean F.</b></span></div>
+                    <div class="sl empty" data-r="I" style="--c:#64748B"><em>I</em><span><small>Informé</small><b>Glisser un membre</b></span></div>
+                </div>
+                <div class="op-team" id="opTeam"><small>Équipe</small>
+                    <span data-n="Paul M." style="--c:#EA580C"><i>PM</i>Paul M.</span><span data-n="Aïcha N." style="--c:#2B3A67"><i>AN</i>Aïcha N.</span><span data-n="Bailleur" style="--c:#64748B"><i>BL</i>Bailleur</span>
+                </div>
+            </div>
+            <div class="op-plan-toast" id="opPlToast" role="status"></div>
+            <svg class="op-cursor" id="opCursor" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2l13 7-6 1.6L7.4 17z" fill="#0F1B2D" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </div>
+    </div>
+</section>
 
+</div>
+<div class="op-demo-pane" id="demo-cadre" role="tabpanel" aria-labelledby="demo-cadre-tab" hidden>
 <!-- ================= LE MEAL, CONCRÈTEMENT (ajout) : cadre logique interactif + redevabilité en direct ================= -->
 <section class="op-mealx" id="cadre-logique" aria-labelledby="titreMealx">
     <div class="op-wrap">
@@ -1468,141 +1691,8 @@
     </div>
 </section>
 
-<!-- ================= UNE SOLUTION PAR PROFIL ================= -->
-<section class="op-sec">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in" style="margin-bottom:26px">
-            <div><span class="op-kicker">Pour chaque équipe</span><h2 class="op-h2">Chacun voit ce qui compte pour lui.</h2></div>
-        </div>
-        <div class="op-roles-tabs" id="opRoleTabs" role="tablist">
-            <button type="button" class="on" data-role="0"><i class="fa-solid fa-user-tie"></i>Chef de projet<span class="bar"></span></button>
-            <button type="button" data-role="1"><i class="fa-solid fa-chart-line"></i>Chargé·e S&amp;E<span class="bar"></span></button>
-            <button type="button" data-role="2"><i class="fa-solid fa-person-hiking"></i>Agent terrain<span class="bar"></span></button>
-            <button type="button" data-role="3"><i class="fa-solid fa-landmark"></i>Direction &amp; bailleurs<span class="bar"></span></button>
-        </div>
-
-        <div class="op-role on">
-            <div><h3>Gardez la main sur les échéances et les responsabilités.</h3>
-                <ul><li><i class="fa-solid fa-check"></i>Activités, échéances et rôles RACI au même endroit.</li>
-                    <li><i class="fa-solid fa-check"></i>Alertes automatiques dès qu'une tâche prend du retard.</li>
-                    <li><i class="fa-solid fa-check"></i>Tableau de bord physique, technique et financier.</li></ul>
-                <a href="/demos/" class="op-btn ghost">Voir une démo <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-role-ui">
-                <div class="op-row"><span class="ic acc"><i class="fa-regular fa-clock"></i></span><span>Rapport trimestriel<small>Responsable : équipe S&amp;E</small></span><b class="late">En retard · 2 j</b></div>
-                <div class="op-row"><span class="ic"><i class="fa-solid fa-list-check"></i></span><span>Distribution de kits<small>Approbateur : chef de projet</small></span><b>Dans 5 j</b></div>
-                <div class="op-row"><span class="ic ok"><i class="fa-solid fa-check"></i></span><span>Formation des relais<small>Terminée</small></span><b class="ok">Validé</b></div>
-            </div>
-        </div>
-        <div class="op-role">
-            <div><h3>Des indicateurs calculés, pas recopiés.</h3>
-                <ul><li><i class="fa-solid fa-check"></i>Cadre logique et indicateurs reliés aux formulaires.</li>
-                    <li><i class="fa-solid fa-check"></i>Calcul par période et par unité organisationnelle.</li>
-                    <li><i class="fa-solid fa-check"></i>Contrôle des anomalies avant chaque import.</li></ul>
-                <a href="/demos/" class="op-btn ghost">Voir une démo <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-role-ui">
-                <div class="op-row" style="display:block">Taux d'achèvement primaire<div class="op-prog"><i style="width:72%"></i></div><small>72 % · cible 80 %</small></div>
-                <div class="op-row" style="display:block">Ménages ayant accès à l'eau<div class="op-prog"><i style="width:58%;background:var(--acc)"></i></div><small>58 % · cible 75 %</small></div>
-                <div class="op-row" style="display:block">Plaintes traitées sous 15 jours<div class="op-prog"><i style="width:91%;background:var(--ok)"></i></div><small>91 % · cible 90 %</small></div>
-            </div>
-        </div>
-        <div class="op-role">
-            <div><h3>Collectez partout, même sans réseau.</h3>
-                <ul><li><i class="fa-solid fa-check"></i>Formulaires simples sur téléphone.</li>
-                    <li><i class="fa-solid fa-check"></i>Saisie hors-ligne, envoi automatique au retour du réseau.</li>
-                    <li><i class="fa-solid fa-check"></i>Import de fichiers Excel ou CSV en un clic.</li></ul>
-                <a href="/demos/" class="op-btn ghost">Voir une démo <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-role-ui">
-                <div class="op-row"><span class="ic"><i class="fa-solid fa-clipboard-list"></i></span><span>Questionnaire ménage<small>12 fiches en attente d'envoi</small></span><b>Hors-ligne</b></div>
-                <div class="op-row"><span class="ic ok"><i class="fa-solid fa-cloud-arrow-up"></i></span><span>Synchronisation<small>Réseau retrouvé</small></span><b class="ok">Envoyé</b></div>
-                <div class="op-row"><span class="ic acc"><i class="fa-solid fa-file-import"></i></span><span>Import registre.xlsx<small>3 anomalies à corriger</small></span><b class="late">À revoir</b></div>
-            </div>
-        </div>
-        <div class="op-role">
-            <div><h3>Une vue claire pour décider et rendre compte.</h3>
-                <ul><li><i class="fa-solid fa-check"></i>Synthèse de tous les projets et institutions rattachées.</li>
-                    <li><i class="fa-solid fa-check"></i>Rapports prêts à partager en PDF ou Excel.</li>
-                    <li><i class="fa-solid fa-check"></i>Suivi des plaintes et retours des bénéficiaires.</li></ul>
-                <a href="/packages/" class="op-btn ghost">Voir les offres <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-role-ui">
-                <div class="op-row"><span class="ic"><i class="fa-solid fa-folder-open"></i></span><span>Portefeuille<small>Tous les projets actifs</small></span><b>Vue d'ensemble</b></div>
-                <div class="op-row"><span class="ic acc"><i class="fa-solid fa-file-pdf"></i></span><span>Rapport annuel<small>Généré automatiquement</small></span><b>PDF</b></div>
-                <div class="op-row"><span class="ic ok"><i class="fa-solid fa-scale-balanced"></i></span><span>Redevabilité<small>Plaintes suivies jusqu'à leur clôture</small></span><b class="ok">À jour</b></div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- ================= AVANT / AVEC ================= -->
-<section class="op-sec">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in">
-            <div><span class="op-kicker">La différence</span><h2 class="op-h2">Fini les fichiers éparpillés.</h2></div>
-            <p class="op-lead" style="margin:0">Ce qui change au quotidien pour une équipe MEAL.</p>
-        </div>
-        <div class="op-vs op-in" id="opVs">
-            <div class="avant">
-                <h3><i class="fa-regular fa-folder-open"></i>Sans OperaPlus</h3>
-                <ul>
-                    <li><i class="fa-solid fa-xmark"></i><span>Des fichiers Excel envoyés par e-mail, en plusieurs versions</span></li>
-                    <li><i class="fa-solid fa-xmark"></i><span>Des indicateurs recopiés à la main chaque trimestre</span></li>
-                    <li><i class="fa-solid fa-xmark"></i><span>Des retards découverts au moment du rapport</span></li>
-                    <li><i class="fa-solid fa-xmark"></i><span>Des plaintes notées sur papier, sans suivi</span></li>
-                    <li><i class="fa-solid fa-xmark"></i><span>Des rapports qui prennent des jours</span></li>
-                </ul>
-            </div>
-            <div class="avec">
-                <h3><i class="fa-solid fa-chart-simple" style="color:var(--acc)"></i>Avec OperaPlus</h3>
-                <ul>
-                    <li><i class="fa-solid fa-check"></i>Une seule base, à jour pour toute l'équipe</li>
-                    <li><i class="fa-solid fa-check"></i>Des indicateurs calculés à partir des données validées</li>
-                    <li><i class="fa-solid fa-check"></i>Une alerte dès qu'une activité prend du retard</li>
-                    <li><i class="fa-solid fa-check"></i>Chaque plainte suivie jusqu'à sa clôture</li>
-                    <li><i class="fa-solid fa-check"></i>Des rapports PDF ou Excel générés en un clic</li>
-                </ul>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- ================= CYCLE MEAL (récit au défilement) ================= -->
-<section class="op-sec alt">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in">
-            <div><span class="op-kicker">Le cycle complet</span><h2 class="op-h2">Un seul outil, du plan au rapport.</h2></div>
-            <p class="op-lead" style="margin:0">Chaque étape alimente la suivante : rien à ressaisir, tout reste traçable.</p>
-        </div>
-        <div class="op-story" id="opStory">
-            <div class="op-story-steps">
-                <div class="op-story-step on" data-s="0"><em>01 · PLANIFICATION</em><h3>Posez le cadre une fois pour toutes.</h3><p>Cadre logique, activités, cibles et responsables RACI : chaque membre sait ce qu'il doit faire et pour quand.</p></div>
-                <div class="op-story-step" data-s="1"><em>02 · SUIVI</em><h3>Le terrain remonte tout seul.</h3><p>Formulaires sur téléphone, saisie hors-ligne, synchronisation au retour du réseau et validation en un clic.</p></div>
-                <div class="op-story-step" data-s="2"><em>03 · ÉVALUATION</em><h3>Les indicateurs se calculent pendant que vous dormez.</h3><p>Réalisé contre cible, par période et par zone, avec des baromètres lisibles d'un coup d'œil.</p></div>
-                <div class="op-story-step" data-s="3"><em>04 · REDEVABILITÉ</em><h3>Rendez compte sans courir après les chiffres.</h3><p>Plaintes et retours suivis jusqu'à leur clôture, rapports PDF ou Excel prêts à partager.</p></div>
-            </div>
-            <div class="op-story-view" aria-hidden="true">
-                <div class="op-screen on"><h4>Plan d'activités</h4>
-                    <div class="op-row"><span class="ic"><i class="fa-solid fa-diagram-project"></i></span><span>Résultat 1 · Accès à l'eau<small>4 activités · 3 responsables</small></span><b>R · A · C · I</b></div>
-                    <div class="op-row"><span class="ic acc"><i class="fa-regular fa-calendar"></i></span><span>Forage de 12 points d'eau<small>Échéance : mars</small></span><b>Planifié</b></div>
-                    <div class="op-row"><span class="ic ok"><i class="fa-solid fa-user-check"></i></span><span>Comités de gestion formés<small>Responsable : coordination</small></span><b class="ok">En cours</b></div></div>
-                <div class="op-screen"><h4>Collecte terrain</h4>
-                    <div class="op-row"><span class="ic"><i class="fa-solid fa-mobile-screen"></i></span><span>Questionnaire ménage<small>Saisi hors-ligne</small></span><b>12 fiches</b></div>
-                    <div class="op-row"><span class="ic ok"><i class="fa-solid fa-cloud-arrow-up"></i></span><span>Synchronisation<small>Réseau retrouvé</small></span><b class="ok">Envoyé</b></div>
-                    <div class="op-row"><span class="ic acc"><i class="fa-solid fa-circle-check"></i></span><span>Validation superviseur<small>2 fiches à corriger</small></span><b class="late">À revoir</b></div></div>
-                <div class="op-screen"><h4>Baromètres</h4>
-                    <div class="op-gauge">
-                        <div><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#E6EAF0" stroke-width="4"/><circle class="v" cx="18" cy="18" r="15" fill="none" stroke="#0F1B2D" stroke-width="4" stroke-linecap="round" stroke-dasharray="94.2" stroke-dashoffset="94.2" data-v="72" transform="rotate(-90 18 18)"/></svg>Achèvement · 72 %</div>
-                        <div><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#E6EAF0" stroke-width="4"/><circle class="v" cx="18" cy="18" r="15" fill="none" stroke="#EA580C" stroke-width="4" stroke-linecap="round" stroke-dasharray="94.2" stroke-dashoffset="94.2" data-v="58" transform="rotate(-90 18 18)"/></svg>Accès à l'eau · 58 %</div>
-                        <div><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#E6EAF0" stroke-width="4"/><circle class="v" cx="18" cy="18" r="15" fill="none" stroke="#2A8A7D" stroke-width="4" stroke-linecap="round" stroke-dasharray="94.2" stroke-dashoffset="94.2" data-v="91" transform="rotate(-90 18 18)"/></svg>Plaintes traitées · 91 %</div>
-                    </div>
-                    <div class="op-row" style="display:block">Ménages ayant accès à l'eau<div class="op-prog"><i style="width:58%;background:var(--acc)"></i></div><small>58 % · cible 75 %</small></div></div>
-                <div class="op-screen"><h4>Redevabilité</h4>
-                    <div class="op-row"><span class="ic acc"><i class="fa-solid fa-comment-dots"></i></span><span>Plainte n°214<small>Distribution · village de Bonamoussadi</small></span><b class="ok">Clôturée</b></div>
-                    <div class="op-row"><span class="ic"><i class="fa-solid fa-file-pdf"></i></span><span>Rapport trimestriel<small>Généré automatiquement</small></span><b>PDF</b></div>
-                    <div class="op-row"><span class="ic ok"><i class="fa-solid fa-share-nodes"></i></span><span>Partagé avec le bailleur<small>Aujourd'hui</small></span><b class="ok">Envoyé</b></div></div>
-            </div>
-        </div>
-    </div>
-</section>
-
+</div>
+<div class="op-demo-pane" id="demo-video" role="tabpanel" aria-labelledby="demo-video-tab" hidden>
 <!-- ================= DÉMO VIDÉO ================= -->
 <section id="showcase-operaplus" class="relative w-full bg-white py-5 overflow-hidden op-sec">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1664,7 +1754,7 @@
             video.style.opacity = 0;
             desc.style.opacity = 0;
             setTimeout(() => {
-                video.src = `{% static '${btn.dataset.video}.mp4' %}`;
+                video.src = '{% static "" %}' + btn.dataset.video + '.mp4';   // ← corrigé : la balise static de Django ne voit pas les variables JavaScript
                 desc.textContent = btn.dataset.text;
                 video.load();
                 video.play();
@@ -1675,86 +1765,7 @@
     });
 </script>
 
-<!-- ================= MODULES ================= -->
-<section class="op-sec" id="fonctionnalites">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in">
-            <div><span class="op-kicker">Fonctionnalités</span><h2 class="op-h2">Des modules qui s'assemblent selon vos besoins.</h2></div>
-            <a href="/packages/" class="op-btn ghost">Voir les offres <i class="fa-solid fa-arrow-right"></i></a>
-        </div>
-        <div class="op-mods op-in">
-            <div class="op-mod"><i class="fa-solid fa-database"></i><h3>Collecte terrain</h3><p>Formulaires sur mobile, synchronisés dès le retour du réseau.</p><span class="tag">Module Collecte</span><a class="more" href="/fonctionnalites/collecte-terrain/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-mod"><i class="fa-solid fa-bullseye"></i><h3>Indicateurs & suivi</h3><p>Cibles, réalisations et calcul automatique par période et par zone.</p><span class="tag">Module Indicateurs</span><a class="more" href="/fonctionnalites/indicateurs/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-mod"><i class="fa-solid fa-list-check"></i><h3>Planification</h3><p>Activités, échéances, responsables RACI et alertes de retard.</p><span class="tag">Module Planification</span><a class="more" href="/fonctionnalites/planification-raci/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-mod"><i class="fa-solid fa-chart-pie"></i><h3>Tableaux de bord</h3><p>Physique, technique et financier, à jour en permanence.</p><span class="tag">Module Pilotage</span><a class="more" href="/fonctionnalites/tableaux-de-bord/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-mod"><i class="fa-solid fa-comments"></i><h3>Redevabilité</h3><p>Plaintes, retours des bénéficiaires et suivi de leur traitement.</p><span class="tag">Module Redevabilité</span><a class="more" href="/fonctionnalites/redevabilite/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-            <div class="op-mod"><i class="fa-solid fa-lightbulb"></i><h3>Apprentissage</h3><p>Leçons apprises et archives documentaires consultables.</p><span class="tag">Module Archives</span><a class="more" href="/fonctionnalites/archives-apprentissage/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
-        </div>
-    </div>
-</section>
-
-<!-- ================= DÉMARRAGE EN 3 ÉTAPES ================= -->
-<section class="op-sec alt">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in" style="justify-content:center;text-align:center">
-            <div><span class="op-kicker">Démarrage</span><h2 class="op-h2">Opérationnel en trois étapes.</h2></div>
-        </div>
-        <div class="op-start op-in" id="opStart">
-            <div><b class="n">1</b><h3>Créez votre espace</h3><p>Votre institution, vos projets et vos équipes, en quelques minutes.</p></div>
-            <div><b class="n">2</b><h3>Paramétrez votre cadre</h3><p>Structures, périodes, cadre logique et indicateurs, ou import de vos fichiers.</p></div>
-            <div><b class="n">3</b><h3>Collectez et pilotez</h3><p>Le terrain saisit, les tableaux de bord se mettent à jour, vous décidez.</p></div>
-        </div>
-    </div>
-</section>
-
-<!-- ================= SIMULATEUR + CONTACT (formulaire protégé) ================= -->
-<section class="op-sec" id="contact">
-    <div class="op-wrap">
-        <div class="op-sec-head op-in">
-            <div><span class="op-kicker">Parlons de votre projet</span><h2 class="op-h2">Estimez votre besoin, nous vous répondons sous 48 h.</h2></div>
-        </div>
-        <div class="op-deal op-in">
-            <div class="op-sim" aria-labelledby="simTitre">
-                <span class="op-kicker">Simulateur</span>
-                <h3 id="simTitre">Votre configuration</h3>
-                <p>Ajustez les curseurs : la configuration conseillée s'affiche et remplit le formulaire.</p>
-                <div class="op-range"><label for="simProjets">Projets suivis <output id="simProjetsV">3</output></label><input type="range" id="simProjets" min="1" max="50" value="3"></div>
-                <div class="op-range"><label for="simUsers">Utilisateurs <output id="simUsersV">15</output></label><input type="range" id="simUsers" min="1" max="500" step="1" value="15"></div>
-                <div class="op-toggles" role="group" aria-label="Besoins">
-                    <label><input type="checkbox" id="simOffline" checked><span><i class="fa-solid fa-wifi"></i>Collecte hors-ligne</span></label>
-                    <label><input type="checkbox" id="simImport"><span><i class="fa-solid fa-file-import"></i>Import de données existantes</span></label>
-                    <label><input type="checkbox" id="simPlaintes"><span><i class="fa-solid fa-scale-balanced"></i>Gestion des plaintes</span></label>
-                </div>
-                <div class="op-reco" aria-live="polite">
-                    <small>Configuration conseillée</small>
-                    <b id="simReco">Équipe projet</b>
-                    <ul id="simList"></ul>
-                </div>
-            </div>
-            <form class="op-form" method="post" action="/contact/envoyer/" id="opContactForm" novalidate>
-                {% csrf_token %}
-                <span class="op-kicker">Contact</span>
-                <h3>Recevoir une proposition</h3>
-                {% for message in messages %}
-                <div class="op-alert {% if message.tags == 'error' %}error{% else %}success{% endif %}" role="status"><i class="fa-solid {% if message.tags == 'error' %}fa-circle-exclamation{% else %}fa-circle-check{% endif %}"></i>{{ message }}</div>
-                {% endfor %}
-                <div class="op-fgrid">
-                    <div class="op-field"><label for="cNom">Nom complet</label><input id="cNom" name="nom" type="text" maxlength="120" autocomplete="name" required></div>
-                    <div class="op-field"><label for="cEmail">E-mail professionnel</label><input id="cEmail" name="email" type="email" maxlength="254" autocomplete="email" required></div>
-                    <div class="op-field"><label for="cOrg">Organisation</label><input id="cOrg" name="organisation" type="text" maxlength="160" autocomplete="organization"></div>
-                    <div class="op-field"><label for="cBesoin">Votre besoin</label>
-                        <select id="cBesoin" name="besoin"><option value="demo">Démonstration</option><option value="devis">Proposition / devis</option><option value="support">Support</option><option value="autre">Autre</option></select></div>
-                    <div class="op-field full"><label for="cMsg">Message</label><textarea id="cMsg" name="message" minlength="10" maxlength="3000" required placeholder="Parlez-nous de vos projets, de vos équipes et de vos délais."></textarea></div>
-                </div>
-                <input type="hidden" name="projets" id="cProjets" value="3">
-                <input type="hidden" name="utilisateurs" id="cUsers" value="15">
-                <input type="hidden" name="jeton" value="{% vitrine_jeton %}">
-                <div class="op-hp" aria-hidden="true"><label for="cSite">Ne pas remplir</label><input id="cSite" name="site_web" type="text" tabindex="-1" autocomplete="off"></div>
-                <label class="op-consent"><input type="checkbox" name="consentement" value="on" required><span>J'accepte que mes informations soient utilisées pour répondre à ma demande. <a href="/confidentialite/">Confidentialité</a></span></label>
-                <button type="submit" class="op-btn primary">Envoyer ma demande <i class="fa-solid fa-paper-plane"></i></button>
-            </form>
-        </div>
-    </div>
+</div>
 </section>
 
 <!-- ================= TÉMOIGNAGES (uniquement publiés avec accord, voir l'admin) ================= -->
@@ -1776,58 +1787,52 @@
 </section>
 {% endif %}
 
-<!-- ================= PRÉSENCE ================= -->
-<section class="op-sec alt">
-    <div class="op-wrap op-map">
-        <div class="op-in">
-            <span class="op-kicker">Présence</span>
-            <h2 class="op-h2">Des équipes qui pilotent sur le terrain.</h2>
-            <p class="op-lead">La carte montre les pays où OperaPlus compte des membres. Plus la couleur est intense, plus ils sont nombreux.</p>
-            <div class="op-legend"><span style="--c:#3b82f6">Quelques membres</span><span style="--c:#eab308">Moyen</span><span style="--c:#f97316">Nombreux</span></div>
-        </div>
-        <div class="op-map-box op-in"><svg id="globe" class="w-full h-full"></svg></div>
-    </div>
-</section>
-
-<script>
-    async function initGlobe() {
-        const globeContainer = document.getElementById('globe');
-        if (!globeContainer) return;
-        const isDark = document.documentElement.classList.contains('dark');
-        let width = globeContainer.clientWidth || 400;
-        let height = width;
-        const svg = d3.select("#globe").attr("viewBox", `0 0 ${width} ${height}`);
-        const colorScale = d3.scaleLinear().domain([0, 50, 100]).range(['#3b82f6', '#eab308', '#f97316']);
-        const projection = d3.geoOrthographic().scale(width / 2.1).translate([width / 2, height / 2]).rotate([-15, -10]);
-        const path = d3.geoPath().projection(projection);
-        try {
-            const [worldData, memberStats] = await Promise.all([
-                d3.json("https://unpkg.com/world-atlas@2.0.2/countries-110m.json"),
-                fetch('/count-members-of-countries/').then(res => res.json())
-            ]);
-            const countries = topojson.feature(worldData, worldData.objects.countries).features;
-            svg.append("path").datum({ type: "Sphere" }).attr("d", path).attr("fill", "#ffffff").attr("stroke", "#E6EAF0");
-            const worldPaths = svg.selectAll("path.c").data(countries).enter().append("path").attr("class", "c")
-                .attr("d", path)
-                .attr("fill", d => { const data = memberStats[d.id?.toString().padStart(3,'0')]; return data ? colorScale(data.total) : (isDark ? '#334155' : '#E2E6EC'); })
-                .attr("stroke", isDark ? "#1e293b" : "#ffffff").attr("stroke-width", 0.8);
-            const sphere = svg.select("path");
-            d3.timer(() => { const r = projection.rotate(); projection.rotate([r[0] + 0.15, r[1]]); worldPaths.attr("d", path); });
-        } catch (error) { console.error("Erreur Globe:", error); }
-    }
-    window.addEventListener('load', initGlobe);
-</script>
-
-<!-- ================= RESSOURCES ================= -->
+<!-- ================= AVANT / AVEC ================= -->
 <section class="op-sec">
     <div class="op-wrap">
         <div class="op-sec-head op-in">
-            <div><span class="op-kicker">Ressources</span><h2 class="op-h2">Apprenez, partagez, progressez.</h2></div>
+            <div><span class="op-kicker">La différence</span><h2 class="op-h2">Fini les fichiers éparpillés.</h2></div>
+            <p class="op-lead" style="margin:0">Ce qui change au quotidien pour une équipe MEAL.</p>
         </div>
-        <div class="op-res op-in">
-            <a href="{{ DOC_URL }}"><i class="big fa-solid fa-book"></i><h3>Documentation</h3><p>Guides de paramétrage, cadre logique, formulaires et calcul des indicateurs.</p><span class="go">Lire la documentation <i class="fa-solid fa-arrow-right"></i></span></a>
-            <a href="/#showcase-operaplus"><i class="big fa-solid fa-circle-play"></i><h3>Tutoriels &amp; études de cas</h3><p>Des vidéos courtes et des exemples tirés de projets réels.</p><span class="go">Voir la démo vidéo <i class="fa-solid fa-arrow-right"></i></span></a>
-            <a href="{{ MEAL_AFRIQUE }}" class="op-res-meal" rel="noopener"><i class="big fa-solid fa-people-group"></i><h3>Communauté MEAL Afrique</h3><p>Actualités, débats et échanges entre professionnels du suivi-évaluation.</p><span class="go">Rejoindre la communauté <i class="fa-solid fa-arrow-right"></i></span></a>
+        <div class="op-vs op-in" id="opVs">
+            <div class="avant">
+                <h3><i class="fa-regular fa-folder-open"></i>Sans OperaPlus</h3>
+                <ul>
+                    <li><i class="fa-solid fa-xmark"></i><span>Des fichiers Excel envoyés par e-mail, en plusieurs versions</span></li>
+                    <li><i class="fa-solid fa-xmark"></i><span>Des indicateurs recopiés à la main chaque trimestre</span></li>
+                    <li><i class="fa-solid fa-xmark"></i><span>Des retards découverts au moment du rapport</span></li>
+                    <li><i class="fa-solid fa-xmark"></i><span>Des plaintes notées sur papier, sans suivi</span></li>
+                    <li><i class="fa-solid fa-xmark"></i><span>Des rapports qui prennent des jours</span></li>
+                </ul>
+            </div>
+            <div class="avec">
+                <h3><i class="fa-solid fa-chart-simple" style="color:var(--acc)"></i>Avec OperaPlus</h3>
+                <ul>
+                    <li><i class="fa-solid fa-check"></i>Une seule base, à jour pour toute l'équipe</li>
+                    <li><i class="fa-solid fa-check"></i>Des indicateurs calculés à partir des données validées</li>
+                    <li><i class="fa-solid fa-check"></i>Une alerte dès qu'une activité prend du retard</li>
+                    <li><i class="fa-solid fa-check"></i>Chaque plainte suivie jusqu'à sa clôture</li>
+                    <li><i class="fa-solid fa-check"></i>Des rapports PDF ou Excel générés en un clic</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ================= MODULES ================= -->
+<section class="op-sec" id="fonctionnalites">
+    <div class="op-wrap">
+        <div class="op-sec-head op-in">
+            <div><span class="op-kicker">Fonctionnalités</span><h2 class="op-h2">Des modules qui s'assemblent selon vos besoins.</h2></div>
+            <a href="/packages/" class="op-btn ghost">Voir les offres <i class="fa-solid fa-arrow-right"></i></a>
+        </div>
+        <div class="op-mods op-in">
+            <div class="op-mod"><i class="fa-solid fa-database"></i><h3>Collecte terrain</h3><p>Formulaires sur mobile, synchronisés dès le retour du réseau.</p><span class="tag">Module Collecte</span><a class="more" href="/fonctionnalites/collecte-terrain/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
+            <div class="op-mod"><i class="fa-solid fa-bullseye"></i><h3>Indicateurs & suivi</h3><p>Cibles, réalisations et calcul automatique par période et par zone.</p><span class="tag">Module Indicateurs</span><a class="more" href="/fonctionnalites/indicateurs/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
+            <div class="op-mod"><i class="fa-solid fa-list-check"></i><h3>Planification</h3><p>Activités, échéances, responsables RACI et alertes de retard.</p><span class="tag">Module Planification</span><a class="more" href="/fonctionnalites/planification-raci/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
+            <div class="op-mod"><i class="fa-solid fa-chart-pie"></i><h3>Tableaux de bord</h3><p>Physique, technique et financier, à jour en permanence.</p><span class="tag">Module Pilotage</span><a class="more" href="/fonctionnalites/tableaux-de-bord/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
+            <div class="op-mod"><i class="fa-solid fa-comments"></i><h3>Redevabilité</h3><p>Plaintes, retours des bénéficiaires et suivi de leur traitement.</p><span class="tag">Module Redevabilité</span><a class="more" href="/fonctionnalites/redevabilite/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
+            <div class="op-mod"><i class="fa-solid fa-lightbulb"></i><h3>Apprentissage</h3><p>Leçons apprises et archives documentaires consultables.</p><span class="tag">Module Archives</span><a class="more" href="/fonctionnalites/archives-apprentissage/">En savoir plus <i class="fa-solid fa-arrow-right"></i></a></div>
         </div>
     </div>
 </section>
@@ -1888,6 +1893,56 @@
     </div>
 </section>
 
+<!-- ================= SIMULATEUR + CONTACT (formulaire protégé) ================= -->
+<section class="op-sec" id="contact">
+    <div class="op-wrap">
+        <div class="op-sec-head op-in">
+            <div><span class="op-kicker">Parlons de votre projet</span><h2 class="op-h2">Estimez votre besoin, nous vous répondons sous 48 h.</h2></div>
+        </div>
+        <div class="op-deal op-in">
+            <div class="op-sim" aria-labelledby="simTitre">
+                <span class="op-kicker">Simulateur</span>
+                <h3 id="simTitre">Votre configuration</h3>
+                <p>Ajustez les curseurs : la configuration conseillée s'affiche et remplit le formulaire.</p>
+                <div class="op-range"><label for="simProjets">Projets suivis <output id="simProjetsV">3</output></label><input type="range" id="simProjets" min="1" max="50" value="3"></div>
+                <div class="op-range"><label for="simUsers">Utilisateurs <output id="simUsersV">15</output></label><input type="range" id="simUsers" min="1" max="500" step="1" value="15"></div>
+                <div class="op-toggles" role="group" aria-label="Besoins">
+                    <label><input type="checkbox" id="simOffline" checked><span><i class="fa-solid fa-wifi"></i>Collecte hors-ligne</span></label>
+                    <label><input type="checkbox" id="simImport"><span><i class="fa-solid fa-file-import"></i>Import de données existantes</span></label>
+                    <label><input type="checkbox" id="simPlaintes"><span><i class="fa-solid fa-scale-balanced"></i>Gestion des plaintes</span></label>
+                </div>
+                <div class="op-reco" aria-live="polite">
+                    <small>Configuration conseillée</small>
+                    <b id="simReco">Équipe projet</b>
+                    <ul id="simList"></ul>
+                </div>
+            </div>
+            <form class="op-form" method="post" action="/contact/envoyer/" id="opContactForm" novalidate>
+                {% csrf_token %}
+                <span class="op-kicker">Contact</span>
+                <h3>Recevoir une proposition</h3>
+                {% for message in messages %}
+                <div class="op-alert {% if message.tags == 'error' %}error{% else %}success{% endif %}" role="status"><i class="fa-solid {% if message.tags == 'error' %}fa-circle-exclamation{% else %}fa-circle-check{% endif %}"></i>{{ message }}</div>
+                {% endfor %}
+                <div class="op-fgrid">
+                    <div class="op-field"><label for="cNom">Nom complet</label><input id="cNom" name="nom" type="text" maxlength="120" autocomplete="name" required></div>
+                    <div class="op-field"><label for="cEmail">E-mail professionnel</label><input id="cEmail" name="email" type="email" maxlength="254" autocomplete="email" required></div>
+                    <div class="op-field"><label for="cOrg">Organisation</label><input id="cOrg" name="organisation" type="text" maxlength="160" autocomplete="organization"></div>
+                    <div class="op-field"><label for="cBesoin">Votre besoin</label>
+                        <select id="cBesoin" name="besoin"><option value="demo">Démonstration</option><option value="devis">Proposition / devis</option><option value="support">Support</option><option value="autre">Autre</option></select></div>
+                    <div class="op-field full"><label for="cMsg">Message</label><textarea id="cMsg" name="message" minlength="10" maxlength="3000" required placeholder="Parlez-nous de vos projets, de vos équipes et de vos délais."></textarea></div>
+                </div>
+                <input type="hidden" name="projets" id="cProjets" value="3">
+                <input type="hidden" name="utilisateurs" id="cUsers" value="15">
+                <input type="hidden" name="jeton" value="{% vitrine_jeton %}">
+                <div class="op-hp" aria-hidden="true"><label for="cSite">Ne pas remplir</label><input id="cSite" name="site_web" type="text" tabindex="-1" autocomplete="off"></div>
+                <label class="op-consent"><input type="checkbox" name="consentement" value="on" required><span>J'accepte que mes informations soient utilisées pour répondre à ma demande. <a href="/confidentialite/">Confidentialité</a></span></label>
+                <button type="submit" class="op-btn primary">Envoyer ma demande <i class="fa-solid fa-paper-plane"></i></button>
+            </form>
+        </div>
+    </div>
+</section>
+
 <!-- ================= FAQ ================= -->
 <section id="faq" class="op-sec alt">
     <div class="op-wrap op-faq">
@@ -1923,29 +1978,6 @@
 </script>
 <noscript><style>.op-in { opacity: 1 !important; transform: none !important; } .op-screen { opacity: 1; transform: none; position: relative; }</style></noscript>
 
-<!-- ================= APPEL FINAL + LIEN MEAL AFRIQUE ================= -->
-<section class="op-final">
-    <div class="op-wrap">
-        <div class="op-final-box op-in">
-            <div class="op-final-l">
-                <span class="op-kicker">Prêt à commencer ?</span>
-                <h2>Transformez vos données en décisions dès aujourd'hui.</h2>
-                <p>Essayez OperaPlus avec votre propre projet.</p>
-                <div class="op-cta" style="margin-top:0">
-                    <a href="/log_account/" class="op-btn primary">Démarrer maintenant <i class="fa-solid fa-arrow-right"></i></a>
-                    <a href="/packages/" class="op-btn ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.25)">Découvrir les offres</a>
-                </div>
-            </div>
-            <div class="op-final-r">
-                <span class="op-kicker" style="color:var(--ok)">Communauté</span>
-                <h3>MEAL Afrique</h3>
-                <p>Actualités, débats et ressources des professionnels du suivi-évaluation sur le continent.</p>
-                <!-- Adresse définie en haut de <body> (MEAL_AFRIQUE) -->
-                <a href="{{ MEAL_AFRIQUE }}" id="opMealAfrique" rel="noopener">Rejoindre la communauté <i class="fa-solid fa-arrow-right"></i></a>
-            </div>
-        </div>
-    </div>
-</section>
 </div>
 
 <script>
@@ -2128,13 +2160,13 @@
             <span class="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse"></span>
         </h4>
         
-        <a href="#" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
+        <a href="{{ DOC_URL }}" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
             <i class="fa-solid fa-book text-emerald-500 text-sm w-4"></i> Documentation Framework
         </a>
-        <a href="#" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
+        <a href="/#contact" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
             <i class="fa-solid fa-headset text-emerald-500 text-sm w-4"></i> Contacter un Expert
         </a>
-        <a href="#" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
+        <a href="/#showcase-operaplus" class="flex items-center gap-x-3 text-xs text-slate-300 hover:text-white py-2 px-2.5 rounded-xl hover:bg-slate-800/60 transition-colors group">
             <i class="fa-solid fa-circle-play text-orange-500 text-sm w-4"></i> Études de Cas & Tutoriels
         </a>
     </div>
@@ -2207,6 +2239,12 @@
         }
 
         mobileBtn.addEventListener('click', toggleMenu);
+        /* ← ajout : état lisible par les lecteurs d'écran, Échap ferme, et le menu se ferme si l'écran s'élargit */
+        mobileBtn.setAttribute('aria-label', 'Menu'); mobileBtn.setAttribute('aria-controls', 'mobile-fullscreen-menu'); mobileBtn.setAttribute('aria-expanded', 'false');
+        new MutationObserver(function () { mobileBtn.setAttribute('aria-expanded', mobileMenu.classList.contains('mobile-menu-active') ? 'true' : 'false'); })
+            .observe(mobileMenu, { attributes: true, attributeFilter: ['class'] });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isMenuOpen) { toggleMenu(); mobileBtn.focus(); } });
+        window.addEventListener('resize', function () { if (isMenuOpen && window.innerWidth >= 768) toggleMenu(); });
         
         mobileMenu.querySelectorAll('a').forEach(link => {
             link.addEventListener('click', () => { if(isMenuOpen) toggleMenu(); });
@@ -2319,7 +2357,13 @@
         }
         animate();
     }
-    window.addEventListener("load", initGlobe);
+    /* ← corrigé : three.js (≈ 600 Ko) n'est téléchargé que si la page contient le globe 3D */
+    if (wrapper) {
+        var s3 = document.createElement('script');
+        s3.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+        s3.onload = function () { if (document.readyState === 'complete') initGlobe(); else window.addEventListener('load', initGlobe); };
+        document.head.appendChild(s3);
+    }
 </script>
 <!-- ===== Correctif (ajout) : un seul état pour le centre de ressources ===== -->
 <script>
@@ -2360,7 +2404,7 @@
     var live = document.getElementById('opTocLive'), n = 12, LIEUX = ['Mokolo', 'Maroua', 'Kousseri', 'Mora'];
     if (live && !reduce) setInterval(function () { n += 1 + Math.floor(Math.random() * 3); live.textContent = n + ' fiches reçues · ' + LIEUX[n % LIEUX.length]; }, 4200);
     /* le mot qui change prend la couleur de son volet */
-    var rot = document.getElementById('opRotate'), COL = { 'collecte': '#C98A1B', 'planification': '#2B3A67', 'évaluation': '#2A8A7D', 'redevabilité': '#EA580C' };
+    var rot = document.getElementById('opRotate'), COL = {};   // ← corrigé : le mot qui change garde la couleur du titre (plus sobre)
     if (rot) { var paint = function () { var c = COL[rot.textContent.trim().toLowerCase()]; if (c) rot.style.setProperty('color', c, 'important'); }; paint();
         new MutationObserver(paint).observe(rot, { childList: true, characterData: true, subtree: true }); }
 })();
@@ -2382,6 +2426,134 @@
     addEventListener('resize', upd); upd();
     /* page courante soulignée */
     document.querySelectorAll('#nav-wrapper nav > a').forEach(function (a) { if (a.getAttribute('href') && location.pathname.indexOf(a.getAttribute('href')) === 0 && a.getAttribute('href') !== '/') a.setAttribute('aria-current', 'page'); });
+})();
+</script>
+<!-- ===== Carte du monde du héros : visite des continents, une teinte de fond par continent (ajout) ===== -->
+<script>
+(function () {
+    var svg = document.getElementById('opCarte'); if (!svg) return;
+    var hero = svg.closest('section'), info = document.getElementById('opCarteInfo'), btns = document.getElementById('opCarteBtns');
+    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /* [nom, fond, sud-ouest, nord-est] — fonds profonds, lisibles sous un texte blanc ; l'ordre compte pour classer les pays */
+    var CONT = [
+        ['Afrique', '#4A2616', [-19, -36], [52, 37.5]],
+        ['Europe', '#1B2A47', [-25, 35], [42, 72]],
+        ['Océanie', '#0E3A39', [110, -48], [180, -5]],
+        ['Asie', '#37213C', [26, -11], [150, 72]],
+        ['Amérique du Sud', '#1D3823', [-82, -56], [-34, 13]],
+        ['Amérique du Nord', '#2F2A1C', [-168, 7], [-10, 84]]
+    ];
+    var MONDE = ['Le monde', '#0F1B2D'];
+    var VISITE = ['Afrique', 'Europe', 'Asie', 'Océanie', 'Amérique du Sud', 'Amérique du Nord', 'Le monde'];
+    var essais = 0;
+    function attendre() { if (window.d3 && window.topojson) demarrer(); else if (essais++ < 60) setTimeout(attendre, 150); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attendre); else attendre();
+
+    function demarrer() {
+        var sel = d3.select(svg), W = 0, H = 0, proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj), g, pays;
+        var vue = null, idx = 0, minuteur = null, visible = true, pauseJusqua = 0, courant = 'Le monde';
+        /* index cliquable */
+        btns.innerHTML = VISITE.map(function (n) { return '<button type="button" data-c="' + n + '"><span>' + n + '</span><i></i></button>'; }).join('');
+        btns.addEventListener('click', function (e) {
+            var b = e.target.closest('button'); if (!b) return;
+            pauseJusqua = Date.now() + 12000; idx = (VISITE.indexOf(b.dataset.c) + 1) % VISITE.length; aller(b.dataset.c);
+        });
+        Promise.all([
+            d3.json('https://unpkg.com/world-atlas@2.0.2/countries-110m.json'),
+            fetch('/count-members-of-countries/', { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+        ]).then(function (res) {
+            var monde = topojson.feature(res[0], res[0].objects.countries).features, membres = res[1] || {};
+            monde.forEach(function (f) {
+                var c = d3.geoCentroid(f); f.cont = null;
+                for (var i = 0; i < CONT.length; i++) { var b = CONT[i]; if (c[0] >= b[2][0] && c[0] <= b[3][0] && c[1] >= b[2][1] && c[1] <= b[3][1]) { f.cont = b[0]; break; } }
+                var m = membres[String(f.id).padStart(3, '0')]; f.mb = !!(m && (m.total || m.count || m));
+            });
+            g = sel.append('g');
+            g.append('path').datum(d3.geoGraticule10()).attr('class', 'grat');
+            pays = g.selectAll('path.pays').data(monde.filter(function (f) { return f.id !== '010'; })).enter().append('path')   /* sans l'Antarctique */
+                .attr('class', function (f) { return 'pays' + (f.mb ? ' mb' : ''); });
+            taille(); aller(reduce ? 'Afrique' : 'Le monde', true);
+            if (!reduce) minuteur = setTimeout(boucle, 1800);
+            addEventListener('resize', function () { taille(); aller(courant, true); });
+            if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { visible = e[0].isIntersecting; }, { threshold: .05 }).observe(hero);
+        }).catch(function (e) { console.warn('Carte du héros indisponible', e); });
+
+        function taille() {
+            W = hero.clientWidth; H = hero.clientHeight; sel.attr('viewBox', '0 0 ' + W + ' ' + H);
+            proj.fitExtent([[W * .03, H * .06], [W * .97, H * .94]], { type: 'Sphere' });
+            g.selectAll('path').attr('d', path);
+        }
+        function zone() { var large = W > 980; return large ? { w: W * .46, h: H * .74, cx: W * .72, cy: H * .46 } : { w: W * .92, h: H * .4, cx: W * .5, cy: H * .22 }; }
+        /* une vue = point de la carte au centre + taille visible ; c = où ce point s'affiche à l'écran */
+        function cible(nom) {
+            var z = zone();
+            if (nom === 'Le monde') return { m: [W / 2, H / 2, z.w], c: [W / 2, H / 2] };
+            var b = CONT.find(function (x) { return x[0] === nom; }), p = [];
+            for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++) p.push(proj([b[2][0] + (b[3][0] - b[2][0]) * i / 4, b[2][1] + (b[3][1] - b[2][1]) * j / 4]));
+            var xs = p.map(function (q) { return q[0]; }), ys = p.map(function (q) { return q[1]; });
+            var x0 = Math.min.apply(0, xs), x1 = Math.max.apply(0, xs), y0 = Math.min.apply(0, ys), y1 = Math.max.apply(0, ys);
+            var taille = Math.max(x1 - x0, (y1 - y0) * z.w / z.h, z.w / 6);
+            return { m: [(x0 + x1) / 2, (y0 + y1) / 2, taille], c: [z.cx, z.cy] };
+        }
+        function appliquer(v, c) { var k = zone().w / v[2]; g.attr('transform', 'translate(' + (c[0] - v[0] * k) + ',' + (c[1] - v[1] * k) + ') scale(' + k + ')'); }
+        function teinte(nom) {
+            var c = CONT.find(function (x) { return x[0] === nom; }) || MONDE;
+            hero.style.setProperty('--fond', c[1]);
+            pays.classed('on', function (f) { return nom !== 'Le monde' && f.cont === nom; });
+            btns.querySelectorAll('button').forEach(function (b) { var on = b.dataset.c === nom; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+            var n = pays.filter(function (f) { return f.mb && (nom === 'Le monde' || f.cont === nom); }).size();
+            info.textContent = n ? n + ' pays avec des équipes OperaPlus' + (nom === 'Le monde' ? '' : ' · ' + nom) : (nom === 'Le monde' ? 'Présents sur tous les continents' : '');   /* sans membre connu : rien, le nom est déjà souligné à droite */
+        }
+        function aller(nom, net) {
+            var t = cible(nom); courant = nom;
+            if (net || !vue) { vue = t; appliquer(t.m, t.c); teinte(nom); return; }
+            var de = vue, iz = d3.interpolateZoom(de.m, t.m), ic = d3.interpolate(de.c, t.c);
+            teinte(nom);                                                    /* la teinte glisse pendant le vol (transition CSS) */
+            hero.classList.add('vol');
+            g.interrupt().transition().duration(Math.max(1800, Math.min(2800, iz.duration * .9))).ease(d3.easeCubicInOut)
+                .tween('vue', function () { return function (u) { var m = iz(u), c = ic(u); vue = { m: m, c: c }; appliquer(m, c); }; })
+                .on('end', function () { hero.classList.remove('vol'); });
+        }
+        function boucle() {
+            if (visible && !document.hidden && Date.now() > pauseJusqua) { aller(VISITE[idx]); idx = (idx + 1) % VISITE.length; }
+            minuteur = setTimeout(boucle, 5200);
+        }
+    }
+})();
+</script>
+<!-- ===== Démonstration en onglets (ajout) ===== -->
+<script>
+(function () {
+    var tabs = [].slice.call(document.querySelectorAll('.op-demo-tabs [role="tab"]')); if (!tabs.length) return;
+    function montrer(tab, focus) {
+        tabs.forEach(function (t) {
+            var on = t === tab, p = document.getElementById(t.getAttribute('aria-controls'));
+            t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; if (p) p.hidden = !on;
+        });
+        if (focus) tab.focus();
+        var v = document.getElementById('display-video');                      /* la vidéo ne joue que dans son onglet */
+        if (v) { if (tab.id === 'demo-video-tab') v.play().catch(function () {}); else v.pause(); }
+        window.dispatchEvent(new Event('resize'));
+    }
+    tabs.forEach(function (t, i) {
+        t.addEventListener('click', function () { montrer(t); });
+        t.addEventListener('keydown', function (e) {
+            var k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!k) return;
+            e.preventDefault(); montrer(tabs[(i + k + tabs.length) % tabs.length], true);
+        });
+    });
+    /* les anciens liens (#showcase-operaplus, #acces, #planification-demo, #cadre-logique) ouvrent le bon onglet */
+    var ANCRES = { 'showcase-operaplus': 'demo-video-tab', 'acces': 'demo-collecte-tab', 'planification-demo': 'demo-planification-tab', 'cadre-logique': 'demo-cadre-tab' };
+    function ancre() {
+        var id = ANCRES[location.hash.slice(1)]; if (!id) return;
+        montrer(document.getElementById(id));
+        document.getElementById('demonstration').scrollIntoView({ behavior: 'smooth' });
+    }
+    window.addEventListener('hashchange', ancre); ancre();
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest('a[href*="#"]'); if (!a) return;
+        var h = a.getAttribute('href').split('#')[1]; if (ANCRES[h] && location.hash === '#' + h) { e.preventDefault(); ancre(); }
+    });
 })();
 </script>
 <!-- ===== Simulation collecte mobile → analyse ordinateur (ajout) ===== -->
@@ -2636,7 +2808,8 @@ document.addEventListener('click', function (e) { var b = e.target.closest('.op-
 <!-- ===== Bandeau d'annonces MEAL Afrique : défilement + fermeture (ajout) ===== -->
 <script>
 (function () {
-    var bar = document.getElementById('opAnn'), t = document.getElementById('opAnnT'); if (!bar || !t) return;
+    var bar = document.getElementById('opAnn'), t = document.getElementById('opAnnT');
+    if (!bar || !t) { document.documentElement.classList.add('op-ann-off'); return; }   // ← corrigé : pas de bandeau = pas de place réservée
     var root = document.documentElement;
     try { if (sessionStorage.getItem('op-ann-off') === '1') { root.classList.add('op-ann-off'); return; } } catch (e) {}
     /* uniquement des débats : ceux du flux s'il y en a, sinon les sujets proposés */

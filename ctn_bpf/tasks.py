@@ -102,7 +102,7 @@ def send_operation_mail(operation_id):
                 }
                 
                 try:
-                    message_html = render_to_string('webpages/ctn_bpf/mails/new_operation.html', context)
+                    message_html = render_to_string('mails/new_operation.html', context)
                     email = EmailMessage(subject, message_html, email_from, [person.mail])
                     email.content_subtype = 'html'
                     

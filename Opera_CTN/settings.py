@@ -214,13 +214,13 @@ REFERENCEMENT = {
     'PRIVE': ['/admin/', '/accounts/', '/api/', '/grub_form/', '/send-transaction/'],
     'SITEMAPS': {'vitrine': {'urls': ['/', '/en/', '/packages/', '/a-propos/', '/demos/', '/contact/'], 'priorite': 1.0}},
 }
-#SESSION_ENGINE = "django.contrib.sessions.backends.cache"
+SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_USE_SSL = True
 EMAIL_PORT = 465
-EMAIL_HOST_USER = 'operaplusbeinfos@gmail.com'
-EMAIL_HOST_PASSWORD = 'Oxlidmktqqigyrkj'
+EMAIL_HOST_USER = 'beininfoplus.operaplus@gmail.com'
+EMAIL_HOST_PASSWORD = 'kqxd gklc qhji ysab'
 
 
 WSGI_APPLICATION = 'Opera_CTN.wsgi.application'
@@ -370,11 +370,11 @@ CELERY_BEAT_SCHEDULE = {
 STATIC_URL = '/static/'
 MEDIA_URL = '/media/'
 # Production (Docker) par défaut ; en local, le .env du Fedora remplace ces chemins
-STATIC_ROOT = os.getenv('STATIC_ROOT', '/app/static/')
-MEDIA_ROOT = os.getenv('MEDIA_ROOT', '/app/media/')
+# STATIC_ROOT = os.getenv('STATIC_ROOT', '/app/static/')
+# MEDIA_ROOT = os.getenv('MEDIA_ROOT', '/app/media/')
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 #Pour Docker
 #Pour Docker
-CELERY_BROKER_URL = "redis://redis:6379/0"
+CELERY_BROKER_URL = "redis://localhost:6379/0"
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'

@@ -46,47 +46,53 @@ def send_expert_registration_email(expert_data):
         print(f"--- ERREUR DANS LA TÂCHE : {str(e)} ---")
 
 
-
 @shared_task
 def send_operation_mail(operation_id):
     try:
-        # On utilise select_related pour charger la tâche et éviter les requêtes inutiles
         operation = Operation.objects.select_related('tache').get(id=operation_id)
-        
-        # Sécurisation de l'institution
+
         inst = operation.institution()
         inst_name = inst.operations_name() if inst else "Opération"
-        
+
+        tache_obj = operation.tache
+        tache_name = (
+            getattr(tache_obj, 'm_nom', None)
+            or getattr(tache_obj, 'titre', None)
+            or getattr(tache_obj, 'libelle', None)
+            or (str(tache_obj) if tache_obj else "-")
+        )
+
         subject = f"Attribution - {operation.nom}"
         email_from = settings.EMAIL_HOST_USER
-        
+
         raci_roles = [
             (operation.personnel, 'Responsable'),
             (operation.accountable, 'A'),
             (operation.consulted, 'C'),
-            (operation.informed, 'I')
+            (operation.informed, 'I'),
         ]
 
         for person, role_code in raci_roles:
             if person and person.mail:
-                # On passe des objets sécurisés au template
                 context = {
                     'operation': operation,
                     'personnel': person,
-                    'tache': operation.tache,
-                    'institution': inst, # Peut être None, mais le template doit le gérer
+                    'tache': tache_obj,
+                    'tache_name': tache_name,
+                    'institution': inst,
                     'inst_name': inst_name,
-                    'role': role_code
+                    'role': role_code,
                 }
-                
+
                 try:
-                    message_html = render_to_string('webpages/ctn_bpf/mails/new_operation.html', context)
+                    message_html = render_to_string('mails/new_operation.html', context)
                     email = EmailMessage(subject, message_html, email_from, [person.mail])
                     email.content_subtype = 'html'
-                    
+
                     if operation.fichier_joint:
+                        operation.fichier_joint.seek(0)
                         email.attach(operation.fichier_joint.name, operation.fichier_joint.read())
-                    
+
                     email.send(fail_silently=True)
                 except Exception as e:
                     print(f"Erreur lors de l'envoi à {person.mail}: {e}")
@@ -95,7 +101,6 @@ def send_operation_mail(operation_id):
         print(f"Erreur: L'opération {operation_id} n'existe pas en base.")
     except Exception as e:
         print(f"Erreur critique dans la tâche Celery: {e}")
-
 @shared_task
 def check_overdue_tasks():
     maintenant = timezone.now()
