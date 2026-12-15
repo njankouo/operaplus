@@ -354,10 +354,7 @@ class GroupeStructure(models.Model):
     nom = models.CharField(null=True,max_length=255)
     structure = models.ManyToManyField(Structure)
     def __str__(self):
-        if self.nom != None:
-            return self.nom
-        else:
-            return self.designation
+        return self.nom or f"Groupe {self.pk}"   # ← corrigé : « designation » n'existe pas sur GroupeStructure
 
     def struct_hierachy(self):
         values = self.values_hierachy
@@ -451,6 +448,7 @@ class Personnel(models.Model):
         return str(self.photo)
 
     def redirect(self):
+        from django.shortcuts import redirect   # ← corrigé : import manquant
         if self.is_technic:
             return redirect('/dashboard-technics/')
         return redirect('/')
@@ -581,16 +579,19 @@ class Personnel(models.Model):
         if institution == None:
             if self.actual_institution != None:
                 institution = self.actual_institution.id
+        if institution is None:      # ← corrigé : sans institution, on ne renvoie pas une structure « sans institution »
+            return None
         institution = Personnel_Structure.objects.filter(m_personnel__id=self.id,m_structure__institution=institution).first()
 
         return institution
 
     def get_institution(self):
+        # ← corrigé : une fiche rattachée à une institution mais à aucune de ses structures
+        # était vue « sans institution ». On garde l'institution de la structure, sinon l'institution active.
         tmp = self.get_structure()
-        bool(tmp)
-        if tmp != None:
-            tmp = self.get_structure().m_structure.institution
-        return tmp
+        if tmp is not None and tmp.m_structure is not None and tmp.m_structure.institution is not None:
+            return tmp.m_structure.institution
+        return self.actual_institution
 
     def get_programmes(self):
         result = set()
@@ -1114,7 +1115,7 @@ class Entity(models.Model):
         except:
             pass
         if self.m_type_entity.is_tache and self.m_type_entity.get_institution().finan_options == True:
-            result.append({'name':"montant Allloue","value":Tache.objects.get(id=int(self.id).montant)})
+            result.append({'name':"montant Allloue","value":Tache.objects.get(id=int(self.id)).montant})
         return result
 
     def values_repport(self):
@@ -1173,7 +1174,7 @@ class Entity(models.Model):
         if self.m_type_entity.is_tache == False:
             taches = self.taches()
         else:
-            taches = [Tache.objects.get(id=e.id)]
+            taches = [Tache.objects.get(id=self.id)]   # ← corrigé : « e » n'existait pas
             for t in taches:
                 if t.montant != None:
                     tmp += t.montant
@@ -1498,7 +1499,7 @@ class DataElement(models.Model):
         i = 0
         for f in self.m_fields:
             t = dict()
-            t['field'] = m_fields_type[i]
+            t['field'] = self.m_fields_type[i]   # ← corrigé : « self. » manquant
             t['value'] = f
             tmp.append(t)
             i+=1
@@ -1776,7 +1777,7 @@ class Indicateur(models.Model):
                 if b[0] == str(actual_year):
                     result = b[1]
                     break
-                    return result
+        return result   # ← corrigé : la valeur trouvée n'était jamais renvoyée
 
     def actu_value(self,period="#"):
         iV = IndicateurVal.objects.filter(m_indicateur__id=self.id)
@@ -1810,6 +1811,7 @@ class Indicateur(models.Model):
                 return s - avg(elts)*avg(elts)
 
             def e_type(elts):
+                from math import sqrt   # ← corrigé : import manquant
                 return sqrt(variance(elts))
 
             def is_null(elts):
@@ -2082,8 +2084,7 @@ class Tache(Entity):#PROTECT
 
     def structures_names(self):
         result = list()
-        bool(structs)
-        structs = self.structures.filter()
+        structs = self.structures.filter()   # ← corrigé : était utilisée avant d'être définie
         for r in structs:
             result.append(r.m_structure)
         return result
@@ -2334,9 +2335,8 @@ class SourceFinancement(models.Model):
    # montant = models.IntegerField(null=True)
     institution = models.ForeignKey(Institution, null= True, on_delete = models.SET_NULL)
 
-    class Meta:
-        def __str__(self):
-            return f"{self.nom}"
+    def __str__(self):   # ← corrigé : était placé dans Meta, donc jamais utilisé
+        return f"{self.nom or self.sigle or 'Source de financement'}"
 
 class Etape(models.Model):
     intitule = models.CharField(null=True, max_length=255)
@@ -2470,7 +2470,7 @@ class Operation(models.Model):#PROTECT
                     result.append(t.m_personnel)
         else:
             result.append(self.personnel)
-        return result0
+        return result   # ← corrigé : « result0 » n'existait pas
 
     def get_doer(self):
         result = list()
@@ -3018,7 +3018,7 @@ class OperationRapport(models.Model):
         if self.piece_jointe != None:
             result = self.piece_jointe.name
         else:
-            result = self.nom_piece_jointem
+            result = self.nom_piece_jointe   # ← corrigé : faute de frappe
         return str(result)
 class RapportFichier(models.Model):
     rapport = models.ForeignKey(OperationRapport, on_delete=models.CASCADE, related_name="fichiers")
@@ -3092,18 +3092,18 @@ class OperationPeriode(models.Model):
 
         tmp_val = get_period_values(periode,plannify+"_")[0]
 
-        ta1 = datetime.date(int(tmp_val[:4]),int(tmp_val[4:6]),int(tmp_val[6:8]))
-        ta2 = datetime.date(int(tmp_val[8:12]),int(tmp_val[12:14]),int(tmp_val[14:16]))
+        ta1 = date(int(tmp_val[:4]),int(tmp_val[4:6]),int(tmp_val[6:8]))      # ← corrigé : datetime.date → date
+        ta2 = date(int(tmp_val[8:12]),int(tmp_val[12:14]),int(tmp_val[14:16]))
         ta3 = ta2
         test = ta2.isoweekday()
         if test > 1 :
-            ta2 -= datetime.timedelta(test-1)
-            ta3 += datetime.timedelta(7-test)
+            ta2 -= timedelta(test-1)
+            ta3 += timedelta(7-test)
         test_dates =list()
         for i in range(5):
             test_dates.append("Du "+str(ta2)+" Au "+str(ta3))
-            ta2 += datetime.timedelta(7)
-            ta3 += datetime.timedelta(7)
+            ta2 += timedelta(7)
+            ta3 += timedelta(7)
         bumps1 = [int(tmp_val[:4]),int(tmp_val[4:6])-1,int(tmp_val[6:8])]
         bumps2 = [int(tmp_val[8:12]),int(tmp_val[12:14])-1,int(tmp_val[14:16])]
 
@@ -3628,7 +3628,7 @@ class Abonnement(models.Model):
         db_table = 'ctn_bpf_abonnement'
 
     def __str__(self):
-        return f"{self.client.username} - {self.package.nom}"
+        return f"{self.client} - {self.package.nom}"   # ← corrigé : Personnel n'a pas de « username »
 
 
 
