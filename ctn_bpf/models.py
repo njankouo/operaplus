@@ -3859,3 +3859,36 @@ class RapportTexte(models.Model):
 
      class Meta:
          unique_together = ('modele', 'periode')
+
+
+
+class DemandeInstitution(models.Model):
+    EN_ATTENTE, VALIDEE, REFUSEE, ANNULEE = 'attente', 'validee', 'refusee', 'annulee'
+    STATUTS = [(EN_ATTENTE, "En attente"), (VALIDEE, "Validée — institution créée"), (REFUSEE, "Refusée"), (ANNULEE, "Annulée par le demandeur")]
+
+    demandeur = models.ForeignKey(User, on_delete=models.CASCADE, related_name='demandes_institution')
+    nom = models.CharField("nom de l'institution", max_length=255)
+    sigle = models.CharField(max_length=40)
+    type_structure = models.CharField("type", max_length=60)
+    pays = models.CharField(max_length=2)
+    ville = models.CharField(max_length=120, blank=True)
+    site_web = models.URLField(blank=True)
+    taille_equipe = models.CharField("taille de l'équipe", max_length=20, blank=True)
+    domaines = models.CharField(max_length=255, blank=True)
+    fonction_demandeur = models.CharField("fonction du demandeur", max_length=255)
+    besoin = models.TextField("projets et besoins de suivi")
+
+    statut = models.CharField(max_length=10, choices=STATUTS, default=EN_ATTENTE, db_index=True)
+    motif_refus = models.TextField("motif du refus (envoyé au demandeur)", blank=True)
+    institution = models.ForeignKey(Institution, on_delete=models.SET_NULL, null=True, blank=True, related_name='demande_creation')
+    traitee_par = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    date_demande = models.DateTimeField(auto_now_add=True)
+    date_traitement = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-date_demande']
+        verbose_name = "demande de création d'institution"
+        verbose_name_plural = "demandes de création d'institution"
+
+    def __str__(self):
+        return f"{self.nom} ({self.sigle}) — {self.get_statut_display()}"

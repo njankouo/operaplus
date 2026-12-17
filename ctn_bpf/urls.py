@@ -3,6 +3,7 @@ from rest_framework.authtoken.views import obtain_auth_token
 from .forms_views import *
 from . import views
 from . import views_iso
+from . import premiere_institution
 # app_name = 'ctn_bpf'
 from graphene_django.views import GraphQLView
 from rest_framework import routers
@@ -107,7 +108,7 @@ urlpatterns = [
    path('avis_inform/',views.Avis_Informed,name="avis_inform"),
    path('edit_form/<int:id>',views.edit_form,name="edit_form"),
    path('edit-personnel/<int:id>/',views.edit_personnel,name="edit_personnel"),
-   path('recup_password',views.recup_password,name="recup_password"),
+   path('recup_password/',views.recup_password,name="recup_password"),
    path('verify/<str:email>',views.verify,name="verify"),
    path('verify_code',views.verify_code,name="verify_code"),
    path('new_password/',views.new_password,name="new_password"),
@@ -598,6 +599,10 @@ filter_urls = [
 
    path('priorisation/', views.priorisation, name='priorisation'),
    path('priorisation/update/', views.priorisation_update, name='priorisation_update'),
+   path('creer-compte/', views.creer_compte, name='creer_compte'),
+
+   path('sans-institution/premiere-institution/', premiere_institution.envoyer_demande, name='premiere_institution'),
+   path('sans-institution/annuler-demande/', premiere_institution.annuler_demande, name='annuler_demande_institution'),
 
  
 

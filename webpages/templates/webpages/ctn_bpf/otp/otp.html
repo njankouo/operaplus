@@ -2,129 +2,174 @@
 {% load static %}
 
 {% block content %}
-<br/><br/>
-<div class="min-h-[90vh] flex items-center justify-center px-4 py-12 bg-gradient-to-br from-slate-50 via-white to-red-50/30">
-    <div class="w-full max-w-md relative group">
-        <div class="absolute -top-12 -right-12 w-32 h-32 bg-red-200 rounded-full mix-blend-multiply filter blur-2xl opacity-20 animate-blob"></div>
-        
-        <div class="relative bg-white/80 backdrop-blur-xl rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.05)] p-8 md:p-12 border border-white animate-in fade-in zoom-in duration-700">
-            
-            <div class="flex justify-center mb-8">
-                <div class="relative">
-                    <div class="absolute inset-0 bg-red-500/20 rounded-3xl -rotate-6 scale-110 blur-sm"></div>
-                    <div class="relative w-20 h-20 bg-gradient-to-tr from-slate-900 to-slate-800 rounded-3xl flex items-center justify-center text-white shadow-xl ring-4 ring-white">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04m14.562 0c.03.346.038.694.038 1.05 0 5.232-2.31 9.774-5.938 12.791a11.952 11.952 0 01-11.876 0C3.31 16.774 1 12.232 1 7c0-.356.008-.704.038-1.05M12 18.055v-2.11" />
-                        </svg>
-                    </div>
-                </div>
-            </div>
+<!-- ===================== SAISIE DU CODE (OTP) — même style que « Mot de passe oublié » ===================== -->
+<style>
+.omp{--ink:#0B1626;--txt:#334155;--mute:#5B6676;--line:#E3E7EE;--soft:#F6F7F9;--acc:#EA580C;--acc-2:#C2410C;--ok:#2A8A7D;--warn:#E9A23B;--bad:#C8341B;
+  font-family:'Plus Jakarta Sans','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);padding:clamp(1.5rem,5vw,3.5rem) 1rem;display:flex;justify-content:center}
+.omp *,.omp *::before,.omp *::after{box-sizing:border-box}
+.omp-carte{width:100%;max-width:470px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:clamp(1.5rem,4vw,2.4rem);box-shadow:0 1px 3px rgba(11,22,38,.06)}
+.omp-etapes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 1.6rem;padding:0;list-style:none}
+.omp-etapes li{font-size:.7rem;font-weight:700;color:#8C96A5;padding-top:.55rem;border-top:3px solid var(--line)}
+.omp-etapes li.fait{border-color:var(--ok);color:var(--ok)}
+.omp-etapes li.ici{border-color:var(--acc);color:var(--ink)}
+.omp-ic{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:var(--ink);color:#fff;margin-bottom:1.1rem}
+.omp-ic svg{width:22px;height:22px}
+.omp h1{margin:0 0 .45rem;font-size:1.55rem;line-height:1.2;letter-spacing:-.025em}
+.omp-intro{margin:0 0 1.5rem;font-size:.93rem;line-height:1.6;color:var(--txt)}
+.omp-intro b{color:var(--ink)}
+.omp-flash{margin:0 0 1.1rem;padding:.75rem .9rem;border-radius:11px;font-size:.86rem;font-weight:600;background:#E6F4F1;color:#1E6B60;border:1px solid #BFE3DC}
+.omp-flash.error,.omp-global{background:#FDF1EE;color:#8A2512;border:1px solid #F4C9BE}
+.omp-global{margin:0 0 1.1rem;padding:.75rem .9rem;border-radius:11px;font-size:.86rem;font-weight:600}
+.omp-champ{display:flex;flex-direction:column;gap:.4rem;margin-bottom:1rem}
+.omp-champ label{font-size:.82rem;font-weight:700}
+.omp-in{position:relative}
+.omp input[type=email],.omp input[type=password],.omp input[type=text]{width:100%;height:48px;padding:0 .95rem;border:1px solid #D4DAE3;border-radius:12px;background:#fff;font:inherit;font-size:.95rem;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.omp input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 4px rgba(234,88,12,.12)}
+.omp input::placeholder{color:#A3ACB9}
+.omp .omp-code{height:60px;text-align:center;font-size:1.7rem!important;font-weight:800;letter-spacing:.55em;padding-left:.55em!important;font-variant-numeric:tabular-nums}
+.omp-champ.ko input{border-color:var(--bad)}
+.omp-err{display:none;font-size:.78rem;font-weight:600;color:var(--bad)}
+.omp-champ.ko .omp-err{display:block}
+.omp-oeil{position:absolute;right:.4rem;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;border-radius:9px;background:none;color:#7A8494;cursor:pointer;font:inherit;font-size:.75rem;font-weight:700}
+.omp-oeil:hover{background:var(--soft);color:var(--ink)}
+.omp input.omp-mdp{padding-right:4.2rem}
+.omp-force{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.omp-force i{height:4px;border-radius:9px;background:#E8ECF2}
+.omp-force[data-n="1"] i:nth-child(-n+1){background:var(--bad)}.omp-force[data-n="2"] i:nth-child(-n+2){background:var(--warn)}.omp-force[data-n="3"] i:nth-child(-n+3){background:#7FB89E}.omp-force[data-n="4"] i{background:var(--ok)}
+.omp-regles{display:flex;flex-wrap:wrap;gap:.25rem .9rem;margin:0;padding:0;list-style:none;font-size:.75rem;color:var(--mute)}
+.omp-regles li::before{content:"\25CB";margin-right:.3rem;color:#A3ACB9}
+.omp-regles li.ok{color:var(--ok)}.omp-regles li.ok::before{content:"\2713";color:var(--ok);font-weight:800}
+.omp-btn{width:100%;height:50px;border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-size:.95rem;font-weight:800;cursor:pointer;transition:background .15s}
+.omp-btn:hover{background:var(--acc-2)}
+.omp-btn:focus-visible{outline:3px solid rgba(234,88,12,.35);outline-offset:2px}
+.omp-btn[disabled]{opacity:.7;cursor:wait}
+.omp-sous{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-top:1rem;font-size:.83rem;color:var(--mute)}
+.omp-sous a{color:var(--acc-2);font-weight:700;text-decoration:none}
+.omp-sous a:hover{text-decoration:underline}
+.omp-minuteur{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+.omp-minuteur.bientot{color:var(--bad)}
+.omp-pied{margin-top:1.6rem;padding-top:1.2rem;border-top:1px solid var(--line);text-align:center;font-size:.85rem}
+.omp-pied a{color:var(--mute);font-weight:700;text-decoration:none}
+.omp-pied a:hover{color:var(--ink)}
+.omp-note{margin:1rem 0 0;font-size:.78rem;line-height:1.55;color:var(--mute)}
+</style>
+<style>
+.omp-cases{display:grid;grid-template-columns:repeat(6,1fr);gap:.5rem}
+.omp-cases input{height:58px!important;padding:0!important;text-align:center;font-size:1.55rem!important;font-weight:800;font-variant-numeric:tabular-nums;caret-color:var(--acc)}
+.omp-cases input.plein{border-color:#9BCFC6}
+.omp-champ.ko .omp-cases input{border-color:var(--bad)}
+@media (max-width:380px){.omp-cases{gap:.35rem}.omp-cases input{height:50px!important;font-size:1.3rem!important}}
+</style>
 
-            <div class="text-center mb-10">
-                <h1 class="text-3xl font-extrabold text-slate-900 mb-3 tracking-tight">Vérification</h1>
-                <p class="text-slate-500 leading-relaxed text-sm">
-                    Nous avons envoyé un code à 6 chiffres à <br>
-                    <span class="font-bold text-slate-700">{{ request.session.reset_email }}</span>
-                </p>
-            </div>
+<section class="omp" aria-labelledby="ompTitre">
+  <div class="omp-carte">
+    <ol class="omp-etapes" aria-label="Étapes">
+      <li class="fait">1. Votre adresse</li>
+      <li class="ici" aria-current="step">2. Le code reçu</li>
+      <li>3. Nouveau mot de passe</li>
+    </ol>
 
-            <form method="post" action="/verify_otp/" class="space-y-8">
-                {% csrf_token %}
-                
-                <div class="flex justify-between gap-2 md:gap-4" id="otp-inputs">
-                    {% for i in "123456" %}
-                    <input type="text" maxlength="1" 
-                        class="w-12 h-14 md:w-14 md:h-16 text-center text-2xl font-black bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-red-500 focus:ring-4 focus:ring-red-500/10 focus:bg-white transition-all outline-none text-slate-800"
-                        pattern="[0-9]*" inputmode="numeric">
-                    {% endfor %}
-                </div>
-                
-                <input type="hidden" name="otp" id="full-otp">
+    {% for m in messages %}{% if m.tags == 'error' %}<div class="omp-flash error" role="alert">{{ m }}</div>{% endif %}{% endfor %}
 
-                <div class="text-center">
-                    <p class="text-sm text-slate-400 mb-1">Le code expire dans :</p>
-                    <div id="timer" class="text-lg font-mono font-bold text-red-600 bg-red-50 inline-block px-4 py-1 rounded-full border border-red-100">
-                        05:00
-                    </div>
-                </div>
+    <span class="omp-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+    <h1 id="ompTitre">Saisissez le code reçu</h1>
+    <p class="omp-intro">Si un compte existe pour <b>{% if email_masque %}{{ email_masque }}{% else %}{{ request.session.reset_email|default:"cette adresse" }}{% endif %}</b>, un code à 6 chiffres vient d'y être envoyé. Pensez à regarder dans les courriers indésirables.</p>
 
-                <button type="submit" 
-                    class="w-full bg-slate-900 hover:bg-red-600 text-white font-bold py-4 rounded-2xl shadow-xl shadow-slate-200 hover:shadow-red-200 transform hover:-translate-y-1 transition-all duration-300 flex items-center justify-center gap-3">
-                    Vérifier le code
-                </button>
-            </form>
-
-            <div class="mt-10 pt-8 border-t border-slate-100 text-center">
-                <p class="text-sm text-slate-500">
-                    Vous n'avez rien reçu ? 
-                    <a href="/recup_password" class="text-red-600 font-bold hover:underline ml-1">Renvoyer</a>
-                </p>
-            </div>
+    <form method="post" action="/verify_otp/" id="ompOtp" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="otp" id="ompOtpValeur">
+      <div class="omp-champ{% if erreur_code %} ko{% endif %}">
+        <label for="ompC1">Code de vérification</label>
+        <div class="omp-cases" role="group" aria-label="Code à 6 chiffres">
+          <input type="text" id="ompC1" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Chiffre 1" autofocus>
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Chiffre 2">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Chiffre 3">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Chiffre 4">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Chiffre 5">
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Chiffre 6">
         </div>
+        <span class="omp-err">{{ erreur_code|default:"Saisissez les 6 chiffres du code." }}</span>
+      </div>
+      <button class="omp-btn" type="submit" id="ompValider">Vérifier le code</button>
+    </form>
+
+    <div class="omp-sous">
+      {% if reste %}<span>Valable encore <span class="omp-minuteur" id="ompMinuteur" data-reste="{{ reste }}">{{ reste }} s</span></span>{% else %}<span>Le code est valable quelques minutes.</span>{% endif %}
+      <a href="/recup_password/">Renvoyer un code</a>
     </div>
-</div>
+
+    <p class="omp-note">Vous n'avez rien demandé ? Ignorez simplement l'e-mail : votre mot de passe actuel reste valable.</p>
+    <div class="omp-pied"><a href="/log_account/">← Retour à la connexion</a></div>
+  </div>
+</section>
 
 <script>
-    // 1. Logique du Timer
-    let duration = 300; // 5 minutes en secondes
-    const display = document.querySelector('#timer');
-    
-    const startTimer = (duration, display) => {
-        let timer = duration, minutes, seconds;
-        const countdown = setInterval(() => {
-            minutes = parseInt(timer / 60, 10);
-            seconds = parseInt(timer % 60, 10);
-
-            minutes = minutes < 10 ? "0" + minutes : minutes;
-            seconds = seconds < 10 ? "0" + seconds : seconds;
-
-            display.textContent = minutes + ":" + seconds;
-
-            if (--timer < 0) {
-                clearInterval(countdown);
-                display.textContent = "EXPIRÉ";
-                display.classList.add('text-slate-400', 'bg-slate-100');
-            }
-        }, 1000);
-    };
-
-    // 2. Logique des inputs (Auto-focus et concaténation)
-    const inputs = document.querySelectorAll('#otp-inputs input');
-    const fullOtpInput = document.querySelector('#full-otp');
-
-    inputs.forEach((input, index) => {
-        // Passer au suivant après saisie
-        input.addEventListener('input', (e) => {
-            if (e.target.value.length === 1 && index < inputs.length - 1) {
-                inputs[index + 1].focus();
-            }
-            updateFullOtp();
-        });
-
-        // Retour en arrière (Backspace)
-        input.addEventListener('keydown', (e) => {
-            if (e.key === "Backspace" && !e.target.value && index > 0) {
-                inputs[index - 1].focus();
-            }
-        });
+(function () {
+  var scene = document.querySelector('.omp');
+  /* la barre de navigation de presentation.html est fixée en haut : la carte se place juste en dessous */
+  function sousLaNav() {
+    if (!scene) return;
+    scene.style.marginTop = '';
+    var bas = 0, vu = new Set();
+    [0.1, 0.5, 0.9].forEach(function (x) {
+      document.elementsFromPoint(innerWidth * x, 2).forEach(function (e) {
+        for (var n = e; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+          if (vu.has(n)) break; vu.add(n);
+          var pos = getComputedStyle(n).position;
+          if ((pos === 'fixed' || pos === 'sticky') && !scene.contains(n)) { bas = Math.max(bas, n.getBoundingClientRect().bottom); break; }
+        }
+      });
     });
+    var haut = scene.getBoundingClientRect().top + scrollY;
+    if (bas > haut) scene.style.marginTop = Math.ceil(bas - haut) + 'px';
+  }
+  sousLaNav(); addEventListener('load', sousLaNav); addEventListener('resize', sousLaNav);
 
-    function updateFullOtp() {
-        let otpValue = "";
-        inputs.forEach(input => otpValue += input.value);
-        fullOtpInput.value = otpValue;
-    }
 
-    window.onload = () => startTimer(duration, display);
+  /* 6 cases : saisie, collage, effacement, flèches ; envoi automatique au 6e chiffre */
+  var f = document.getElementById('ompOtp'), cases = [].slice.call(f.querySelectorAll('.omp-cases input')), cache = document.getElementById('ompOtpValeur');
+  function code() { return cases.map(function (c) { return c.value; }).join(''); }
+  function maj() { cases.forEach(function (c) { c.classList.toggle('plein', !!c.value); }); }
+  function remplir(chiffres, depuis) {
+    chiffres = chiffres.replace(/\D/g, '');
+    for (var k = 0; k < chiffres.length && depuis + k < 6; k++) cases[depuis + k].value = chiffres[k];
+    var suivant = Math.min(depuis + chiffres.length, 5); cases[suivant].focus(); maj();
+    if (code().length === 6) envoyer();
+  }
+  function envoyer() {
+    cache.value = code();
+    if (cache.value.length !== 6) { f.querySelector('.omp-champ').classList.add('ko'); return false; }
+    document.getElementById('ompValider').disabled = true; f.submit(); return true;
+  }
+  cases.forEach(function (c, i) {
+    c.addEventListener('input', function () {
+      var v = c.value.replace(/\D/g, '');
+      if (v.length > 1) { c.value = ''; remplir(v, i); return; }      /* collage ou remplissage automatique du code */
+      c.value = v; maj();
+      f.querySelector('.omp-champ').classList.remove('ko');
+      if (v && i < 5) cases[i + 1].focus();
+      if (code().length === 6) envoyer();
+    });
+    c.addEventListener('keydown', function (e) {
+      if (e.key === 'Backspace' && !c.value && i > 0) { cases[i - 1].value = ''; cases[i - 1].focus(); maj(); e.preventDefault(); }
+      if (e.key === 'ArrowLeft' && i > 0) { cases[i - 1].focus(); e.preventDefault(); }
+      if (e.key === 'ArrowRight' && i < 5) { cases[i + 1].focus(); e.preventDefault(); }
+    });
+    c.addEventListener('paste', function (e) { e.preventDefault(); remplir((e.clipboardData || window.clipboardData).getData('text'), i); });
+    c.addEventListener('focus', function () { c.select(); });
+  });
+  f.addEventListener('submit', function (e) { e.preventDefault(); envoyer(); });
+
+  /* minuteur de validité */
+  var m = document.getElementById('ompMinuteur');
+  if (m) {
+    var reste = parseInt(m.dataset.reste, 10) || 0;
+    (function tic() {
+      if (reste <= 0) { m.textContent = 'expiré'; m.classList.add('bientot'); return; }
+      m.textContent = Math.floor(reste / 60) + ' min ' + String(reste % 60).padStart(2, '0') + ' s';
+      m.classList.toggle('bientot', reste < 60); reste--; setTimeout(tic, 1000);
+    })();
+  }
+})();
 </script>
-
-<style>
-    @keyframes blob {
-        0% { transform: translate(0px, 0px) scale(1); }
-        33% { transform: translate(30px, -50px) scale(1.1); }
-        66% { transform: translate(-20px, 20px) scale(0.9); }
-        100% { transform: translate(0px, 0px) scale(1); }
-    }
-    .animate-blob { animation: blob 7s infinite; }
-</style>
 {% endblock %}

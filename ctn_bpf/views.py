@@ -138,7 +138,7 @@ from decimal import Decimal, InvalidOperation, getcontext, ROUND_HALF_UP
 import logging
 from django.views.decorators.cache import cache_page, cache_control, never_cache
 import re as _re
-
+from django_countries import countries
 
 def save_institution(request):
     lien = request.POST['lien']
@@ -7009,111 +7009,221 @@ def NewPassword(request):
     template = 'verify/verify.html'
     return render(request, template)
 
-
-def set_new_password(request):
-    # 1. Sécurité : Vérifier que l'utilisateur a bien validé l'OTP avant d'accéder à cette page
-    reset_email = request.session.get('reset_email')
-    
-    if not reset_email:
-        dj_messages.error(request, "Accès non autorisé. Veuillez recommencer la procédure.")
-        return redirect('/bad_auth/')
-
-    if request.method == "POST":
-        password = request.POST.get('password')
-        confirm_password = request.POST.get('confirm_password')
-
-        # 2. Vérification de la correspondance
-        if password != confirm_password:
-            dj_messages.error(request, "Les mots de passe ne correspondent pas.")
-            return redirect(request.META.get('HTTP_REFERER','/'))
-
-        # 3. Récupération de l'utilisateur et mise à jour
-        try:
-            user = User.objects.get(username=reset_email)
-            
-            # Utilisation de set_password pour hacher le mot de passe (sécurité)
-            user.set_password(password)
-            user.save()
-
-            # 4. Nettoyage de la session pour éviter de réutiliser le lien
-            request.session.flush()
-
-            dj_messages.success(request, "Votre mot de passe a été réinitialisé avec succès. Vous pouvez vous connecter.")
-            return redirect('/log_account/')
-
-        except User.DoesNotExist:
-            dj_messages.error(request, "Une erreur est survenue. Utilisateur introuvable.")
-            return redirect(request.META.get('HTTP_REFERER','/'))
-
-    return render(request, '/presentation/')
-
+# =====================================================================================================
+#  MOT DE PASSE OUBLIÉ — version sécurisée, à coller dans views.py À LA PLACE de vos 4 fonctions :
+#  recup_password, verify_otp, set_new_password, save_password  (mêmes noms, mêmes gabarits, mêmes adresses)
+#
+#  Principe : la réponse est la même que l'adresse ait un compte ou non (on ne révèle jamais qui est inscrit).
+#  Seules les erreurs qui ne dévoilent rien sont précisées : adresse vide / mal écrite, faute de frappe,
+#  domaine inexistant, envoi non configuré, trop de demandes.
+#  La page du nouveau mot de passe ne s'ouvre QU'APRÈS un code validé (clé « reset_ok »).
+#  Après le changement : connexion automatique et arrivée sur /institution/ (+ e-mail d'alerte).
+# =====================================================================================================
 
 def recup_password(request):
-    if request.method == "POST":
-        email = request.POST.get('email')
-        
-        # On vérifie si l'utilisateur existe (souvent l'email est dans le champ email, pas username)
-        user = User.objects.filter(email=email).first()
-        
-        if user:
-            # 1. Générer le code OTP (Note: randint avec un i minuscule)
-            otp_code = random.randint(100000, 999999)
-            
-            # 2. Stocker l'OTP et l'email en session (plus sûr qu'un cookie visible)
+    import difflib
+    import logging
+    import secrets
+    import socket
+    from django.core.cache import cache
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+
+    gabarit = 'recup_password.html'
+    if request.method != "POST":
+        return render(request, gabarit)
+
+    email = (request.POST.get('email') or '').strip().lower()
+    ctx = {'valeur_email': email}
+
+    def alerte(titre, texte, status=400, correction=None):
+        ctx['alerte'] = {'titre': titre, 'texte': texte, 'correction': correction}
+        return render(request, gabarit, ctx, status=status)
+
+    ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', ''))
+    cle_ip = f"recup-ip:{ip}"
+    if cache.get(cle_ip, 0) >= 10:
+        return alerte("Trop de demandes", "Plus de 10 demandes en une heure depuis cette connexion. Patientez une heure avant de réessayer.", 429)
+    cache.set(cle_ip, cache.get(cle_ip, 0) + 1, 3600)
+
+    # --- erreurs qui ne révèlent rien sur les comptes ---
+    if not email:
+        return alerte("Adresse manquante", "Saisissez l'adresse e-mail de votre compte.")
+    try:
+        validate_email(email)
+    except ValidationError:
+        return alerte("Adresse invalide", f"« {email} » n'est pas une adresse e-mail valide. Exemple attendu : prenom.nom@organisation.org")
+
+    nom, domaine = email.rsplit('@', 1)
+    connus = ['gmail.com', 'yahoo.fr', 'yahoo.com', 'hotmail.com', 'hotmail.fr', 'outlook.com', 'outlook.fr', 'live.fr', 'icloud.com']
+    if domaine not in connus:
+        proche = difflib.get_close_matches(domaine, connus, n=1, cutoff=0.8)
+        if proche:
+            return alerte("Faute de frappe probable", f"Le domaine « {domaine} » ressemble à « {proche[0]} ». "
+                          f"Vouliez-vous écrire {nom}@{proche[0]} ?", correction=f"{nom}@{proche[0]}")
+        try:
+            socket.getaddrinfo(domaine, None)
+        except socket.gaierror as e:
+            if e.errno in (getattr(socket, 'EAI_NONAME', -2), getattr(socket, 'EAI_NODATA', -5)):   # domaine réellement inconnu
+                return alerte("Domaine inexistant", f"Le domaine « {domaine} » n'existe pas : cette adresse ne peut pas recevoir d'e-mail. Vérifiez l'orthographe.")
+        except Exception:
+            pass                                                   # panne DNS du serveur : on ne bloque personne
+
+    expediteur = (getattr(settings, 'DEFAULT_FROM_EMAIL', '') or getattr(settings, 'EMAIL_HOST_USER', '') or '').strip()
+    if not expediteur:
+        return alerte("Envoi d'e-mails non configuré", "Le serveur ne peut pas envoyer d'e-mails pour le moment. Prévenez l'administrateur de la plateforme.", 503)
+
+    cle_adr = f"recup-adr:{email}"                                  # compté pour toute adresse, inscrite ou non
+    if cache.get(cle_adr, 0) >= 3:
+        return alerte("Trop de demandes pour cette adresse", "3 demandes ont déjà été faites pour cette adresse dans l'heure. "
+                      "Utilisez le dernier code reçu (pensez aux courriers indésirables), ou patientez une heure.", 429)
+    cache.set(cle_adr, cache.get(cle_adr, 0) + 1, 3600)
+
+    # --- même suite, que l'adresse ait un compte ou non ---
+    for k in ('reset_otp', 'reset_ok', 'otp_essais'):
+        request.session.pop(k, None)
+    request.session['reset_email'] = email
+    request.session['otp_timestamp'] = time.time()
+    request.session['otp_essais'] = 0
+
+    if User.objects.filter(email__iexact=email, is_active=True).exists():
+        otp_code = 100000 + secrets.randbelow(900000)
+        try:
+            send_mail("OperaPlus — votre code de récupération",
+                      f"Bonjour,\n\nVotre code de réinitialisation OperaPlus est : {otp_code}\n\nIl est valable 5 minutes. "
+                      f"Si vous n'avez rien demandé, ignorez ce message : votre mot de passe actuel reste valable.\n\nL'équipe OperaPlus",
+                      expediteur, [email], fail_silently=False)
             request.session['reset_otp'] = otp_code
-            request.session['reset_email'] = email
-            request.session['otp_timestamp'] = time.time()
-            
-            # 3. Envoyer l'email
-            subject = "Votre code de récupération"
-            message = f"Bonjour, votre code de réinitialisation est : {otp_code}"
-            email_from = settings.DEFAULT_FROM_EMAIL
-            recipient_list = [email]
-            
-            try:
-                send_mail(subject, message, email_from, recipient_list)
-                dj_messages.success(request, "Un code de vérification a été envoyé à votre adresse email.")
-                return redirect('/verify_otp_page/') # Redirige vers la page de saisie du code
-            except Exception as e:
-                dj_messages.error(request, "Erreur lors de l'envoi de l'email. Réessayez plus tard.")
-        else:
-            # Sécurité : On affiche souvent le même message pour ne pas confirmer qu'un email existe
-            dj_messages.error(request, "Aucun compte n'est associé à cet email.")
-            
-    return render(request, 'votre_dossier/recup_password.html')
+        except Exception:
+            logging.getLogger('operaplus').exception("Code de récupération non envoyé à %s", email)   # cause précise : journaux du serveur
+            return alerte("Service d'e-mail indisponible", "Le code n'a pas pu être envoyé pour le moment. Réessayez dans quelques minutes.", 503)
+
+    dj_messages.success(request, "Si un compte existe pour cette adresse, un code vient d'y être envoyé.")
+    return redirect('/verify_otp_page/')
 
 
 def verify_otp(request):
+    from django.utils.crypto import constant_time_compare
+
+    email = request.session.get('reset_email')
+    otp_time = request.session.get('otp_timestamp')
+    session_otp = request.session.get('reset_otp')                 # absent si l'adresse n'a pas de compte : aucun code ne marchera
+    duree_validite = 300
+
+    if not email or not otp_time:
+        dj_messages.error(request, "Session expirée. Veuillez redemander un code.")
+        return redirect('/recup_password/')
+
+    reste = int(duree_validite - (time.time() - otp_time))
+    if reste <= 0:
+        for k in ('reset_otp', 'otp_timestamp', 'otp_essais', 'reset_ok'):
+            request.session.pop(k, None)
+        dj_messages.error(request, "Le code a expiré (5 minutes). Demandez-en un nouveau.")
+        return redirect('/recup_password/')
+
+    nom, _, dom = email.partition('@')
+    contexte = {'reste': reste, 'email_masque': nom[:1] + '•' * max(len(nom) - 2, 1) + nom[-1:] + '@' + dom}
+
     if request.method == "POST":
-        user_otp = request.POST.get('otp')
-        session_otp = request.session.get('reset_otp')
-        otp_time = request.session.get('otp_timestamp')
-        
-        # 1. Vérifier si les données existent en session
-        if not session_otp or not otp_time:
-            dj_messages.error(request, "Session expirée. Veuillez redemander un code.")
-            return redirect('/bad_auth/')
+        essais = request.session.get('otp_essais', 0) + 1
+        request.session['otp_essais'] = essais
+        user_otp = ''.join(ch for ch in (request.POST.get('otp') or '') if ch.isdigit())
 
-        # 2. Calculer la durée (ex: 300 secondes = 5 minutes)
-        duree_validite = 300 
-        temps_ecoule = time.time() - otp_time
-
-        if temps_ecoule > duree_validite:
-            # Supprimer les données expirées
-            del request.session['reset_otp']
-            del request.session['otp_timestamp']
-            dj_messages.error(request, "Le code OTP a expiré (limite de 5 min).")
-            return redirect('/bad_auth/')
-
-        # 3. Vérifier si le code est correct
-        if str(user_otp) == str(session_otp):
-            # Code valide ! On peut rediriger vers le changement de mot de passe
+        if session_otp and len(user_otp) == 6 and constant_time_compare(user_otp, str(session_otp)):
+            for k in ('reset_otp', 'otp_timestamp', 'otp_essais'):
+                request.session.pop(k, None)
+            request.session['reset_ok'] = time.time()
+            request.session.cycle_key()
             return redirect('/new-password/')
-        else:
-            dj_messages.error(request, "Code incorrect.")
-            
-    return render(request, 'verify_otp.html')        
 
+        if essais >= 5:
+            for k in ('reset_otp', 'otp_timestamp', 'otp_essais', 'reset_ok'):
+                request.session.pop(k, None)
+            dj_messages.error(request, "Trop d'essais. Par sécurité, demandez un nouveau code.")
+            return redirect('/recup_password/')
+        restants = 5 - essais
+        contexte['erreur_code'] = f"Code incorrect. Encore {restants} essai{'s' if restants > 1 else ''}."
+
+    return render(request, 'verify_otp.html', contexte)
+
+
+def _changer_mot_de_passe(request, gabarit):
+    """Commun à set_new_password et save_password : exige un code validé il y a moins de 10 minutes,
+    change le mot de passe, CONNECTE la personne et l'envoie sur /institution/."""
+    import logging
+    from django.contrib.auth import login as connecter
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError
+    from django.db.models import F
+
+    ok, email = request.session.get('reset_ok'), request.session.get('reset_email')
+    comptes = list(User.objects.filter(email__iexact=email, is_active=True)) if email else []
+    if not ok or not comptes or time.time() - ok > 600:
+        for k in ('reset_ok', 'reset_otp', 'otp_timestamp', 'otp_essais'):
+            request.session.pop(k, None)
+        dj_messages.error(request, "Validez d'abord le code reçu par e-mail.")
+        return redirect('/recup_password/')
+
+    nom, _, dom = email.partition('@')
+    contexte = {'email_masque': nom[:1] + '•' * max(len(nom) - 2, 1) + nom[-1:] + '@' + dom}
+    if request.method != "POST":
+        return render(request, gabarit, contexte)
+
+    password = request.POST.get('password') or ''
+    confirmation = request.POST.get('confirm_password') or request.POST.get('retyppassword') or ''
+    if password != confirmation:                                    # toutes les erreurs sont signalées en même temps
+        contexte['erreur_confirmation'] = "Les deux mots de passe ne sont pas identiques."
+    try:
+        validate_password(password, user=comptes[0])
+    except ValidationError as e:
+        contexte['erreur_mot_de_passe'] = ' '.join(e.messages)
+    if 'erreur_confirmation' in contexte or 'erreur_mot_de_passe' in contexte:
+        return render(request, gabarit, contexte, status=400)
+
+    for u in comptes:                                              # tous les comptes actifs de cette boîte e-mail
+        u.set_password(password)
+        u.save(update_fields=['password'])
+
+    # compte à ouvrir : comme à la connexion, d'abord celui rattaché à une institution
+    compte = (User.objects.filter(id__in=[u.id for u in comptes])
+              .order_by(F('personnel__actual_institution').desc(nulls_last=True), F('personnel').desc(nulls_last=True), '-last_login', '-id')
+              .first())
+    for k in ('reset_ok', 'reset_email', 'reset_otp', 'otp_timestamp', 'otp_essais'):
+        request.session.pop(k, None)
+    connecter(request, compte, backend='django.contrib.auth.backends.ModelBackend')   # nouvelle session (clé renouvelée)
+
+    expediteur = (getattr(settings, 'DEFAULT_FROM_EMAIL', '') or getattr(settings, 'EMAIL_HOST_USER', '') or '').strip()
+    if expediteur:
+        try:
+            send_mail("OperaPlus — votre mot de passe a été modifié",
+                      "Bonjour,\n\nLe mot de passe de votre compte OperaPlus vient d'être modifié.\n\n"
+                      "Si c'est vous, il n'y a rien à faire. Sinon, utilisez immédiatement « Mot de passe oublié » "
+                      "et prévenez l'administrateur de votre institution.\n\nL'équipe OperaPlus",
+                      expediteur, [compte.email], fail_silently=False)
+        except Exception:
+            logging.getLogger('operaplus').exception("Alerte « mot de passe modifié » non envoyée à %s", compte.email)
+
+    dj_messages.success(request, "Mot de passe modifié : vous êtes connecté.")
+    return redirect('/institution/')
+
+
+GABARIT_NOUVEAU_MDP = 'new_password.html'  
+
+
+def set_new_password(request):
+    return _changer_mot_de_passe(request, GABARIT_NOUVEAU_MDP)
+
+
+def save_password(request):
+    return _changer_mot_de_passe(request, GABARIT_NOUVEAU_MDP)
+
+
+def set_new_password(request):
+    return _changer_mot_de_passe(request, 'new_password.html')
+
+
+def save_password(request):
+    return _changer_mot_de_passe(request, 'new_password.html')
 
 def verify(request,email):
     context=basis(request)
@@ -19308,17 +19418,6 @@ class SansInstitutionMiddleware:
         return self.get_response(request)
 
 
-def sans_institution(request):
-    if not request.user.is_authenticated:
-        return redirect(settings.LOGIN_URL)
-    personnel, institution = _institution_active(request.user)
-    if institution is not None:                      # ré-associé entre-temps : retour à l'accueil
-        return redirect('/')
-    return render(request, 'sans_institution.html', {
-        'personnel': personnel,
-        'lien_deconnexion': URL_DECONNEXION,
-        'courriel_support': getattr(settings, 'DEFAULT_FROM_EMAIL', ''),
-    })
 
 
 def save_structure_indicateur(request, id):
@@ -20354,3 +20453,115 @@ def recherche(request):
                             icone='fa-solid fa-user', url=_url(p, URL_PERSONNEL)))
 
     return JsonResponse({'resultats': out})
+
+
+
+def _pays_inscription():
+    """Pays de django-countries (noms dans la langue du site), sous la forme attendue par sign_in.html."""
+    from types import SimpleNamespace
+    from django_countries import countries
+    return [SimpleNamespace(id=code, code2=code, name=str(nom)) for code, nom in countries]
+
+
+def creer_compte(request):
+    import secrets
+    from django.contrib import messages as msg
+    from django.contrib.auth import get_user_model, login as connecter
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.cache import cache
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+    from django.db import transaction
+    from django.utils import timezone
+
+    if request.user.is_authenticated:
+        return redirect('/institution/')
+
+    countries = _pays_inscription()
+    ctx = {'countries': countries, 'valeurs': {}, 'erreurs': {}}
+    if request.method != 'POST':
+        return render(request, 'sign_in.html', ctx)
+
+    Utilisateur = get_user_model()
+    p = request.POST
+    v = {k: (p.get(k) or '').strip() for k in ('prenom', 'nom', 'sexe', 'email', 'tel', 'fonction', 'pays')}
+    v['email'] = v['email'].lower()
+    ctx['valeurs'] = v
+    err = ctx['erreurs']
+
+    if p.get('site_web'):                                   # champ piège invisible : rempli = robot
+        return redirect('/')
+
+    ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', ''))
+    cle = f"creer-compte:{ip}"
+    essais = cache.get(cle, 0)
+    if essais >= 20:
+        err['general'] = "Trop de tentatives depuis cette connexion. Réessayez dans une heure."
+        return render(request, 'sign_in.html', ctx, status=429)
+    cache.set(cle, essais + 1, 3600)
+
+    if not v['prenom']:
+        err['prenom'] = "Indiquez votre prénom."
+    if not v['nom']:
+        err['nom'] = "Indiquez votre nom."
+    if v['sexe'] not in ('H', 'F'):
+        err['sexe'] = "Choisissez une option."
+    try:
+        validate_email(v['email'])
+    except ValidationError:
+        err['email'] = "Cette adresse e-mail n'est pas valide."
+    else:
+        if Utilisateur.objects.filter(email__iexact=v['email']).exists() or Personnel.objects.filter(mail__iexact=v['email']).exists():
+            err['email'] = "Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié »."
+    if v['tel'] and sum(ch.isdigit() for ch in v['tel']) < 8:
+        err['tel'] = "Numéro trop court : indiquez l'indicatif du pays."
+    if not v['fonction']:
+        err['fonction'] = "Indiquez votre fonction."
+
+    # pays : code à 2 lettres (comme le reste de la plateforme), sinon identifiant
+    pays = next((c for c in countries if v['pays'] and (getattr(c, 'code2', '') or '').upper() == v['pays'].upper()), None)
+    if pays is None and v['pays']:
+        pays = next((c for c in countries if str(c.id) == v['pays']), None)
+    if pays is None:
+        err['pays'] = "Choisissez votre pays."
+
+    mdp, mdp2 = p.get('mot_de_passe') or '', p.get('confirmation') or ''
+    if mdp != mdp2:
+        err['confirmation'] = "Les deux mots de passe ne sont pas identiques."
+    try:
+        validate_password(mdp, user=Utilisateur(username='', email=v['email'], first_name=v['prenom'], last_name=v['nom']))
+    except ValidationError as e:
+        err['mot_de_passe'] = ' '.join(e.messages)
+    if p.get('accord') != 'on':
+        err['accord'] = "Cochez cette case pour continuer."
+
+    if err:
+        return render(request, 'sign_in.html', ctx, status=400)
+
+    identifiant = f"user_{secrets.token_hex(4)}"
+    while Utilisateur.objects.filter(username=identifiant).exists():
+        identifiant = f"user_{secrets.token_hex(4)}"
+
+    with transaction.atomic():
+        compte = Utilisateur.objects.create_user(username=identifiant, email=v['email'], password=mdp,
+                                                 first_name=v['prenom'], last_name=v['nom'])
+        Personnel.objects.create(bd_user=compte, nom=v['nom'], prenom=v['prenom'], mail=v['email'], tel=v['tel'] or None,
+                                 sexe=v['sexe'], fonction=v['fonction'],
+                                 country=pays.code2.upper() if pays.code2 else pays.name,
+                                 date_enregistrement=timezone.localdate())
+
+    cache.delete(cle)
+    connecter(request, compte, backend='django.contrib.auth.backends.ModelBackend')
+    msg.success(request, f"Bienvenue {v['prenom']} ! Dernière étape : demandez l'accès à votre institution.")
+    return redirect('/sans-institution/')
+
+from . import premiere_institution      # en haut du fichier, avec les autres imports
+
+
+def sans_institution(request):          # une seule fonction de ce nom dans le fichier
+    if not request.user.is_authenticated:
+        return redirect(settings.LOGIN_URL)
+    personnel, institution = _institution_active(request.user)
+    if institution is not None:
+        return redirect('/')
+    return premiere_institution.page(request)

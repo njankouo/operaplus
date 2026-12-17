@@ -125,6 +125,7 @@ INSTALLED_APPS = [
     'archive',
     'collecte',
     'referencement',
+    'django_countries',
 ]
 
 MIDDLEWARE = [
@@ -283,6 +284,11 @@ STATIC_ROOT = os.getenv('STATIC_ROOT', '/app/static/')
 MEDIA_ROOT = os.getenv('MEDIA_ROOT', '/app/media/')
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
+# ---------------------------------------------------------------------------Destinataires des demandes de création d'institution (page « Sans institution »)
+OPERAPLUS_EMAILS_DEMANDES = [
+    'dairounjankouo2019@gmail.com',
+    'henockmfouapon3@gmail.com',
+]
 # ------------------------------------------------------------------ tâches planifiées
 CRONJOBS = [
     ('0 8 * * *', 'ctn_bpf.management.commands.automatisation.Command.handle'),
