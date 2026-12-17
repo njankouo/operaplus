@@ -2431,6 +2431,146 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     </div>
 </header>
 {%endif%}
+<!-- ===== Bandeau des indicateurs — version compacte (ajout) : anneau d'avancement, chiffres mis en valeur, répartition cliquable ===== -->
+<script>
+(function () {
+    var a0 = document.querySelector('header a[href="/tache-archive/"]'); if (!a0) return;
+    var tete = a0.closest('header'), boite = tete.querySelector('.relative.z-10'); if (!boite || boite.dataset.lmKp) return;
+    boite.dataset.lmKp = '1';
+    function nombre(t) { var m = String(t || '').replace(/\s/g, '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : 0; }
+
+    /* 1. anneau : reprend la valeur de la barre d'origine (process_valid) */
+    var src = tete.querySelector('.sm\\:w-48 span:last-child'), p = Math.max(0, Math.min(100, nombre(src && src.textContent)));
+    var r = 36, c = 2 * Math.PI * r, txt = (Math.round(p * 10) / 10).toLocaleString('fr-FR');
+    var anneau = document.createElement('div');
+    anneau.className = 'lm-kp-anneau'; anneau.setAttribute('role', 'img'); anneau.setAttribute('aria-label', 'Avancement validé : ' + txt + ' %');
+    var r2 = 40.5, c2 = 2 * Math.PI * r2;   /* arc extérieur : déclaré (lu comme la jauge, /api/count_process/) */
+    anneau.innerHTML = '<svg viewBox="0 0 84 84" aria-hidden="true"><circle class="piste2" cx="42" cy="42" r="' + r2 + '"/>' +
+        '<circle class="decl" hidden cx="42" cy="42" r="' + r2 + '" stroke-dasharray="' + c2.toFixed(2) + '" stroke-dashoffset="' + c2.toFixed(2) + '"/>' +
+        '<circle class="piste" cx="42" cy="42" r="' + (r - 2) + '"/>' +
+        '<circle class="val" cx="42" cy="42" r="' + (r - 2) + '" stroke-dasharray="' + (2 * Math.PI * (r - 2)).toFixed(2) + '" stroke-dashoffset="' + (2 * Math.PI * (r - 2)).toFixed(2) + '"/></svg>' +
+        '<div class="txt" aria-hidden="true"><b>' + txt + '<small>%</small></b><span>validé</span></div>';
+    boite.insertBefore(anneau, boite.firstChild);
+    var ci = 2 * Math.PI * (r - 2);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { anneau.querySelector('.val').setAttribute('stroke-dashoffset', (ci * (1 - p / 100)).toFixed(2)); }); });
+
+    /* 2. chiffres : « 12 Archivées » → grand nombre + libellé ; le sous-titre devient l'info-bulle */
+    var n = {};
+    tete.querySelectorAll('.grid > a').forEach(function (a) {
+        var s = a.querySelectorAll('.flex-col > span'); if (!s.length) return;
+        var brut = s[0].textContent.trim(), m = brut.match(/^(-?[\d\s.,]*)\s*(.*)$/), val = nombre(m[1]), lib = (m[2] || brut).trim();
+        n[a.getAttribute('href')] = val;
+        s[0].innerHTML = '<b class="lm-kp-n">' + val.toLocaleString('fr-FR') + '</b> <em class="lm-kp-l">' + lib.replace(/[<>&]/g, '') + '</em>';
+        if (s[1] && !a.title) a.title = lib + ' — ' + s[1].textContent.trim().toLowerCase();
+    });
+    var retard = tete.querySelector('a[href="/tache-retards/"]'); if (retard && n['/tache-retards/'] > 0) retard.classList.add('lm-kp-alerte');
+
+    /* 4. le sélecteur « Processus / Technique / Finance » rejoint le bandeau ; sa rangée disparaît (≈ 106 px gagnés) */
+    function integrer() {
+        var rangee = document.querySelector('section.lm-tdb'), choix = rangee && rangee.querySelector('.lm-tdb-choix'), ligne = tete.querySelector('.mb-6');
+        if (!choix || !ligne || tete.querySelector('.lm-kp-vues')) return;
+        var vues = document.createElement('div'); vues.className = 'lm-kp-vues';
+        vues.appendChild(choix);                                             // même <form> : même envoi POST /gest_dashboard_data/
+        var cfg = rangee.querySelector('#lmTdbConfig'); if (cfg) vues.appendChild(cfg);
+        ligne.appendChild(vues);
+        rangee.hidden = true;
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', integrer); else integrer();
+
+    /* 3. répartition des opérations, chaque segment ouvre sa liste.
+          « Planifiées » compte TOUTES les opérations (index_log) : on découpe en à démarrer / en cours / validées, sans double compte. */
+    var vPlan = n['/tache-effectuee/'] || 0, vCours = n['/tache-Attente/'] || 0, vVal = n['/tache-valide/'] || 0;
+    var parts = [['afaire', '/tache-effectuee/', 'à démarrer', Math.max(0, vPlan - vCours - vVal)], ['encours', '/tache-Attente/', 'en cours', vCours], ['validees', '/tache-valide/', 'validées', vVal]];
+    var total = Math.max(vPlan, parts.reduce(function (t, x) { return t + x[3]; }, 0));
+    if (total > 0) {
+        var barre = document.createElement('div');
+        barre.className = 'lm-kp-repart'; barre.setAttribute('role', 'group'); barre.setAttribute('aria-label', 'Répartition des opérations');
+        barre.innerHTML = parts.filter(function (x) { return x[3] > 0; }).map(function (x) {
+            var v = x[3], pc = Math.round(v * 1000 / total) / 10;
+            return '<a href="' + x[1] + '" data-k="' + x[0] + '" style="flex:' + v + ' 1 0" title="' + v + ' ' + x[2] + ' (' + pc.toLocaleString('fr-FR') + ' %)" aria-label="' + v + ' opérations ' + x[2] + ', ' + pc.toLocaleString('fr-FR') + ' %"></a>';
+        }).join('');
+        boite.appendChild(barre);
+    }
+    var fr = function (x) { return (Math.round(x * 10) / 10).toLocaleString('fr-FR'); };
+
+    /* 5. part de chaque chiffre dans le total, en info-bulle */
+    parts.slice(1).forEach(function (x) { var a = tete.querySelector('.grid > a[href="' + x[1] + '"]'); if (a && total) a.title = (a.title ? a.title + ' · ' : '') + fr(x[3] * 100 / total) + ' % des opérations'; });
+
+    /* 6. le point du jour : une phrase qui dit l'essentiel, à la place du titre */
+    var titre = tete.querySelector('.mb-6 > div:first-child');
+    var point = document.createElement('p'); point.className = 'lm-kp-point'; point.setAttribute('aria-live', 'polite');
+    function ecrirePoint(decl) {
+        var r = n['/tache-retards/'] || 0, av = n['/tache-Attente/'] || 0, h = [];
+        h.push(r > 0 ? '<span class="alerte"><b>' + r + ' en retard</b></span>' : '<span><b>Aucun retard</b></span>');
+        if (av > 0) h.push('<span><b>' + av + '</b> à valider</span>');
+        if (decl != null && decl > p) h.push('<span>écart de validation <b>' + fr(decl - p) + ' pts</b></span>');
+        else if (total) h.push('<span><b>' + fr((n['/tache-valide/'] || 0) * 100 / total) + ' %</b> des opérations validées</span>');
+        point.innerHTML = '<i class="lm-kp-puce' + (r > 0 ? ' alerte' : '') + '" aria-hidden="true"></i>' + h.join(' <i class="lm-kp-sep">·</i> ');
+        point.title = point.textContent;
+    }
+    ecrirePoint(null);
+    if (titre) titre.appendChild(point);
+
+    /* 7. arc « déclaré » : même source que la jauge du taux déclaré */
+    fetch('/api/count_process/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+        .then(function (j) {
+            var d = Math.max(0, Math.min(100, nombre(j.data !== undefined ? j.data : (j.value !== undefined ? j.value : j.count))));
+            var arc = anneau.querySelector('.decl'); arc.removeAttribute('hidden');
+            requestAnimationFrame(function () { arc.setAttribute('stroke-dashoffset', (c2 * (1 - d / 100)).toFixed(2)); });
+            anneau.setAttribute('aria-label', 'Avancement validé : ' + fr(p) + ' %, déclaré : ' + fr(d) + ' %');
+            anneau.title = 'Déclaré ' + fr(d) + ' % · validé ' + fr(p) + ' %';
+            ecrirePoint(d);
+        }).catch(function () { /* sans le déclaré, l'anneau garde le validé seul */ });
+
+    /* 8. évolution depuis la veille (mémorisée sur cet appareil, par utilisateur) */
+    var CLE = 'lm-kp-{{ request.user.personnel.id|default:request.user.id|default:"0" }}', auj = new Date().toISOString().slice(0, 10), st = null, ref = null, refJour = null;
+    try { st = JSON.parse(localStorage.getItem(CLE) || 'null'); } catch (e) {}
+    if (st && st.vals) { if (st.jour === auj) { ref = st.ref; refJour = st.refJour; } else { ref = st.vals; refJour = st.jour; } }
+    try { localStorage.setItem(CLE, JSON.stringify({ jour: auj, vals: n, ref: ref, refJour: refJour })); } catch (e) {}
+    if (ref) {
+        var depuis = refJour ? refJour.split('-').reverse().slice(0, 2).join('/') : '';
+        var sens = { '/tache-valide/': 1, '/tache-retards/': -1 };   /* + validées = bien ; + retards = mal ; le reste est neutre */
+        tete.querySelectorAll('.grid > a').forEach(function (a) {
+            var h = a.getAttribute('href'), d = (n[h] || 0) - (ref[h] || 0); if (!d || ref[h] === undefined) return;
+            var q = (sens[h] || 0) * d, pastille = document.createElement('i');
+            pastille.className = 'lm-kp-d' + (q > 0 ? ' bien' : q < 0 ? ' mal' : '');
+            pastille.dataset.d = (d > 0 ? '+' : '−') + Math.abs(d);
+            pastille.title = pastille.dataset.d + ' depuis le ' + depuis; pastille.setAttribute('aria-hidden', 'true');
+            var nb = a.querySelector('.lm-kp-n'); (nb || a).appendChild(pastille);
+        });
+    }
+
+    /* 9. survol lié : un chiffre éclaire son segment, un segment éclaire son chiffre */
+    function lier(h, on) {
+        tete.classList.toggle('lm-kp-lien', on);
+        tete.querySelectorAll('.grid > a, .lm-kp-repart a').forEach(function (x) { x.classList.toggle('lm-kp-actif', on && x.getAttribute('href') === h); });
+    }
+    tete.querySelectorAll('.grid > a, .lm-kp-repart a').forEach(function (x) {
+        var h = x.getAttribute('href'); if (h !== '/tache-Attente/' && h !== '/tache-valide/') return;   /* « Planifiées » = le total : pas de segment à lui seul */
+        x.addEventListener('mouseenter', function () { lier(h, true); }); x.addEventListener('mouseleave', function () { lier(h, false); });
+        x.addEventListener('focus', function () { lier(h, true); }); x.addEventListener('blur', function () { lier(h, false); });
+    });
+
+    /* 10. mini-jauge sous chaque chiffre : sa part du total des opérations, lisible d'un coup d'œil */
+    var PART = {
+        '/tache-archive/':  [n['/tache-archive/'] || 0, 'des opérations archivées'],
+        '/tache-effectuee/': [vCours + vVal, 'des opérations planifiées sont déjà engagées (en cours ou validées)'],
+        '/tache-Attente/':  [vCours, 'des opérations en cours'],
+        '/tache-valide/':   [vVal, 'des opérations validées'],
+        '/tache-retards/':  [n['/tache-retards/'] || 0, 'des opérations en retard']
+    };
+    if (total > 0) tete.querySelectorAll('.grid > a').forEach(function (a) {
+        var p = PART[a.getAttribute('href')], col = a.querySelector('.flex-col');
+        if (!p || !col || col.querySelector('.lm-kp-jauge')) return;
+        var pc = Math.min(100, p[0] * 100 / total);
+        var j = document.createElement('div');
+        j.className = 'lm-kp-jauge'; j.title = fr(pc) + ' % ' + p[1];
+        j.innerHTML = '<span class="lm-kp-jauge-r" aria-hidden="true"><span style="width:' + Math.max(pc, pc > 0 ? 3 : 0).toFixed(1) + '%"></span></span><span class="lm-kp-jauge-v">' + Math.round(pc) + '\u00a0%</span>';
+        col.insertBefore(j, col.lastElementChild);   /* avant le sous-libellé masqué, qui reste le dernier */
+    });
+})();
+</script>
 <!-- ===== Tableaux de bord (ajout) : un bouton par tableau de bord, juste après les cartes de statistiques =====
      Même formulaire que la fenêtre « Configuration du suivi » : POST /gest_dashboard_data/ avec selector = process | technics | financial. -->
 <section class="lm-tdb" aria-label="Tableau de bord affiché">
@@ -5919,7 +6059,154 @@ document.addEventListener("DOMContentLoaded", getData);
         #page-content header.rounded-\[2rem\] .grid { grid-template-columns: 1fr 1fr !important; }
         #page-content header.rounded-\[2rem\] .grid > a:last-child { grid-column: 1 / -1; }
     }
+
     html.sbx-dark #page-content header.rounded-\[2rem\] { background: color-mix(in srgb, var(--lm-dom) 70%, #0d1017) !important; }
+
+    /* =================== BANDEAU DES INDICATEURS — VERSION COMPACTE (ajout) ===================
+       Anneau d'avancement à gauche, cinq chiffres sur une ligne, barre de répartition cliquable.
+       ~110 px de haut au lieu de ~230 ; aucun lien ni identifiant existant n'est modifié. */
+    html body #page-content header.rounded-\[2rem\] { padding: 14px 18px 14px 14px !important; }
+    html body #page-content header.rounded-\[2rem\] > .relative.z-10 {
+        display: grid !important; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; align-items: center;
+    }
+    /* anneau */
+    .lm-kp-anneau { grid-row: 1 / span 3; position: relative; width: 84px; height: 84px; flex: none; color: var(--lm-dom-ink); }
+    .lm-kp-anneau svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+    .lm-kp-anneau .piste { fill: none; stroke: color-mix(in srgb, var(--lm-dom-ink) 16%, transparent); stroke-width: 6; }
+    .lm-kp-anneau .val { fill: none; stroke: var(--lm-acc); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 1.1s var(--lm-ease, ease); }
+    .lm-kp-anneau .txt { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; line-height: 1; }
+    .lm-kp-anneau .txt b { font-size: 19px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .lm-kp-anneau .txt b small { font-size: 11px; font-weight: 700; margin-left: 1px; opacity: .8; }
+    .lm-kp-anneau .txt span { margin-top: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .65; }
+    /* titre : une ligne discrète au-dessus des chiffres ; la barre d'origine est remplacée par l'anneau */
+    html body #page-content header.rounded-\[2rem\] .mb-6 { margin: 0 0 6px !important; gap: 0 !important; }
+    html body #page-content header.rounded-\[2rem\] .mb-6 h2 { font-size: 11px !important; font-weight: 700 !important; letter-spacing: .08em !important; text-transform: uppercase; opacity: .7; }
+    html body #page-content header.rounded-\[2rem\] .mb-6 h2 + p,
+    html body #page-content header.rounded-\[2rem\] .sm\:w-48 { display: none !important; }
+    /* les cinq chiffres */
+    html body #page-content header.rounded-\[2rem\] .grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 0 !important; }
+    html body #page-content header.rounded-\[2rem\] .grid > a {
+        position: relative; gap: 10px; align-items: center !important; padding: 6px 12px !important; border: 0 !important;
+        background: transparent !important; border-radius: 14px !important; min-width: 0;
+    }
+    html body #page-content header.rounded-\[2rem\] .grid > a + a::before {
+        content: ""; position: absolute; left: 0; top: 20%; bottom: 20%; width: 1px; background: color-mix(in srgb, var(--lm-dom-ink) 15%, transparent);
+    }
+    html body #page-content header.rounded-\[2rem\] .grid > a:hover { background: color-mix(in srgb, var(--lm-dom-ink) 9%, transparent) !important; border-radius: 14px !important; }
+    html body #page-content header.rounded-\[2rem\] .grid > a:hover::before, html body #page-content header.rounded-\[2rem\] .grid > a:hover + a::before { opacity: 0; }
+    html body #page-content header.rounded-\[2rem\] .grid > a:focus-visible { outline: 2px solid var(--lm-acc); outline-offset: 2px; }
+    html body #page-content header.rounded-\[2rem\] .grid > a > div:first-child {
+        width: 32px !important; height: 32px !important; margin: 0 !important; border-radius: 10px !important; font-size: 13px;
+    }
+    html body #page-content header.rounded-\[2rem\] .grid > a > div:first-child i { font-size: 13px !important; }
+    html body #page-content header.rounded-\[2rem\] .grid > a:hover > div:first-child { border-radius: 50% !important; }
+    html body #page-content header.rounded-\[2rem\] .grid > a .flex-col { min-width: 0; }
+    html body #page-content header.rounded-\[2rem\] .grid > a .flex-col > span:first-child { font-size: inherit !important; line-height: 1.1; }
+    html body #page-content header.rounded-\[2rem\] .grid > a .flex-col > span:last-child { display: none !important; }   /* « Archive total »… : repris en info-bulle */
+    .lm-kp-n { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .lm-kp-l { display: block; font-style: normal; font-size: 11.5px; font-weight: 600; opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    html body #page-content header.rounded-\[2rem\] a[href="/tache-retards/"].lm-kp-alerte .lm-kp-n { color: #FFB59E; }
+    html.sbx-light-dom body #page-content header.rounded-\[2rem\] a[href="/tache-retards/"].lm-kp-alerte .lm-kp-n { color: #C2410C; }
+    /* répartition des opérations : segments cliquables */
+    .lm-kp-repart { grid-column: 2; display: flex; gap: 3px; height: 6px; margin: 10px 12px 2px; border-radius: 99px; overflow: hidden;
+                    background: color-mix(in srgb, var(--lm-dom-ink) 12%, transparent); }
+    .lm-kp-repart a { display: block; height: 100%; min-width: 4px; background: var(--k); transition: filter .2s, transform .2s; }
+    .lm-kp-repart a:hover { filter: brightness(1.15); }
+    .lm-kp-repart a:focus-visible { outline: 2px solid var(--lm-dom-ink); outline-offset: 1px; }
+    .lm-kp-repart a[data-k="planifiees"], .lm-kp-repart a[data-k="afaire"] { --k: #4F7BE8; }
+    .lm-kp-repart a[data-k="encours"] { --k: var(--sbx-warn, #E48B0C); }
+    .lm-kp-repart a[data-k="validees"] { --k: var(--sbx-ok, #2A8A7D); }
+
+    /* tablette et mobile : l'anneau à côté du titre, les chiffres défilent sur une ligne */
+    @media (max-width: 1023px) {
+        html body #page-content header.rounded-\[2rem\] { padding: 12px 12px 12px 12px !important; }
+        html body #page-content header.rounded-\[2rem\] > .relative.z-10 { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+        .lm-kp-anneau { grid-row: 1; width: 62px; height: 62px; }
+        .lm-kp-anneau .txt b { font-size: 15px; }
+        .lm-kp-anneau .txt span { font-size: 8px; }
+        html body #page-content header.rounded-\[2rem\] .grid {
+            grid-column: 1 / -1; display: flex !important; overflow-x: auto; scroll-snap-type: x mandatory; margin-top: 8px;
+            scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent);
+        }
+        html body #page-content header.rounded-\[2rem\] .grid::-webkit-scrollbar { display: none; }
+        html body #page-content header.rounded-\[2rem\] .grid > a { flex: 0 0 auto; min-width: 128px; scroll-snap-align: start; grid-column: auto !important; }
+        html body #page-content header.rounded-\[2rem\] .grid > a:last-child { margin-right: 28px; }
+        .lm-kp-repart { grid-column: 1 / -1; margin: 8px 4px 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .lm-kp-anneau .val { transition: none; } }
+
+    /* =================== BANDEAU « INTELLIGENT » (ajout) : anneau double, point du jour, évolution, survol lié =================== */
+    .lm-kp-anneau .piste2 { fill: none; stroke: color-mix(in srgb, var(--lm-dom-ink) 10%, transparent); stroke-width: 3.5; }
+    .lm-kp-anneau .decl { fill: none; stroke: color-mix(in srgb, var(--lm-dom-ink) 70%, transparent); stroke-width: 3.5; stroke-linecap: round;
+                          transition: stroke-dashoffset 1.1s var(--lm-ease, ease) .15s; }
+    .lm-kp-anneau .decl[hidden] { display: none; }
+    /* titre remplacé par une phrase utile ; le titre reste lisible par les lecteurs d'écran */
+    html body #page-content header.rounded-\[2rem\] .mb-6 h2 { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .lm-kp-point { margin: 0; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--lm-dom-ink);
+                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lm-kp-point > span { opacity: .78; } .lm-kp-point .lm-kp-sep { font-style: normal; opacity: .45; }
+    .lm-kp-point b { font-weight: 800; opacity: 1; }
+    .lm-kp-point .alerte { color: #FFB59E; opacity: 1; }
+    html.sbx-light-dom .lm-kp-point .alerte { color: #C2410C; }
+    .lm-kp-point i.lm-kp-puce { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--sbx-ok, #2A8A7D); font-style: normal; }
+    .lm-kp-point i.lm-kp-puce.alerte { background: var(--sbx-danger, #E35A33); animation: lmKpPouls 2s ease-out infinite; }
+    @keyframes lmKpPouls { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sbx-danger, #E35A33) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+    /* évolution depuis la veille */
+    .lm-kp-d { display: inline-block; margin-left: 6px; vertical-align: 4px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 800; font-style: normal;
+               line-height: 1.6; letter-spacing: 0; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--lm-dom-ink) 12%, transparent); color: var(--lm-dom-ink); }
+    .lm-kp-d::after { content: attr(data-d); }   /* texte posé en CSS : le nom lu par les lecteurs d'écran reste « 12 Archivées » */
+    .lm-kp-d.bien { background: color-mix(in srgb, #34D399 26%, transparent); color: #A7F3D0; }
+    .lm-kp-d.mal { background: color-mix(in srgb, #F87171 28%, transparent); color: #FECACA; }
+    html.sbx-light-dom .lm-kp-d.bien { color: #047857; } html.sbx-light-dom .lm-kp-d.mal { color: #B91C1C; }
+    /* survol lié : chiffre ↔ segment */
+    .lm-kp-repart a { transition: opacity .2s, filter .2s; }
+    header.lm-kp-lien .lm-kp-repart a:not(.lm-kp-actif) { opacity: .28; }
+    header.lm-kp-lien .grid > a:not(.lm-kp-actif) { opacity: .55; }
+    html body #page-content header.rounded-\[2rem\] .grid > a { transition: opacity .2s, background-color .2s !important; }
+    @media (prefers-reduced-motion: reduce) { .lm-kp-point i.lm-kp-puce.alerte { animation: none; } .lm-kp-anneau .decl { transition: none; } }
+    /* mini-jauge sous chaque chiffre : part du total */
+    .lm-kp-jauge { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+    .lm-kp-jauge-r { flex: 1 1 auto; min-width: 46px; height: 4px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--lm-dom-ink) 14%, transparent); }
+    .lm-kp-jauge-r > span { display: block; height: 100%; border-radius: inherit; background: var(--k, var(--lm-dom-ink)); transform-origin: left; animation: lmKpJauge .8s cubic-bezier(.2,.7,.2,1) both .15s; }
+    html body #page-content header.rounded-\[2rem\] a[href="/tache-archive/"] .lm-kp-jauge-r > span { background: color-mix(in srgb, var(--lm-dom-ink) 70%, transparent); }
+    .lm-kp-jauge-v { font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--lm-dom-ink) 70%, transparent); }
+    @keyframes lmKpJauge { from { transform: scaleX(0); } }
+    @media (prefers-reduced-motion: reduce) { .lm-kp-jauge-r > span { animation: none; } }
+
+    /* =================== SÉLECTEUR DE TABLEAU DE BORD INTÉGRÉ AU BANDEAU (ajout) ===================
+       La rangée « Tableau de bord affiché » (≈ 106 px) est déplacée dans le bandeau : mêmes boutons, même formulaire. */
+    html body #page-content header.rounded-\[2rem\] .mb-6 { flex-direction: row !important; align-items: center !important; justify-content: space-between !important; flex-wrap: wrap; gap: 6px 14px !important; }
+    .lm-kp-vues { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    html body #page-content header .lm-tdb-choix { flex: none; display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 999px;
+        background: color-mix(in srgb, var(--lm-dom-ink) 10%, transparent); }
+    html body #page-content header .lm-tdb-btn { gap: 6px; height: 28px; padding: 0 12px 0 5px; border: 0; border-radius: 999px; background: transparent;
+        color: var(--lm-dom-ink); box-shadow: none; }
+    html body #page-content header .lm-tdb-btn:hover { background: color-mix(in srgb, var(--lm-dom-ink) 10%, transparent); }
+    html body #page-content header .lm-tdb-bi { width: 20px; height: 20px; font-size: 10px; background: transparent; color: inherit; }
+    html body #page-content header .lm-tdb-bt b { font-size: 12px; font-weight: 700; }
+    html body #page-content header .lm-tdb-bt small, html body #page-content header .lm-tdb-ok { display: none !important; }
+    html body #page-content header .lm-tdb-btn.on { background: var(--lm-dom-ink); color: var(--lm-dom); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+    html body #page-content header .lm-tdb-btn.on .lm-tdb-bi { background: transparent; color: var(--lm-dom); }
+    html.sbx-light-dom body #page-content header .lm-tdb-btn.on { color: var(--lm-dom); }
+    html body #page-content header .lm-tdb-cfg { margin: 0; width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 50%;
+        border: 0; background: color-mix(in srgb, var(--lm-dom-ink) 10%, transparent); color: var(--lm-dom-ink); }
+    html body #page-content header .lm-tdb-cfg:hover { background: color-mix(in srgb, var(--lm-dom-ink) 18%, transparent); }
+    html body #page-content header .lm-tdb-cfg span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .lm-tdb[hidden] { display: none !important; }
+    #page-content .lm-tdb[hidden] + .grid { margin-top: 16px !important; }
+    html body #page-content header.rounded-\[2rem\]:has(.lm-kp-vues) { margin-bottom: 0 !important; }   /* quelle que soit la façon dont l'espacement est appliqué */
+    @media (max-width: 1023px) {
+        html body #page-content header.rounded-\[2rem\] .mb-6 { flex-direction: column !important; align-items: stretch !important; }
+        .lm-kp-vues { margin-left: 0; width: 100%; }
+        html body #page-content header .lm-tdb-choix { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        html body #page-content header .lm-tdb-btn { justify-content: center; flex-direction: row; padding: 0 8px; }
+    }
+    @media (max-width: 640px) {
+        html body #page-content header .lm-tdb-bi { display: none !important; }        /* étiquettes seules : plus rien ne se chevauche */
+        html body #page-content header .lm-tdb-btn { padding: 0 6px; height: 30px; }
+        html body #page-content header .lm-tdb-bt b { font-size: 12px; white-space: nowrap; }
+        html body #page-content header.rounded-\[2rem\] .mb-6 > div:first-child { display: none !important; }   /* titre : l'anneau et les chiffres suffisent */
+    }
 
 
     /* =================== BAROMÈTRE « TAUX D'EXÉCUTION DÉCLARÉ » =================== */

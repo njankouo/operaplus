@@ -1,5 +1,6 @@
 {% extends './index.html' %}
 {% load l10n %}
+{% load taux %}
 {% block main %}
 {%block table%}
 {% block add_title %}
@@ -698,11 +699,11 @@ nav[aria-label="Pagination"] a.bg-blue-600{background:var(--g5-ink)!important}
     {% if request.user.personnel.is_finance and not request.user.personnel.is_process %}
       {% for entity in pages_o %}
       <a class="gx-ent-r" href="/gestionnaire/{{hierachy}}/{{entity.id}}/"
-         data-v="{{ entity.taux_financier_valide|default:0|unlocalize }}" data-d="{{ entity.taux_financier|default:0|unlocalize }}" data-p="{{ entity.ponderation|default:0|unlocalize }}" data-id="{{ entity.id }}"
-         data-t="{% if entity.taux_financier_valide > 80 %}excellent{% elif entity.taux_financier_valide > 50 %}moyen{% else %}critique{% endif %}">
+         data-v="{{ entity.taux_financier_valide|pourcent|unlocalize }}" data-d="{{ entity.taux_financier|pourcent|unlocalize }}" data-p="{{ entity.ponderation|default:0|unlocalize }}" data-id="{{ entity.id }}"
+         data-t="{% if entity.taux_financier_valide|pourcent > 80 %}excellent{% elif entity.taux_financier_valide|pourcent > 50 %}moyen{% else %}critique{% endif %}">
         <span class="gx-ent-n"><i></i><b>{% if entity.m_nom %}{{ entity.m_nom }}{% else %}{{ entity }}{% endif %}</b></span>
-        <span class="gx-ent-bar"><i class="d"></i><i class="f" style="width: {{ entity.taux_financier_valide|default:0|unlocalize }}%"></i><i class="o"></i></span>
-        <span class="gx-ent-pct">{{ entity.taux_financier_valide|default:0|floatformat:"-1" }} %</span>
+        <span class="gx-ent-bar"><i class="d"></i><i class="f" style="width: {{ entity.taux_financier_valide|pourcent|unlocalize }}%"></i><i class="o"></i></span>
+        <span class="gx-ent-pct">{{ entity.taux_financier_valide|pourcent|floatformat:"-1" }} %</span>
         <span class="gx-ent-poids">{{ entity.ponderation|default:0|floatformat:"-1" }} %</span>
         <span class="gx-ent-app"><b>—</b><small></small></span>
       </a>
@@ -725,6 +726,29 @@ nav[aria-label="Pagination"] a.bg-blue-600{background:var(--g5-ink)!important}
     <span><i style="background:#10b981"></i>Excellent · plus de 80 %</span><span><i style="background:#f59e0b"></i>Moyen · 50 à 80 %</span><span><i style="background:#f43f5e"></i>Critique · 50 % ou moins</span><span><i class="k-d"></i>Déclaré, à valider</span>
   </div>
 </section>
+
+<!-- ===================== Fiches détaillées repliées (ajout) : « Voir plus » les affiche ===================== -->
+<style>
+html.gx-replie .gx-controls,html.gx-replie #entities-grid,html.gx-replie #gx-nores,html.gx-replie nav[aria-label="Pagination"]{display:none!important}
+.gx-vp{display:flex;justify-content:center;margin:.2rem 0 1rem}
+.gx-vp button{display:inline-flex;align-items:center;gap:.6rem;height:44px;padding:0 1.1rem 0 1rem;border-radius:12px;border:1px solid var(--g5-line,#e5e7eb);background:#fff;color:var(--g5-ink,#0f172a);font-size:.86rem;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.05);transition:border-color .15s,box-shadow .15s,background .15s}
+.gx-vp button:hover{border-color:var(--gx-hero,#2563eb);box-shadow:0 8px 22px -14px rgba(15,23,42,.45)}
+.gx-vp button:focus-visible{outline:2px solid var(--gx-hero,#2563eb);outline-offset:2px}
+.gx-vp button>i:first-child{color:var(--gx-hero,#2563eb)}
+.gx-vp em{font-style:normal;font-size:.72rem;font-weight:800;min-width:1.6rem;padding:.1rem .5rem;border-radius:99px;background:#f1f5f9;color:var(--g5-txt,#334155)}
+.gx-vp .gx-vp-chev{font-size:.72rem;color:var(--g5-mute,#64748b);transition:transform .25s}
+.gx-vp button[aria-expanded="true"] .gx-vp-chev{transform:rotate(180deg)}
+@media print{html.gx-replie .gx-controls{display:none!important}html.gx-replie #entities-grid{display:grid!important}}
+</style>
+<div class="gx-vp" id="gxVp" style="--gx-hero: {{request.user.personnel.color_fond|default:'#2563eb'}};">
+  <button type="button" id="gxVpBtn" aria-expanded="false" aria-controls="entities-grid">
+    <i class="fas fa-layer-group"></i><span id="gxVpTxt">Voir plus : fiches détaillées</span><em id="gxVpN">{{ pages_o|length }}</em><i class="fas fa-chevron-down gx-vp-chev"></i>
+  </button>
+</div>
+<script>
+/* Replié dès l'affichage (pas de clignotement), sauf si l'on arrive par la pagination */
+if (!/[?&]page=/.test(location.search)) document.documentElement.classList.add('gx-replie');
+</script>
 
 <div class="gx-controls">
   <div class="gx-chips" role="group" aria-label="Filtrer par statut">
@@ -1184,10 +1208,10 @@ dialog::backdrop {
          data-name="{% if entity.m_nom %}{{ entity.m_nom|lower }}{% else %}{{ entity|lower }}{% endif %}"
          data-status="{% if entity.resultat_niveau_execution > 80 %}excellent{% elif entity.resultat_niveau_execution > 50 %}moyen{% else %}critique{% endif %}"
          data-exec="{{ entity.resultat_niveau_execution_valide|default:0|unlocalize }}"
-         data-tef="{{ entity.taux_financier_valide|default:0|unlocalize }}"
+         data-tef="{{ entity.taux_financier_valide|pourcent|unlocalize }}"
          data-pond="{{ entity.ponderation|default:0|unlocalize }}"
          data-declared="{{ entity.resultat_niveau_execution|default:0|unlocalize }}"
-         data-tefdecl="{{ entity.taux_financier|default:0|unlocalize }}"
+         data-tefdecl="{{ entity.taux_financier|pourcent|unlocalize }}"
          data-mode="{% if request.user.personnel.is_finance and not request.user.personnel.is_process %}finance{% else %}process{% endif %}"
          style="border-color: {{request.user.personnel.color_fond}}15; --gx-accent: {{request.user.personnel.color_fond|default:'#2563eb'}};">
       <div class="grid grid-cols-1 md:grid-cols-2 h-100">
@@ -1247,7 +1271,7 @@ dialog::backdrop {
             {% elif request.user.personnel.is_finance %}
               <div class="p-3 rounded-xl text-white flex justify-between items-center text-sm shadow-sm" style="background-color: {{request.user.personnel.color_fond}};">
                 <span class="flex items-center font-medium opacity-90"><i class="bi bi-bar-chart-line mr-2"></i>TEF Valid&eacute;</span>
-                <span class="font-bold text-base">{{entity.taux_financier_valide|floatformat:'-2'}}%</span>
+                <span class="font-bold text-base">{{entity.taux_financier_valide|pourcent|floatformat:'-2'}}%</span>
               </div>
             {% endif %}
 
@@ -1257,7 +1281,7 @@ dialog::backdrop {
                 <span class="font-bold text-base">{{entity.resultat_niveau_execution_valide}}%</span>
               {% elif request.user.personnel.is_finance %}
                 <span class="flex items-center font-medium opacity-90"><i class="fa fa-bar-chart mr-2"></i>TEF Declar&eacute;</span>
-                <span class="font-bold text-base">{{entity.taux_financier|floatformat:'-2'}}%</span>
+                <span class="font-bold text-base">{{entity.taux_financier|pourcent|floatformat:'-2'}}%</span>
               {% endif %}
             </div>
 
@@ -1274,9 +1298,9 @@ dialog::backdrop {
             <div class="gx-gauge-track"><span class="gx-gauge-fill" style="width: {{ entity.resultat_niveau_execution_valide|default:0|unlocalize }}%;"></span></div>
           </div>
           {% elif request.user.personnel.is_finance %}
-          <div class="gx-gauge" data-tone="{% if entity.taux_financier_valide > 80 %}excellent{% elif entity.taux_financier_valide > 50 %}moyen{% else %}critique{% endif %}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ entity.taux_financier_valide|default:0|stringformat:'d' }}">
-            <div class="gx-gauge-head"><span>Financement validé</span><strong>{{ entity.taux_financier_valide|floatformat:'-2' }}%</strong></div>
-            <div class="gx-gauge-track"><span class="gx-gauge-fill" style="width: {{ entity.taux_financier_valide|default:0|unlocalize }}%;"></span></div>
+          <div class="gx-gauge" data-tone="{% if entity.taux_financier_valide|pourcent > 80 %}excellent{% elif entity.taux_financier_valide|pourcent > 50 %}moyen{% else %}critique{% endif %}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ entity.taux_financier_valide|pourcent|stringformat:'d' }}">
+            <div class="gx-gauge-head"><span>Financement validé</span><strong>{{ entity.taux_financier_valide|pourcent|floatformat:'-2' }}%</strong></div>
+            <div class="gx-gauge-track"><span class="gx-gauge-fill" style="width: {{ entity.taux_financier_valide|pourcent|unlocalize }}%;"></span></div>
           </div>
           {% endif %}
 
@@ -1363,7 +1387,7 @@ dialog::backdrop {
           <div class="gx-spark" role="img" aria-label="Avancement de chaque sous-élément"></div>
           <div class="space-y-3 max-h-[500px] overflow-y-auto pr-1 custom-scrollbar">
             {% for tache in entity.sub_entities %}
-  <div class="p-4 bg-white bg-opacity-10 rounded-xl border border-white border-opacity-20 hover:bg-opacity-15 transition" data-gx-v="{% if request.user.personnel.is_finance and not request.user.personnel.is_process %}{{ tache.taux_financier_valide|default:0|unlocalize }}{% else %}{{ tache.resultat_niveau_execution_valide|default:0|unlocalize }}{% endif %}" data-gx-d="{% if request.user.personnel.is_finance and not request.user.personnel.is_process %}{{ tache.taux_financier|default:0|unlocalize }}{% else %}{{ tache.resultat_niveau_execution|default:0|unlocalize }}{% endif %}">
+  <div class="p-4 bg-white bg-opacity-10 rounded-xl border border-white border-opacity-20 hover:bg-opacity-15 transition" data-gx-v="{% if request.user.personnel.is_finance and not request.user.personnel.is_process %}{{ tache.taux_financier_valide|pourcent|unlocalize }}{% else %}{{ tache.resultat_niveau_execution_valide|default:0|unlocalize }}{% endif %}" data-gx-d="{% if request.user.personnel.is_finance and not request.user.personnel.is_process %}{{ tache.taux_financier|pourcent|unlocalize }}{% else %}{{ tache.resultat_niveau_execution|default:0|unlocalize }}{% endif %}">
     <div class="mb-2">
         <a href="/gestionnaire/{{next_hierachy}}/{{tache.id}}/" 
    class="text-white font-bold text-xs hover:underline tracking-wide block group flex items-center gap-2">
@@ -1408,19 +1432,19 @@ dialog::backdrop {
         <div class="flex justify-between">
             <span>TEF Déclaré :</span>
             <span class="font-bold 
-                {% if tache.taux_financier < 50 %}text-red-400
-                {% elif tache.taux_financier < 80 %}text-amber-400
+                {% if tache.taux_financier|pourcent < 50 %}text-red-400
+                {% elif tache.taux_financier|pourcent < 80 %}text-amber-400
                 {% else %}text-emerald-400{% endif %}">
-                {{tache.taux_financier|floatformat:'-2'|default:"0"}}%
+                {{tache.taux_financier|pourcent|floatformat:'-2'}}%
             </span>
         </div>
         <div class="flex justify-between border-t border-white border-opacity-20 pt-1 mt-1">
             <span>TEF Validé :</span>
             <span class="font-bold text-sm 
-                {% if tache.taux_financier_valide < 50 %}text-red-400
-                {% elif tache.taux_financier_valide < 80 %}text-amber-400
+                {% if tache.taux_financier_valide|pourcent < 50 %}text-red-400
+                {% elif tache.taux_financier_valide|pourcent < 80 %}text-amber-400
                 {% else %}text-emerald-400{% endif %}">
-                {{tache.taux_financier_valide|floatformat:'-2'|default:"0"}}%
+                {{tache.taux_financier_valide|pourcent|floatformat:'-2'}}%
             </span>
         </div>
       </div>
@@ -2225,6 +2249,41 @@ document.addEventListener('DOMContentLoaded', () => {
     a.innerHTML = '<i class="fas fa-bullseye"></i>'; a.appendChild(document.createTextNode(lev.nom + ' · ' + nf.format(lev.p - lev.app) + ' pts à gagner'));
     L.appendChild(a);
   }
+})();
+</script>
+<!-- Fiches détaillées : bouton « Voir plus » (ajout) -->
+<script>
+(function () {
+  function ready(fn) { if (document.readyState !== 'loading') fn(); else document.addEventListener('DOMContentLoaded', fn); }
+  ready(function () {
+    var html = document.documentElement, btn = document.getElementById('gxVpBtn'), txt = document.getElementById('gxVpTxt');
+    var ent = document.getElementById('gxEnt'), grille = document.getElementById('entities-grid'), cible = document.querySelector('.gx-controls') || grille;
+    if (!btn || !grille) { html.classList.remove('gx-replie'); return; }
+    function maj() {
+      var ouvert = !html.classList.contains('gx-replie');
+      btn.setAttribute('aria-expanded', ouvert);
+      txt.textContent = ouvert ? 'Masquer les fiches détaillées' : 'Voir plus : fiches détaillées';
+    }
+    function ouvrir(defiler) {
+      if (!html.classList.contains('gx-replie')) return;
+      html.classList.remove('gx-replie'); maj();
+      window.dispatchEvent(new Event('resize'));          /* recalcule les mises en page qui mesurent la grille */
+      if (defiler && cible) cible.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    /* sans le tableau « Avancement par entité », rien ne remplace les fiches : on les montre */
+    if (!ent || ent.hidden) { html.classList.remove('gx-replie'); document.getElementById('gxVp').hidden = true; return; }
+    btn.addEventListener('click', function () {
+      if (html.classList.contains('gx-replie')) ouvrir(true);
+      else { html.classList.add('gx-replie'); maj(); ent.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+    /* une recherche doit montrer ce qu'elle trouve */
+    var champ = document.getElementById('search-entity-input');
+    if (champ) {
+      champ.addEventListener('input', function () { if (champ.value.trim()) ouvrir(false); });
+      if (champ.value.trim()) ouvrir(false);
+    }
+    maj();
+  });
 })();
 </script>
 {% endblock %}

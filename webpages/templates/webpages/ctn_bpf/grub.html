@@ -1476,8 +1476,2009 @@
     html body .opr-tampon { border-color: var(--op-ok); color: var(--op-ok); }
     html body .opr-tampon.opr-alerte { border-color: var(--v-coral); color: var(--v-coral); }
     </style>
+    <!-- ===================== NAVIGATION IDENTIQUE À index.html (ajout) : styles critiques de la barre latérale =====
+         Copie conforme des blocs de index.html (style de texte, fenêtres, rail « pilule »). Ne pas modifier ici sans index.html. -->
+    <!-- ===== Style de texte (ajout) : appliqué avant l'affichage, aucun changement visible au chargement ===== -->
+    <script>
+    window.SBX_POLICES = {
+        systeme: ["system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif", ''],
+        inter:   ["'Inter',system-ui,sans-serif", 'Inter:wght@400;500;600;700;800'],
+        source:  ["'Source Sans 3',system-ui,sans-serif", 'Source+Sans+3:wght@400;500;600;700;800'],
+        nunito:  ["'Nunito Sans',system-ui,sans-serif", 'Nunito+Sans:wght@400;600;700;800'],
+        poppins: ["'Poppins',system-ui,sans-serif", 'Poppins:wght@400;500;600;700;800'],
+        lexend:  ["'Lexend',system-ui,sans-serif", 'Lexend:wght@400;500;600;700;800']
+    };
+    window.sbxTexte = function (t) {
+        var h = document.documentElement, P = window.SBX_POLICES; t = t || {};
+        if (t.font && P[t.font]) {
+            h.setAttribute('data-sbx-font', t.font); h.style.setProperty('--sbx-font', P[t.font][0]);
+            if (P[t.font][1] && !document.getElementById('sbx-font-' + t.font)) {
+                var l = document.createElement('link'); l.rel = 'stylesheet'; l.id = 'sbx-font-' + t.font;
+                l.href = 'https://fonts.googleapis.com/css2?family=' + P[t.font][1] + '&display=swap'; document.head.appendChild(l);
+            }
+        } else { h.removeAttribute('data-sbx-font'); h.style.removeProperty('--sbx-font'); }
+        ['taille', 'titres', 'interligne'].forEach(function (k) { if (t[k]) h.setAttribute('data-sbx-' + k, t[k]); else h.removeAttribute('data-sbx-' + k); });
+    };
+    try { window.sbxTexte(JSON.parse(localStorage.getItem('sbx-texte-{{ request.user.personnel.id|default:"u" }}') || 'null')); } catch (e) {}
+    </script>
+    <style>
+        html[data-sbx-font] body, html[data-sbx-font] .font-sans { font-family: var(--sbx-font) !important; }
+        html[data-sbx-font] :is(button, input, select, textarea) { font-family: inherit; }
+        html[data-sbx-taille="s"] { font-size: 14px; }
+        html[data-sbx-taille="l"] { font-size: 17px; }
+        html[data-sbx-taille="xl"] { font-size: 18px; }
+        html[data-sbx-titres="fin"] :is(h1, h2, h3, h4) { font-weight: 600 !important; letter-spacing: -.01em; }
+        html[data-sbx-titres="gras"] :is(h1, h2, h3, h4) { font-weight: 800 !important; letter-spacing: -.02em; }
+        html[data-sbx-interligne="serre"] body { line-height: 1.35; }
+        html[data-sbx-interligne="aere"] body { line-height: 1.75; }
+        html[data-sbx-interligne="aere"] :is(p, li, td) { line-height: 1.75 !important; }
+    </style>
+    <!-- ===== Correctif (ajout) : aucun modal visible au chargement, même avant que Tailwind (CDN) ait généré ses styles ===== -->
+    <style>
+        .hidden { display: none; }
+        #theme-modal.hidden, #modalTaches.hidden, #modalProcessus.hidden, #modal_member.hidden,
+        #operationModal.hidden, #modalOverlay.hidden { display: none !important; }
+        /* Menu des modules : reste dans le DOM pour l'animation, mais invisible et inactif tant qu'il est fermé */
+        #modalMenu.hidden { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+        #modalMenu.hidden * { pointer-events: none !important; }
+        #modalMenu { transition: opacity .25s ease, visibility 0s linear .25s; }
+        #modalMenu:not(.hidden) { opacity: 1; visibility: visible; transition: opacity .25s ease; }
+        /* Ouverture avec un léger ressort sur la fenêtre (vos règles .modal-content ne trouvaient pas d'élément) */
+        #modalMenu > div { transition: transform .45s cubic-bezier(.34, 1.4, .64, 1), opacity .3s ease; }
+        #modalMenu.hidden > div { transform: scale(.94) translateY(24px); opacity: 0; }
+        #modalMenu:not(.hidden) > div { transform: none; opacity: 1; }
+        @media (prefers-reduced-motion: reduce) { #modalMenu, #modalMenu > div { transition: none !important; } }
+    </style>
+    <!-- ===== LIQUID MORPH : styles critiques chargés dans <head> (ajout) =====
+         Sans ce bloc, la barre latérale s'affichait d'abord avec l'ancien style, puis changeait
+         quand le navigateur atteignait le bloc complet en fin de page. Ici, elle a sa forme dès le premier affichage. -->
+    <style>
+        :root {                                            /* variables du design, définies une seule fois */
+            --lm-dom: var(--nav-bg-color, #1e293b); --lm-dom-ink: var(--nav-ink, #fff);
+            --lm-acc: var(--primary-color, #4361ee); --lm-acc-ink: var(--accent-ink, #fff);
+            --lm-ink: #0b1220; --lm-mute: #5b6475; --lm-line: rgba(15, 23, 42, .08);
+            --lm-canvas: color-mix(in srgb, var(--lm-dom) 5%, #f3f4f6);
+            --lm-glass: rgba(255, 255, 255, .72); --lm-glass-strong: rgba(255, 255, 255, .86); --lm-edge: rgba(255, 255, 255, .75);
+            --lm-blur: blur(22px) saturate(180%);
+            --lm-shadow: 0 1px 1px rgba(15, 23, 42, .04), 0 10px 30px -18px rgba(15, 23, 42, .22);
+            --lm-r: 24px; --lm-ease: cubic-bezier(.22, 1, .36, 1);
+        }
+        /* « html body » : plus prioritaire que les anciennes règles placées plus bas (bande orange, autre fond) */
+        html body, html body #page-content { background: var(--lm-canvas) !important; }
+        html body #page-content > nav {
+            background: color-mix(in srgb, var(--lm-canvas) 70%, transparent) !important;
+            -webkit-backdrop-filter: var(--lm-blur); backdrop-filter: var(--lm-blur);
+            border-bottom: 1px solid var(--lm-line) !important; box-shadow: none !important;
+        }
+        @media (min-width: 768px) {
+            #page-content { padding-left: 96px !important; }
+            #iconSidebar {
+                display: flex; position: fixed; flex-direction: column; align-items: center; z-index: 60;   /* forme finale avant même que Tailwind (CDN) ait généré ses classes */
+                padding-top: 20px; padding-bottom: 20px;
+                top: 12px !important; bottom: 12px !important; left: 12px !important; width: 72px !important; border-radius: 26px;
+                background: color-mix(in srgb, var(--lm-dom) 92%, transparent) !important;
+                -webkit-backdrop-filter: var(--lm-blur); backdrop-filter: var(--lm-blur);
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 18px 40px -22px rgba(15, 23, 42, .55) !important;
+            }
+        }
+        #iconSidebar .sbx-item { border-radius: 16px !important; box-shadow: none !important; }
+        #iconSidebar .sbx-item.sbx-active { background: var(--lm-acc) !important; color: var(--lm-acc-ink) !important; box-shadow: none !important; }
+        #iconSidebar .sbx-item.sbx-active::before { display: none !important; }
+        #iconSidebar > a:first-of-type { box-shadow: none !important; border-radius: 16px !important; }
+    </style>
+    <!-- ===== RAIL DE NAVIGATION (ajout) : forme « pilule » avec encoche sur la page active =====
+         La couleur reste dynamique : var(--lm-dom) = var(--nav-bg-color) = color_fond du personnel (fenêtre Couleurs).
+         Sélecteurs préfixés « html body » : ils priment sur les anciennes règles sans les supprimer. -->
+    <style>
+        @media (min-width: 768px) {
+            html body #page-content { padding-left: 104px !important; }
+            html body #navProgressBar, html body #scroll-progress { left: 104px !important; }
+            html body #iconSidebar {
+                top: 14px !important; bottom: 14px !important; left: 16px !important; width: 68px !important;
+                padding: 0 0 14px !important; border-radius: 0 !important; overflow: visible;
+                background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+            }
+            /* le rail : une pilule à la couleur dominante, sous le logo */
+            html body #iconSidebar::before {
+                content: ""; position: absolute; left: 0; right: 0; top: 80px; bottom: 0; z-index: 0; border-radius: 34px;
+                background: var(--lm-dom); box-shadow: 0 22px 44px -26px rgba(15, 23, 42, .55);
+                transition: background-color .3s;
+            }
+            /* le logo : un rond séparé, même couleur */
+            html body #iconSidebar > a:first-of-type {
+                position: relative; z-index: 1; flex: none; width: 68px !important; height: 68px !important; margin: 0 0 30px !important;
+                padding: 9px; border-radius: 50% !important; background: var(--lm-dom) !important; box-shadow: none !important;
+                --tw-ring-shadow: 0 0 #0000 !important; overflow: visible !important;
+            }
+            html body #iconSidebar > a:first-of-type img { border-radius: 50%; background: #fff; }
+            html body #iconSidebar > nav, html body #iconSidebar > div { position: relative; z-index: 1; }
+            html body #iconSidebar > nav { gap: 6px !important; }
+            html body #iconSidebar > #sbxFavs, html body #iconSidebar > nav:first-of-type { padding-top: 30px; }
+            html body #iconSidebar > #sbxFavs:not(:empty) + nav { padding-top: 0; }
+            html body #iconSidebar > div.border-t { border-top: 0 !important; gap: 6px !important; padding-top: 10px !important; }
+
+            /* les icônes : ronds discrets */
+            html body #iconSidebar .sbx-item { width: 46px; height: 46px; border-radius: 50% !important; font-size: 16px;
+                color: color-mix(in srgb, var(--nav-ink, #fff) 72%, transparent) !important; }
+            html body #iconSidebar .sbx-item:hover, html body #iconSidebar .sbx-item:focus-visible {
+                color: var(--nav-ink, #fff) !important; background: color-mix(in srgb, var(--nav-ink, #fff) 13%, transparent) !important; }
+            html body #iconSidebar .lm-blob { border-radius: 50% !important; }
+
+            /* page active : rond couleur de page, décalé vers l'extérieur, le rail se bombe autour */
+            html body #iconSidebar .sbx-item.sbx-active,
+            html body #iconSidebar .sbx-item.sbx-active:hover { background: transparent !important; color: var(--lm-dom) !important; box-shadow: none !important; transform: translateX(9px); }
+            html body #iconSidebar .sbx-item.sbx-active::before {
+                content: "" !important; display: block !important; position: absolute; inset: -3px; left: -3px; top: -3px; bottom: -3px; width: auto;
+                border-radius: 50% !important; background: var(--lm-canvas, #f3f4f6) !important; z-index: 0;
+                box-shadow: 0 6px 14px -8px rgba(15, 23, 42, .45);
+            }
+            html body #iconSidebar .sbx-item.sbx-active::after {
+                content: ""; position: absolute; z-index: -1; pointer-events: none;
+                left: -20px; width: 90px; top: 50%; height: 104px; transform: translateY(-50%);
+                background: var(--lm-dom);
+                -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 116'%3E%3Cpath d='M63 0H68C68 28 90 24 90 58C90 92 68 88 68 116H63Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+                        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 116'%3E%3Cpath d='M63 0H68C68 28 90 24 90 58C90 92 68 88 68 116H63Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+                transition: background-color .3s;
+            }
+            html body #iconSidebar .sbx-item.sbx-active > i { position: relative; z-index: 1; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-badge { z-index: 2; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-tip { z-index: 60; }
+            html body #iconSidebar .sbx-item.sbx-active .sbx-tip { margin-left: -9px; }
+
+            /* avatar en bas, dans un rond clair */
+            html body #iconSidebar .sbx-avatar { background: var(--lm-canvas, #f3f4f6) !important; padding: 3px; }
+            html body #iconSidebar .sbx-avatar > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+            html body #iconSidebar .sbx-avatar:hover { background: #fff !important; }
+
+            @media (max-height: 1000px) {
+                html body #iconSidebar .sbx-item { width: 40px; height: 40px; font-size: 15px; }
+                html body #iconSidebar > nav, html body #iconSidebar > div.border-t { gap: 3px !important; }
+                html body #iconSidebar > a:first-of-type { width: 60px !important; height: 60px !important; margin: 0 4px 22px !important; padding: 8px; }
+                html body #iconSidebar::before { top: 72px; }
+            }
+            @media (max-height: 800px) {
+                html body #iconSidebar .sbx-item { width: 34px; height: 34px; font-size: 13px; }
+                html body #iconSidebar > nav, html body #iconSidebar > div.border-t { gap: 1px !important; }
+                html body #iconSidebar > a:first-of-type { width: 52px !important; height: 52px !important; margin: 0 8px 16px !important; padding: 7px; }
+                html body #iconSidebar::before { top: 60px; }
+                html body #iconSidebar .sbx-item.sbx-active::after { height: 84px; }
+                html body #iconSidebar > #sbxFavs, html body #iconSidebar > nav:first-of-type { padding-top: 26px; }
+            }
+        }
+        @media (prefers-reduced-motion: reduce) { html body #iconSidebar .sbx-item.sbx-active { transition: none !important; } }
+    </style>
+
+    <!-- ===================== RACCORD page de saisie ↔ navigation de index.html (ajout) =====================
+         1. Le rail « pilule » remplace le bandeau vertical de la page dès 768 px (le bandeau reste pour le mobile).
+         2. Les couleurs de la page suivent la couleur DYNAMIQUE (fenêtre Couleurs) :
+            dominante (color_fond) = marque de la page, touche (3e couleur) = repères « registre », fond teinté comme index. -->
+    <style>
+        :root {
+            --op-brand: var(--nav-bg-color, #1e293b);
+            --op-brand-2: color-mix(in srgb, var(--nav-bg-color, #1e293b) 78%, #000);
+            --op-brand-soft: color-mix(in srgb, var(--nav-bg-color, #1e293b) 10%, #fff);
+            --op-brand-fill: var(--nav-bg-color, #1e293b);
+            --op-brand-fill-2: color-mix(in srgb, var(--nav-bg-color, #1e293b) 78%, #000);
+            --op-primary: var(--nav-bg-color, #1e293b);
+            --op-paper: color-mix(in srgb, var(--nav-bg-color, #1e293b) 5%, #f3f4f6);
+            --op-ochre: var(--tertiary-color, #FACC15);
+            --op-ochre-soft: color-mix(in srgb, var(--tertiary-color, #FACC15) 14%, #fff);
+            --op-ochre-ink: color-mix(in srgb, var(--tertiary-color, #FACC15) 55%, #1B1406);
+        }
+        html.dark {
+            --op-brand: color-mix(in srgb, var(--nav-bg-color, #1e293b) 55%, #fff);
+            --op-brand-2: color-mix(in srgb, var(--nav-bg-color, #1e293b) 70%, #fff);
+            --op-brand-soft: color-mix(in srgb, var(--nav-bg-color, #1e293b) 28%, #131E2B);
+            --op-brand-fill: var(--nav-bg-color, #1e293b);
+            --op-brand-fill-2: color-mix(in srgb, var(--nav-bg-color, #1e293b) 80%, #000);
+            --op-paper: color-mix(in srgb, var(--nav-bg-color, #1e293b) 12%, #0D1520);
+            --op-ochre-soft: color-mix(in srgb, var(--tertiary-color, #FACC15) 16%, #131E2B);
+            --op-ochre-ink: var(--tertiary-color, #FACC15);
+        }
+        /* palette « vivante » de la page (sections colorées) : branchée sur les 3 couleurs du thème
+           sarcelle → dominante · indigo → accent · safran → touche ; le corail reste (écarts, anomalies) */
+        :root {
+            --v-teal: var(--nav-bg-color, #0F7B6C);
+            --v-teal-soft: color-mix(in srgb, var(--nav-bg-color, #0F7B6C) 11%, #fff);
+            --v-indigo: var(--primary-color, #3346A8);
+            --v-indigo-soft: color-mix(in srgb, var(--primary-color, #3346A8) 11%, #fff);
+            --v-saffron: var(--tertiary-color, #F2A007);
+            --v-saffron-soft: color-mix(in srgb, var(--tertiary-color, #F2A007) 15%, #fff);
+            --v-saffron-ink: color-mix(in srgb, var(--tertiary-color, #F2A007) 50%, #1B1406);
+        }
+        html.dark {
+            --v-teal: color-mix(in srgb, var(--nav-bg-color, #0F7B6C) 55%, #fff);
+            --v-teal-soft: color-mix(in srgb, var(--nav-bg-color, #0F7B6C) 30%, #161E1B);
+            --v-indigo: color-mix(in srgb, var(--primary-color, #3346A8) 65%, #fff);
+            --v-indigo-soft: color-mix(in srgb, var(--primary-color, #3346A8) 25%, #161E1B);
+            --v-saffron: var(--tertiary-color, #FFC145);
+            --v-saffron-soft: color-mix(in srgb, var(--tertiary-color, #FFC145) 18%, #161E1B);
+            --v-saffron-ink: var(--tertiary-color, #FFC145);
+            --op-brand-fill: var(--nav-bg-color, #1e293b);
+        }
+        /* étiquettes « § 01 Fiche », « § 02 Sélection » : texte lisible quelle que soit la couleur choisie */
+        html body .op-fiche::before { color: var(--nav-ink, #fff) !important; }
+        html body .op-command::before { color: var(--accent-ink, #fff) !important; }
+        html.dark body .op-fiche::before { color: #0F1513 !important; }
+        html.dark body .op-command::before { color: #0F1513 !important; }
+        header.glass-nav { background-color: var(--nav-bg-color, #276696) !important; }
+        .dhis2-input:focus { outline-color: var(--nav-bg-color, #276696) !important; }
+        /* textes posés sur la dominante : toujours lisibles (dominante claire → texte foncé) */
+        .op-fab #loadDataButton, .op-chip.op-chip-active, #op-unit-count,
+        aside.op-aside > div:last-child a, .swal2-styled.swal2-confirm { color: var(--nav-ink, #fff) !important; }
+        /* restes de bleu fixe (#276696) du balisage d'origine */
+        #op-unit-count.bg-\[\#276696\] { background: var(--nav-bg-color) !important; }
+        .hover\:text-\[\#276696\]:hover { color: var(--nav-bg-color) !important; }
+
+        @media (min-width: 768px) {
+            :root { --op-rail: 104px !important; }
+            body { padding-left: 104px !important; }
+            header.glass-nav, #mobileMenu { display: none !important; }
+            #iconSidebar { display: flex !important; }
+            /* arborescence des unités : collée au rail, pleine hauteur */
+            aside.op-aside { top: 0 !important; height: 100vh !important; }
+            #op-overlay { inset: 0 0 0 104px !important; }
+        }
+        @media (min-width: 768px) and (max-width: 1023px) {
+            aside.op-aside.op-open { top: 0 !important; left: 104px !important; height: 100vh !important; }
+            .op-actionbar { left: calc(104px + 16px) !important; }
+        }
+    </style>
 </head>
 <body class="bg-[#f4f7f9] font-sans text-sm text-gray-800">
+
+<!-- ===================== NAVIGATION IDENTIQUE À index.html (ajout) : fenêtre Couleurs, rail, menu des modules ===================== -->
+<div id="theme-modal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-slate-900 bg-opacity-40 backdrop-blur-sm transition-opacity">
+    {% comment %} ← corrigé (v112) : fenêtre « Interface Visuelle » en style ERP — plus grande, en 3 zones (rubriques · réglages · aperçu).
+        Tous les champs, ids, classes et fonctions d'origine sont conservés ; seule la disposition change. {% endcomment %}
+    <div class="bg-white rounded-3xl shadow-2xl p-8 w-full max-w-sm m-4 transform transition-all sbxv-boite" role="dialog" aria-modal="true" aria-labelledby="sbxvTitre">
+        <div class="flex items-center justify-between mb-6 sbxv-titre">
+            <span class="sbxv-logo" aria-hidden="true"><i class="fas fa-palette"></i></span>
+            <div class="sbxv-titre-t">
+                <nav class="sbxv-ariane" aria-label="Fil d'Ariane">Paramètres<span>›</span>Personnalisation</nav>
+                <h2 class="text-xl font-bold text-slate-800" id="sbxvTitre">Interface Visuelle</h2>
+            </div>
+            <span class="sbxv-qui"><i class="fas fa-user"></i>{{ request.user.personnel.prenom|default:'' }} {{ request.user.personnel.nom|default:request.user.username }}</span>
+            <button onclick="closeModal('theme-modal')" class="text-slate-400 hover:text-slate-600" type="button" aria-label="Fermer">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        
+        <form action="/color/" method="POST" id="settingsForm" class="space-y-6">
+            {% csrf_token %}
+            <input type="hidden" name="personnel_id" value="{{ request.user.personnel.id }}">
+
+            <div class="sbxv-corps">
+                <!-- Rubriques (colonne de gauche) -->
+                <nav class="sbxv-nav" role="tablist" aria-label="Rubriques de personnalisation">
+                    <button type="button" role="tab" data-sbxv="themes" aria-selected="true"><i class="fas fa-swatchbook"></i><span><b>Thèmes prêts</b><small>Associations de 3 couleurs</small></span></button>
+                    <button type="button" role="tab" data-sbxv="couleurs" aria-selected="false"><i class="fas fa-sliders"></i><span><b>Couleurs</b><small>Accent, navigation, touche</small></span></button>
+                    <button type="button" role="tab" data-sbxv="texte" aria-selected="false"><i class="fas fa-font"></i><span><b>Style de texte</b><small>Police, taille, interligne</small></span></button>
+                    <button type="button" role="tab" data-sbxv="institution" aria-selected="false"><i class="fas fa-building"></i><span><b>Institution</b><small>Thème commun</small></span></button>
+                    <div class="sbxv-nav-note"><i class="fas fa-circle-info"></i> Aperçu immédiat : rien n'est enregistré avant « Enregistrer ».</div>
+                </nav>
+
+                <!-- Réglages (colonne centrale) -->
+                <div class="sbxv-reglages">
+                    <section class="sbxv-panneau" data-sbxv-panneau="themes" role="tabpanel">
+                        <header class="sbxv-ph"><h3>Thèmes prêts</h3><p>Une association = une dominante (60 %, la navigation), un accent (30 %, boutons et liens) et une touche (10 %, filets et repères).</p></header>
+                        <!-- ===== Associations de couleurs (ajout) ===== -->
+                        <div class="space-y-2">
+                            <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Associations</label>
+                            <div class="sbx-roles" aria-hidden="true">
+                                <span class="sbx-role"><i style="background:var(--nav-bg-color)"></i>Dominante 60 % · Navigation</span>
+                                <span class="sbx-role"><i style="background:var(--primary-color)"></i>Accent 30 %</span>
+                                <span class="sbx-role"><i style="background:var(--tertiary-color)"></i>Touche 10 %</span>
+                            </div>
+                            <div id="sbxPresets" class="sbx-presets"></div>
+                            <p class="text-xs text-slate-400">Choisissez une association, ou ajustez chaque couleur dans « Couleurs ». Aperçu immédiat.</p>
+                        </div>
+                        <!-- ===== Fin associations ===== -->
+                    </section>
+
+                    <section class="sbxv-panneau" data-sbxv-panneau="couleurs" role="tabpanel" hidden>
+                        <header class="sbxv-ph"><h3>Couleurs</h3><p>Réglez chaque couleur à la main, ou piochez dans le nuancier.</p></header>
+                        <div class="space-y-2 sbxv-ligne">
+                            <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Couleur Accent</label>
+                            <div class="flex items-center gap-3">
+                                <input type="color" name="color" class="h-10 w-10 border-0 rounded-lg cursor-pointer" value="{{ request.user.personnel.color|default:'#4361ee' }}">
+                                <span class="text-sm text-slate-600 font-mono">{{ request.user.personnel.color|default:'#4361ee' }}</span>
+                                <em class="sbxv-role-txt">Boutons, liens, élément actif</em>
+                            </div>
+                            <div class="sbx-swatches" data-target="color" aria-label="Couleurs d'accent proposées"></div>
+                        </div>
+                        
+                        <div class="space-y-2 sbxv-ligne">
+                            <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Navigation</label>
+                            <div class="flex items-center gap-3">
+                                <input type="color" name="color_fond" class="h-10 w-10 border-0 rounded-lg cursor-pointer" value="{{ request.user.personnel.color_fond|default:'#1e293b' }}">
+                                <span class="text-sm text-slate-600 font-mono">{{ request.user.personnel.color_fond|default:'#1e293b' }}</span>
+                                <em class="sbxv-role-txt">Barre latérale, en-têtes</em>
+                            </div>
+                            <div class="sbx-swatches" data-target="color_fond" aria-label="Couleurs de navigation proposées"></div>
+                        </div>
+
+                        <!-- ===== Couleur secondaire, 3e couleur de l'association (ajout) ===== -->
+                        <div class="space-y-2 sbxv-ligne">
+                            <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Couleur de touche (10 %)</label>
+                            <div class="flex items-center gap-3">
+                                <input type="color" name="color_tiers" class="h-10 w-10 border-0 rounded-lg cursor-pointer" value="{{ request.user.personnel.color_tiers|default:'#FACC15' }}">
+                                <span class="text-sm text-slate-600 font-mono">{{ request.user.personnel.color_tiers|default:'#FACC15' }}</span>
+                                <em class="sbxv-role-txt">Filets, badges, repères</em>
+                            </div>
+                            <div class="sbx-swatches" data-target="color_tiers" aria-label="Couleurs secondaires proposées"></div>
+                        </div>
+                    </section>
+
+                    <section class="sbxv-panneau" data-sbxv-panneau="texte" role="tabpanel" hidden>
+                        <header class="sbxv-ph"><h3>Style de texte</h3><p>Pour le confort de lecture : sur les petits écrans, préférez une taille « L » et un interligne aéré.</p></header>
+                        <!-- ===== Style de texte (ajout) ===== -->
+                        <div class="space-y-2 sbx-texte">
+                            <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Style de texte</label>
+                            <div class="sbx-polices" role="radiogroup" aria-label="Police de caractères">
+                                <button type="button" role="radio" data-font="systeme" style="font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif"><b>Aa</b><span>Système</span></button>
+                                <button type="button" role="radio" data-font="inter" style="font-family:'Inter',sans-serif"><b>Aa</b><span>Inter</span></button>
+                                <button type="button" role="radio" data-font="source" style="font-family:'Source Sans 3',sans-serif"><b>Aa</b><span>Source Sans</span></button>
+                                <button type="button" role="radio" data-font="nunito" style="font-family:'Nunito Sans',sans-serif"><b>Aa</b><span>Nunito</span></button>
+                                <button type="button" role="radio" data-font="poppins" style="font-family:'Poppins',sans-serif"><b>Aa</b><span>Poppins</span></button>
+                                <button type="button" role="radio" data-font="lexend" style="font-family:'Lexend',sans-serif"><b>Aa</b><span>Lexend</span></button>
+                            </div>
+                            <div class="sbx-trow"><span>Taille du texte</span>
+                                <div class="sbx-tseg" data-k="taille" role="radiogroup" aria-label="Taille du texte">
+                                    <button type="button" role="radio" data-v="s" style="font-size:12px">A</button><button type="button" role="radio" data-v="m" style="font-size:14px">A</button><button type="button" role="radio" data-v="l" style="font-size:16px">A</button><button type="button" role="radio" data-v="xl" style="font-size:18px">A</button>
+                                </div>
+                            </div>
+                            <div class="sbx-trow"><span>Titres</span>
+                                <div class="sbx-tseg" data-k="titres" role="radiogroup" aria-label="Épaisseur des titres">
+                                    <button type="button" role="radio" data-v="fin" style="font-weight:500">Fins</button><button type="button" role="radio" data-v="normal" style="font-weight:700">Normaux</button><button type="button" role="radio" data-v="gras" style="font-weight:900">Gras</button>
+                                </div>
+                            </div>
+                            <div class="sbx-trow"><span>Interligne</span>
+                                <div class="sbx-tseg" data-k="interligne" role="radiogroup" aria-label="Interligne">
+                                    <button type="button" role="radio" data-v="serre">Serré</button><button type="button" role="radio" data-v="normal">Normal</button><button type="button" role="radio" data-v="aere">Aéré</button>
+                                </div>
+                            </div>
+                            <div class="sbx-tapercu" aria-live="polite"><b>Rapport trimestriel · T3 2026</b><span>12 opérations validées sur 15, dont 3 en attente de justificatifs.</span></div>
+                            <input type="hidden" name="font_family" id="sbxFontField">
+                            <input type="hidden" name="font_size" id="sbxSizeField">
+                            <input type="hidden" name="heading_weight" id="sbxTitreField">
+                            <input type="hidden" name="line_height" id="sbxInterField">
+                            <button type="button" class="sbx-treset" id="sbxTexteReset">Rétablir le style par défaut</button>
+                        </div>
+                        <!-- ===== Fin style de texte ===== -->
+                    </section>
+
+                    <section class="sbxv-panneau" data-sbxv-panneau="institution" role="tabpanel" hidden>
+                        <header class="sbxv-ph"><h3>Thème de l'institution</h3><p>Suivez le thème commun de {{ actual_institution }}, ou imposez le vôtre à tous (administrateurs).</p></header>
+                        <!-- ===== Thème de l'institution (ajout) ===== -->
+                        <div class="sbx-inst">
+                            <label><input type="checkbox" name="follow_institution" value="1" id="sbxFollow" {% if request.user.personnel.follow_institution %}checked{% endif %}> Suivre le thème de l'institution</label>
+                            {% if request.user.is_superuser %}
+                            <label><input type="checkbox" name="apply_institution" value="1"> Imposer ce thème à toute l'institution</label>
+                            {% endif %}
+                            <span hidden id="sbxInstTheme" data-fond="{{ actual_institution.theme_fond|default:'' }}" data-accent="{{ actual_institution.theme_accent|default:'' }}" data-tiers="{{ actual_institution.theme_tiers|default:'' }}"></span>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Aperçu en direct (colonne de droite) -->
+                <aside class="sbxv-apercu" aria-label="Aperçu de l'interface">
+                    <div class="sbxv-ap-h"><span>Aperçu en direct</span><em id="sbxvNom">Personnalisé</em></div>
+                    <div class="sbxv-ecran" aria-hidden="true">
+                        <div class="sbxv-e-side"><i class="logo"></i><i class="on"></i><i></i><i></i><i></i></div>
+                        <div class="sbxv-e-main">
+                            <div class="sbxv-e-top"><b>Tableau de bord</b><span class="sbxv-e-chip">T3 2026</span></div>
+                            <div class="sbxv-e-kpis">
+                                <div><small>Taux d'exécution</small><b>78 %</b><i><u style="width:78%"></u></i></div>
+                                <div><small>Indicateurs</small><b>42</b><i><u style="width:55%"></u></i></div>
+                            </div>
+                            <div class="sbxv-e-table">
+                                <div class="th"><span>Indicateur</span><span>Statut</span></div>
+                                <div><span>Femmes suivies en CPN</span><span class="ok">Atteint</span></div>
+                                <div><span>Agents formés</span><span class="moy">À surveiller</span></div>
+                                <div><span>Kits distribués</span><span class="ko">En retard</span></div>
+                            </div>
+                            <div class="sbxv-e-actions"><span class="btn">Valider</span><span class="btn2">Exporter</span><span class="tag">Nouveau</span></div>
+                        </div>
+                    </div>
+                    <dl class="sbxv-trio">
+                        <div><dt><i style="background:var(--nav-bg-color)"></i>Dominante</dt><dd id="sbxvF">—</dd></div>
+                        <div><dt><i style="background:var(--primary-color)"></i>Accent</dt><dd id="sbxvA">—</dd></div>
+                        <div><dt><i style="background:var(--tertiary-color)"></i>Touche</dt><dd id="sbxvT">—</dd></div>
+                    </dl>
+                </aside>
+            </div>
+
+            <div class="flex flex-col gap-2 pt-4 sbxv-pied">
+                <span class="sbxv-pied-info"><i class="fas fa-eye"></i> Les changements s'affichent tout de suite ; ils ne sont gardés qu'après « Enregistrer ».</span>
+                <button type="button" onclick="closeModal('theme-modal')" class="w-full text-slate-400 py-2 text-sm hover:text-slate-600">
+                    Annuler
+                </button>
+                <button type="submit" class="w-full bg-erp-primary text-white py-3 rounded-xl font-semibold hover:opacity-90 shadow-lg transition-all">
+                    Enregistrer les modifications
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+<style>
+    :root {
+    --primary-color: {{ request.user.personnel.color|default:'#4361ee' }};
+    --nav-bg-color: {{ request.user.personnel.color_fond|default:'#1e293b' }};
+}
+
+/* Utilitaires personnalisés Tailwind */
+.bg-erp-primary { background-color: var(--primary-color) !important; }
+.bg-erp-nav { background-color: var(--nav-bg-color) !important; }
+.text-erp-primary { color: var(--primary-color) !important; }
+</style>
+<script>
+    // Fonction pour ouvrir le modal
+    function openModal(modalId) {
+        document.getElementById(modalId).classList.remove('hidden');
+        document.getElementById(modalId).classList.add('flex');
+    }
+
+    // Fonction pour fermer le modal
+    function closeModal(modalId) {
+        document.getElementById(modalId).classList.add('hidden');
+        document.getElementById(modalId).classList.remove('flex');
+    }
+
+    // Fermer le modal en cliquant en dehors de la zone (sur le fond gris)
+    window.addEventListener('click', function(event) {
+        const modal = document.getElementById('theme-modal');
+        if (event.target === modal) {
+            closeModal('theme-modal');
+        }
+    });
+</script>
+    
+
+<!-- ===================== SIDEBAR À ICÔNES (ajout) ===================== -->
+<style>
+    /* Décale le contenu pour laisser la place à la sidebar (écrans ≥ 768 px) */
+    @media (min-width: 768px) {
+        #page-content { padding-left: 84px; }
+        #navProgressBar, #scroll-progress { left: 84px !important; }
+    }
+
+    #iconSidebar {
+        width: 84px;
+        box-shadow: 4px 0 24px -8px rgba(15, 23, 42, .35);
+    }
+
+    /* ---- Icône ---- */
+    .sbx-item {
+        position: relative; width: 52px; height: 52px; border-radius: 16px;
+        display: flex; align-items: center; justify-content: center;
+        color: rgba(255,255,255,.62); font-size: 18px;
+        background: transparent; border: 0; cursor: pointer;
+        transition: background-color .2s, color .2s, transform .2s;
+    }
+    .sbx-item i { transition: transform .2s; }
+    .sbx-item:hover, .sbx-item:focus-visible {
+        background: rgba(255,255,255,.10); color: #fff; outline: none;
+    }
+    .sbx-item:hover i { transform: scale(1.12); }
+    .sbx-item:focus-visible { box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+
+    /* ---- Page active ---- */
+    .sbx-item.sbx-active {
+        background: var(--primary-color); color: #fff;
+        box-shadow: 0 8px 18px -6px var(--primary-color);
+    }
+    .sbx-item.sbx-active::before {
+        content: ""; position: absolute; left: -16px; top: 12px; bottom: 12px; width: 4px;
+        border-radius: 0 4px 4px 0; background: #fff;
+    }
+
+    /* ---- Déconnexion ---- */
+    .sbx-item.sbx-danger:hover { background: rgba(239,68,68,.18); color: #fecaca; }
+
+    /* ---- Info-bulle ---- */
+    .sbx-tip {
+        position: absolute; left: calc(100% + 18px); top: 50%;
+        transform: translate(-8px, -50%) scale(.96); transform-origin: left center;
+        opacity: 0; visibility: hidden; pointer-events: none;
+        display: flex; align-items: center; gap: 12px;
+        min-width: 240px; padding: 14px 20px 14px 14px;
+        background: #ffffff; color: #0f172a; text-align: left;
+        border-radius: 14px; border: 1px solid #e2e8f0;
+        box-shadow: 0 18px 40px -12px rgba(15,23,42,.35), 0 2px 6px rgba(15,23,42,.06);
+        transition: opacity .18s ease, transform .18s ease, visibility .18s;
+        z-index: 60; white-space: nowrap;
+    }
+    .sbx-tip::before {
+        content: ""; position: absolute; left: -7px; top: 50%; width: 12px; height: 12px;
+        background: #ffffff; border-left: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+        transform: translateY(-50%) rotate(45deg);
+    }
+    .sbx-tip-ico {
+        width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
+        display: flex; align-items: center; justify-content: center; font-size: 16px;
+        background: color-mix(in srgb, var(--primary-color) 14%, white); color: var(--primary-color);
+    }
+    .sbx-tip-title { display: block; font-size: 16px; font-weight: 700; line-height: 1.2; }
+    .sbx-tip-desc  { display: block; font-size: 14px; color: #64748b; margin-top: 3px; line-height: 1.2; }
+    .sbx-danger .sbx-tip-ico { background: #fef2f2; color: #dc2626; }
+    .sbx-item:hover .sbx-tip, .sbx-item:focus-visible .sbx-tip {
+        opacity: 1; visibility: visible; transform: translate(0, -50%) scale(1);
+        transition-delay: .08s;
+    }
+
+    /* Petits écrans en hauteur : icônes plus compactes */
+    @media (max-height: 1000px) {
+        .sbx-item { width: 44px; height: 44px; font-size: 16px; border-radius: 13px; }
+        #iconSidebar nav, #iconSidebar > div { gap: 3px !important; }
+        #iconSidebar { padding-top: 14px !important; padding-bottom: 14px !important; }
+        #iconSidebar > a:first-of-type { margin-bottom: 12px !important; }
+    }
+    @media (max-height: 780px) {
+        .sbx-item { width: 38px; height: 38px; font-size: 14px; border-radius: 11px; }
+        #iconSidebar nav, #iconSidebar > div { gap: 2px !important; }
+        #iconSidebar > a:first-of-type { width: 40px !important; height: 40px !important; margin-bottom: 8px !important; }
+    }
+    #iconSidebar { z-index: 60 !important; }   /* au-dessus de la barre du haut (z-40) : info-bulles visibles */
+
+    .sbx-sep { width: 32px; height: 1px; background: rgba(255,255,255,.12); margin: 6px 0; }
+</style>
+
+
+<aside id="iconSidebar" aria-label="Navigation principale"
+       class="bg-erp-nav hidden md:flex fixed inset-y-0 left-0 z-30 flex-col items-center py-5">
+
+    <a href="/" aria-label="Accueil" class="mb-6 w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-white/25 shadow-lg shrink-0 bg-white">
+        <img src="{%static 'img/logo.png'%}" alt="Logo {{actual_institution.sigle}}" class="w-full h-full object-cover">
+    </a>
+
+    <div id="sbxFavs" aria-label="Modules favoris"></div>
+    <nav class="flex flex-col items-center gap-2 flex-1">
+        <a href="/" aria-label="Tableau de bord" class="sbx-item {% if request.path == '/' %}sbx-active{% endif %}">
+            <i class="fa-solid fa-chart-line"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-chart-line"></i></span><span><span class="sbx-tip-title">Tableau de bord</span><span class="sbx-tip-desc">Vue d'ensemble du projet</span></span></span>
+        </a>
+        <a href="/configurations/" aria-label="Cadre logique" class="sbx-item {% if '/configurations/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-diagram-project"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-diagram-project"></i></span><span><span class="sbx-tip-title">Cadre 
+
+            logique</span><span class="sbx-tip-desc">Objectifs et résultats</span></span></span>
+        </a>
+        <a href="/evaluer/0/" aria-label="Indicateurs" class="sbx-item {% if '/evaluer/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-gauge-high"></i>
+            {% if rapports_en_attente %}<span class="sbx-badge" aria-label="{{ rapports_en_attente }} rapports en attente">{{ rapports_en_attente }}</span>{% endif %}
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-gauge-high"></i></span><span><span class="sbx-tip-title">Indicateurs</span><span class="sbx-tip-desc">{% if rapports_en_attente %}{{ rapports_en_attente }} rapports en attente{% else %}Mesures et cibles{% endif %}</span></span></span>
+        </a>
+        <a href="/gestionnaire/0/0/" aria-label="Planification" class="sbx-item {% if '/gestionnaire/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-calendar-days"></i>
+            {% if urgent %}<span class="sbx-badge" aria-label="{{ urgent }} tâches en retard">{{ urgent }}</span>{% endif %}
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-calendar-days"></i></span><span><span class="sbx-tip-title">Planification</span><span class="sbx-tip-desc">{% if urgent %}{{ urgent }} tâches en retard{% else %}Gestion des tâches{% endif %}</span></span></span>
+        </a>
+        <a href="/forms/" aria-label="Collecte" class="sbx-item {% if '/forms/' in request.path or '/saisie-formulaire/' in request.path or '/grub_form/' in request.path or '/data_form/' in request.path or '/detail-formulaire/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-database"></i>
+            {% if formulaires_a_valider %}<span class="sbx-badge" aria-label="{{ formulaires_a_valider }} formulaires à valider">{{ formulaires_a_valider }}</span>{% endif %}
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-database"></i></span><span><span class="sbx-tip-title">Collecte</span><span class="sbx-tip-desc">{% if formulaires_a_valider %}{{ formulaires_a_valider }} formulaires à valider{% else %}Saisie des données{% endif %}</span></span></span>
+        </a>
+
+        <span class="sbx-sep" aria-hidden="true"></span>
+
+        <a href="/personnels/" aria-label="Ressources humaines" class="sbx-item {% if '/personnels/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-users"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-users"></i></span><span><span class="sbx-tip-title">Ressources humaines</span><span class="sbx-tip-desc">Effectifs</span></span></span>
+        </a>
+        <a href="/structures/" aria-label="Structures" class="sbx-item {% if '/structures/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-sitemap"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-sitemap"></i></span><span><span class="sbx-tip-title">Structures</span><span class="sbx-tip-desc">Organisation interne</span></span></span>
+        </a>
+        <a href="/archive_doc/" aria-label="Archives" class="sbx-item {% if '/archive_doc/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-box-archive"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-box-archive"></i></span><span><span class="sbx-tip-title">Archives</span><span class="sbx-tip-desc">Données historiques</span></span></span>
+        </a>
+        <button type="button" aria-label="Tous les modules" class="sbx-item modalOpen">
+            <i class="fa-solid fa-grip"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-grip"></i></span><span><span class="sbx-tip-title">Tous les modules</span><span class="sbx-tip-desc">Ouvrir le menu complet</span></span></span>
+        </button>
+    </nav>
+
+    <div class="flex flex-col items-center gap-2 pt-4 mt-2 border-t border-white/10">
+        <a href="/configurations_admin/" aria-label="Système" class="sbx-item {% if '/configurations_admin/' in request.path %}sbx-active{% endif %}">
+            <i class="fa-solid fa-gear"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-gear"></i></span><span><span class="sbx-tip-title">Système</span><span class="sbx-tip-desc">Configuration globale</span></span></span>
+        </a>
+        <button type="button" aria-label="Mode sombre" aria-pressed="false" class="sbx-item" id="sbxDarkBtn">
+            <i class="fa-solid fa-moon"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-circle-half-stroke"></i></span><span><span class="sbx-tip-title">Mode sombre</span><span class="sbx-tip-desc">Confort en soirée</span></span></span>
+        </button>
+        <button type="button" aria-label="Couleurs" class="sbx-item" id="sbxThemeBtn">
+            <i class="fa-solid fa-palette"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-palette"></i></span><span><span class="sbx-tip-title">Couleurs</span><span class="sbx-tip-desc">Personnaliser l'interface</span></span></span>
+        </button>
+        <a href="/profile/" aria-label="Mon profil" class="sbx-item sbx-avatar">
+            <img src="https://ui-avatars.com/api/?name={{ request.user.personnel.nom|urlencode }}&background={{ request.user.personnel.color_fond|slice:'1:' }}&color=fff" alt="">
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-user"></i></span><span><span class="sbx-tip-title">{{ request.user.personnel.nom|default:"Mon profil" }}</span><span class="sbx-tip-desc">Voir mon profil</span></span></span>
+        </a>
+        <a href="/log/1/" aria-label="Se déconnecter" class="sbx-item sbx-danger">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span class="sbx-tip"><span class="sbx-tip-ico"><i class="fa-solid fa-right-from-bracket"></i></span><span><span class="sbx-tip-title">Se déconnecter</span><span class="sbx-tip-desc">Quitter la session</span></span></span>
+        </a>
+    </div>
+</aside>
+<script>
+    // Ouvre la fenêtre de couleurs existante (#theme-modal)
+    document.getElementById('sbxThemeBtn').addEventListener('click', function () {
+        document.getElementById('theme-modal').classList.remove('hidden');
+    });
+</script>
+<!-- ===================== FIN SIDEBAR ===================== -->
+
+<!-- ===================== HARMONISATION DES COULEURS + CHARGEMENT (ajout) ===================== -->
+<style>
+    :root {
+        /* Couleurs de statut, comme dans MEAL : sarcelle = bon, safran = à surveiller, corail = critique */
+        --sbx-ok: #2A8A7D;
+        --sbx-warn: #E48B0C;
+        --sbx-danger: #E35A33;
+        --tertiary-color: #FACC15;   /* 3e couleur de l'association */
+        --nav-ink: #FFFFFF;          /* texte lisible sur la dominante */
+        --accent-ink: #FFFFFF;       /* texte lisible sur l'accent */
+    }
+
+    /* ---- Dominante (60 %) : barre latérale + teinte de toute la page ---- */
+    #page-content { background-color: color-mix(in srgb, var(--nav-bg-color) 9%, #f8fafc) !important; }
+    #page-content > nav { background-color: color-mix(in srgb, var(--nav-bg-color) 4%, #ffffff) !important; }
+    .sbx-item { color: color-mix(in srgb, var(--nav-ink) 70%, transparent) !important; }
+    .sbx-item:hover, .sbx-item:focus-visible { color: var(--nav-ink) !important; background: color-mix(in srgb, var(--nav-ink) 12%, transparent) !important; }
+    .sbx-item.sbx-active { color: var(--accent-ink) !important; }
+    #iconSidebar .border-white\/10 { border-color: color-mix(in srgb, var(--nav-ink) 15%, transparent) !important; }
+    /* Dominante claire (jaune, argent…) : le texte blanc des grandes cartes passe en foncé */
+    html.sbx-light-dom #page-content [style*="background"].text-white,
+    html.sbx-light-dom #page-content [style*="background"] .text-white,
+    html.sbx-light-dom #page-content .bg-erp-nav.text-white,
+    html.sbx-light-dom #page-content .bg-erp-nav .text-white,
+    html.sbx-light-dom #modalMenu .text-white, html.sbx-light-dom #modalMenu .text-slate-200 { color: #111111 !important; }
+    html.sbx-light-dom #page-content [style*="background"] .text-slate-100,
+    html.sbx-light-dom #page-content [style*="background"] .text-slate-400 { color: #334155 !important; }
+    /* Boutons à la couleur d'accent : texte toujours lisible */
+    .bg-erp-primary { color: var(--accent-ink) !important; }
+
+    /* ---- Où apparaît la couleur secondaire ---- */
+    #page-content > nav { border-bottom: 3px solid var(--tertiary-color) !important; }
+    .sbx-item.sbx-active::before { background: var(--tertiary-color) !important; }
+    .sbx-item:focus-visible { box-shadow: 0 0 0 2px var(--tertiary-color) !important; }
+    #iconSidebar > a:first-child { box-shadow: 0 0 0 2px var(--tertiary-color); }
+    .sbx-sep { background: color-mix(in srgb, var(--tertiary-color) 35%, transparent) !important; }
+    .sbx-tip { border-top: 3px solid var(--tertiary-color) !important; }
+
+    /* ---- Badge sur une icône de la sidebar ---- */
+    .sbx-badge {
+        position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
+        border-radius: 999px; background: var(--sbx-danger); color: #fff;
+        font-size: 11px; font-weight: 800; line-height: 20px; text-align: center;
+        box-shadow: 0 0 0 2px var(--nav-bg-color);
+    }
+
+    /* ---- Associations de couleurs ---- */
+    .sbx-preset {
+        display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px;
+        border: 2px solid #e2e8f0; border-radius: 14px; background: #fff; cursor: pointer;
+        transition: border-color .15s, transform .15s;
+    }
+    .sbx-preset:hover { border-color: #94a3b8; transform: translateY(-1px); }
+    .sbx-preset.is-on { border-color: #0f172a; }
+    .sbx-preset-swatch { display: flex; width: 100%; height: 26px; border-radius: 8px; overflow: hidden; }
+    .sbx-preset-swatch { height: 34px !important; }
+    .sbx-preset-swatch span:nth-child(1) { flex: 6; }
+    .sbx-preset-swatch span:nth-child(2) { flex: 3; }
+    .sbx-preset-swatch span:nth-child(3) { flex: 1; }
+    .sbx-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sbx-role { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #475569;
+                background: #f1f5f9; border-radius: 999px; padding: 4px 10px; }
+    .sbx-role i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .sbx-preset-name { font-size: 11.5px; font-weight: 700; color: #334155; text-align: center; line-height: 1.2; }
+    .sbx-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: 300px; overflow-y: auto; padding: 2px; }
+    @media (min-width: 480px) { .sbx-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+    /* Nuancier sous chaque sélecteur */
+    .sbx-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+    .sbx-swatch {
+        width: 28px; height: 28px; border-radius: 999px; border: 2px solid #fff; cursor: pointer;
+        box-shadow: 0 0 0 1px #e2e8f0; transition: transform .15s, box-shadow .15s;
+    }
+    .sbx-swatch:hover { transform: scale(1.12); }
+    .sbx-swatch.is-on { box-shadow: 0 0 0 2px #0f172a; }
+    .sbx-swatch:focus-visible { outline: none; box-shadow: 0 0 0 3px #0f172a; }
+
+    /* Fenêtre Interface Visuelle un peu plus large et défilante */
+    #theme-modal > div { max-width: 30rem !important; max-height: 92vh; overflow-y: auto; }
+
+    /* ---- Harmonisation : une seule couleur de marque + 3 couleurs de statut ---- */
+    /* Bleus, violets, indigo → couleur principale de l'utilisateur */
+    #page-content :is(.text-blue-600,.text-blue-700,.text-indigo-600,.text-indigo-500,.text-violet-600,.text-purple-700,.text-purple-600,.text-blue-900) { color: var(--primary-color) !important; }
+    #page-content :is(.bg-blue-100,.bg-blue-50,.bg-indigo-50,.bg-violet-100,.bg-purple-100) { background-color: color-mix(in srgb, var(--primary-color) 12%, white) !important; }
+    #page-content :is(.border-blue-400,.border-violet-200,.border-indigo-100) { border-color: color-mix(in srgb, var(--primary-color) 45%, white) !important; }
+    #page-content :is(.bg-blue-600,.bg-indigo-600) { background-color: var(--primary-color) !important; }
+    /* Verts → bon */
+    #page-content :is(.text-emerald-600,.text-emerald-700,.text-green-600) { color: var(--sbx-ok) !important; }
+    #page-content :is(.bg-emerald-500,.bg-emerald-600) { background-color: var(--sbx-ok) !important; }
+    #page-content :is(.bg-emerald-100,.bg-emerald-50) { background-color: color-mix(in srgb, var(--sbx-ok) 14%, white) !important; }
+    #page-content .border-emerald-400 { border-color: color-mix(in srgb, var(--sbx-ok) 55%, white) !important; }
+    /* Ambres, oranges → à surveiller */
+    #page-content :is(.text-amber-600,.text-orange-600,.text-amber-700,.text-yellow-600) { color: var(--sbx-warn) !important; }
+    #page-content :is(.bg-amber-400,.bg-amber-500,.bg-orange-500) { background-color: var(--sbx-warn) !important; }
+    #page-content :is(.bg-amber-100,.bg-orange-100) { background-color: color-mix(in srgb, var(--sbx-warn) 14%, white) !important; }
+    #page-content .border-orange-400 { border-color: color-mix(in srgb, var(--sbx-warn) 55%, white) !important; }
+    /* Roses, rouges → critique */
+    #page-content :is(.text-red-600,.text-rose-600) { color: var(--sbx-danger) !important; }
+    #page-content :is(.bg-rose-500,.bg-red-500) { background-color: var(--sbx-danger) !important; }
+    /* Dégradés multicolores → couleur principale unie */
+    #page-content [class*="bg-gradient-to"] {
+        background-image: none !important; background-color: var(--primary-color) !important;
+    }
+    /* Ombres colorées néon → ombre neutre */
+    #page-content [class*="shadow-[0_0_"] { box-shadow: 0 1px 3px rgba(15,23,42,.08) !important; }
+    #page-content [class*="shadow-[0_0_"]:hover { box-shadow: 0 10px 24px -10px rgba(15,23,42,.25) !important; }
+
+    /* ---- Squelettes de chargement des graphiques (visibles tant que le graphique est vide) ---- */
+    @keyframes sbx-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+    #chartdivs:empty, #chart_finance_declare:empty, #chartdiv:empty, #chart_finance:empty,
+    #container_evolution_finance:empty, #container_repartition_pie:empty, [id^="chartc-"]:empty {
+        border-radius: 16px; min-height: 120px;
+        background: linear-gradient(90deg, rgba(148,163,184,.14) 0%, rgba(148,163,184,.30) 50%, rgba(148,163,184,.14) 100%);
+        background-size: 800px 100%; animation: sbx-shimmer 1.4s linear infinite;
+    }
+    #container_repartition_pie:empty { aspect-ratio: 1; border-radius: 999px; min-height: 0; }
+    @media (prefers-reduced-motion: reduce) { [id]:empty { animation: none !important; } }
+</style>
+<script>
+    // Associations de couleurs : aperçu immédiat + remplissage des champs du formulaire
+    (function () {
+        var form = document.getElementById('settingsForm');
+        if (!form) return;
+        var accent = form.querySelector('input[name="color"]');
+        var fond = form.querySelector('input[name="color_fond"]');
+        var tiers = form.querySelector('input[name="color_tiers"]');
+        var root = document.documentElement;
+        var KEY = 'sbx-color-tiers-' + ((form.querySelector('input[name="personnel_id"]') || {}).value || '');
+
+        // Couleur secondaire : en attendant un champ en base, on la garde aussi dans le navigateur
+        try { var saved = localStorage.getItem(KEY); if (saved && tiers && tiers.value.toLowerCase() === '#facc15') tiers.value = saved; } catch (e) {}
+        form.addEventListener('submit', function () { try { if (tiers) localStorage.setItem(KEY, tiers.value); } catch (e) {} });
+
+        // [nom, DOMINANTE 60 % → navigation, ACCENT 30 % → couleur accent, TOUCHE 10 % → couleur secondaire]
+        var PRESETS = [
+            /* Institutionnels */
+            ['Marine · Bleu · Ambre',          '#0F2742', '#2563EB', '#F59E0B'],
+            ['Ardoise · Indigo · Ciel',        '#1E293B', '#4F46E5', '#38BDF8'],
+            ['Nuit · Sarcelle · Or',           '#111827', '#0F766E', '#EAB308'],
+            ['Bleu roi · Cuivre · Blé',        '#1E3A8A', '#B45309', '#FCD34D'],
+            /* Afrique */
+            ['MEAL · Sarcelle · Safran',       '#123A37', '#C2410C', '#F2A007'],
+            ['Cameroun · Rouge · Soleil',      '#00553F', '#CE1126', '#FCD116'],
+            ['Sahel · Terre cuite · Sable',    '#3B2416', '#B4532A', '#E9C46A'],
+            ['Kente · Ocre · Vert',            '#1C1917', '#B45309', '#22C55E'],
+            /* Nature */
+            ['Forêt · Bronze · Lin',           '#14532D', '#A16207', '#D9F99D'],
+            ['Pétrole · Lagon · Corail',       '#0D3B4C', '#0E7490', '#FB7185'],
+            ['Olive · Ocre · Crème',           '#3F4A1C', '#A16207', '#F5EBDD'],
+            /* Chaleureux */
+            ['Bordeaux · Cuivre · Crème',      '#4C0519', '#B45309', '#FDE7C8'],
+            ['Prune · Framboise · Or',         '#3B0A2A', '#BE185D', '#FBBF24'],
+            ['Chocolat · Caramel · Turquoise', '#3E2723', '#B45309', '#2DD4BF'],
+            /* Sobres */
+            ['Graphite · Orange · Glacier',    '#1F2937', '#EA580C', '#93C5FD'],
+            ['Anthracite · Émeraude · Menthe', '#18181B', '#059669', '#A7F3D0'],
+            ['Acier · Bleu · Lime',            '#334155', '#2563EB', '#A3E635'],
+            /* Clairs (dominante claire) */
+            ['Perle · Marine · Corail',        '#E2E8F0', '#1E3A8A', '#F97316'],
+            ['Sable · Pétrole · Brique',       '#EFE6D8', '#0F4C5C', '#C2410C']
+        ];
+
+        // Couleur de texte lisible (noir ou blanc) selon la clarté d'une couleur
+        function ink(hex) {
+            var h = (hex || '#000000').replace('#', '');
+            if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+            var rgb = [0, 2, 4].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+            var L = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            return L > 0.42 ? '#111111' : '#FFFFFF';
+        }
+
+        function same(a, b) { return (a || '').toLowerCase() === (b || '').toLowerCase(); }
+        function setInput(input, v) {
+            if (!input || !v) return;
+            input.value = v;
+            if (input.nextElementSibling) input.nextElementSibling.textContent = v;
+        }
+        function refresh() {
+            var a = accent ? accent.value : '', f = fond ? fond.value : '', t = tiers ? tiers.value : '';
+            if (a) { root.style.setProperty('--primary-color', a); root.style.setProperty('--accent-ink', ink(a)); }
+            if (f) { root.style.setProperty('--nav-bg-color', f); root.style.setProperty('--nav-ink', ink(f)); root.classList.toggle('sbx-light-dom', ink(f) === '#111111'); }
+            if (t) root.style.setProperty('--tertiary-color', t);
+            if (window.sbxMenuColor) window.sbxMenuColor();
+            document.querySelectorAll('.sbx-preset').forEach(function (b) {
+                b.classList.toggle('is-on', same(b.dataset.accent, a) && same(b.dataset.fond, f) && same(b.dataset.tiers, t));
+            });
+            document.querySelectorAll('.sbx-swatch').forEach(function (b) {
+                var cur = b.dataset.target === 'color' ? a : b.dataset.target === 'color_fond' ? f : t;
+                b.classList.toggle('is-on', same(b.dataset.value, cur));
+            });
+        }
+
+        // Grille des associations
+        var grid = document.getElementById('sbxPresets');
+        if (grid) grid.innerHTML = PRESETS.map(function (p) {
+            return '<button type="button" class="sbx-preset" data-fond="' + p[1] + '" data-accent="' + p[2] + '" data-tiers="' + p[3] + '" aria-label="' + p[0] + '" title="' + p[0] + '">' +
+                '<span class="sbx-preset-swatch"><span style="background:' + p[1] + '"></span><span style="background:' + p[2] + '"></span><span style="background:' + p[3] + '"></span></span>' +
+                '<span class="sbx-preset-name">' + p[0] + '</span></button>';
+        }).join('');
+
+        // Nuanciers sous "Couleur Accent" (accents) et sous "Navigation" (fonds)
+        document.querySelectorAll('.sbx-swatches').forEach(function (box) {
+            var target = box.dataset.target, idx = target === 'color' ? 2 : target === 'color_fond' ? 1 : 3, seen = {};
+            box.innerHTML = PRESETS.filter(function (p) { var k = p[idx].toLowerCase(); if (seen[k]) return false; seen[k] = 1; return true; })
+                .map(function (p) {
+                    return '<button type="button" class="sbx-swatch" data-target="' + target + '" data-value="' + p[idx] + '" style="background:' + p[idx] + '" title="' + p[0] + '" aria-label="' + p[0] + ' ' + p[idx] + '"></button>';
+                }).join('');
+        });
+
+        form.addEventListener('click', function (e) {
+            var pr = e.target.closest('.sbx-preset');
+            if (pr) { setInput(accent, pr.dataset.accent); setInput(fond, pr.dataset.fond); setInput(tiers, pr.dataset.tiers); refresh(); return; }
+            var sw = e.target.closest('.sbx-swatch');
+            if (sw) { var tg = sw.dataset.target; setInput(tg === 'color' ? accent : tg === 'color_fond' ? fond : tiers, sw.dataset.value); refresh(); }
+        });
+        if (accent) accent.addEventListener('input', function () { setInput(accent, accent.value); refresh(); });
+        if (fond) fond.addEventListener('input', function () { setInput(fond, fond.value); refresh(); });
+        if (tiers) tiers.addEventListener('input', function () { setInput(tiers, tiers.value); refresh(); });
+        refresh();
+    })();
+</script>
+<!-- ===================== MENU DES MODULES : couleurs (ajout) ===================== -->
+<style>
+    :root { --menu-main: #1E293B; --menu-ink: #FFFFFF; --menu-2: #334155; --menu-3: #64748B; }
+
+    /* ---------- Fenêtre ---------- */
+    #modalMenu { background: color-mix(in srgb, var(--menu-main) 35%, rgba(15,23,42,.55)) !important; }
+    #modalMenu > div {
+        background-color: #ffffff !important; border: 0 !important; border-radius: 28px !important;
+        box-shadow: 0 40px 90px -30px rgba(15,23,42,.6) !important; max-width: 1080px !important;
+    }
+
+    /* ---------- En-tête vivant : dominante + ruban d'accent + filet de touche ---------- */
+    #modalMenu > div > div:first-child {
+        position: relative; overflow: hidden; padding: 28px 32px 30px !important;
+        background: var(--menu-main) !important; border-bottom: 0 !important;
+    }
+    #modalMenu > div > div:first-child::before {            /* ruban d'accent en biais */
+        content: ""; position: absolute; right: -60px; top: -40px; width: 360px; height: 220px; border-radius: 40px;
+        background: var(--menu-2); transform: rotate(-18deg); opacity: .22;
+    }
+    #modalMenu > div > div:first-child::after {             /* filet de touche */
+        content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--tertiary-color, #FACC15);
+    }
+    #modalMenu > div > div:first-child > * { position: relative; z-index: 1; }
+    #modalMenu > div > div:first-child h3 { font-size: 1.6rem !important; font-weight: 800 !important; letter-spacing: -.02em; color: var(--menu-ink) !important; }
+    #modalMenu > div > div:first-child p { color: var(--menu-ink) !important; opacity: .75; font-size: 11px !important; }
+    #modalMenu > div > div:first-child .modalClose {
+        width: 44px; height: 44px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center;
+        background: color-mix(in srgb, var(--menu-ink) 14%, transparent); color: var(--menu-ink) !important; transition: background .15s, transform .15s;
+    }
+    #modalMenu > div > div:first-child .modalClose:hover { background: color-mix(in srgb, var(--menu-ink) 24%, transparent); transform: rotate(90deg); }
+    .sbx-menu-count { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+                      background: color-mix(in srgb, var(--menu-ink) 14%, transparent); color: var(--menu-ink); }
+
+    /* ---------- Grille ---------- */
+    #modalMenu .grid { background: #ffffff !important; padding: 8px 28px 26px !important; gap: 14px !important; }
+    .sbx-group-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 14px 2px 0; font-size: 12px; font-weight: 800;
+                       letter-spacing: .08em; text-transform: uppercase; color: #64748b; }
+    .sbx-group-title i { width: 10px; height: 10px; border-radius: 3px; background: var(--g); }
+    .sbx-group-title::after { content: ""; flex: 1; height: 1px; background: #eef0f3; }
+
+    /* ---------- Tuiles de modules : chacune sa teinte, issue du thème ---------- */
+    #modalMenu .grid > a {
+        --t: var(--menu-main);
+        position: relative; overflow: hidden; min-height: 96px; padding: 18px !important; gap: 16px !important;
+        border-radius: 20px !important; border: 1px solid color-mix(in srgb, var(--t) 20%, #fff) !important;
+        background: linear-gradient(150deg, color-mix(in srgb, var(--t) 11%, #fff) 0%, #ffffff 62%) !important;
+        box-shadow: 0 1px 2px rgba(15,23,42,.04) !important;
+        transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s, border-color .25s, background .25s !important;
+    }
+    #modalMenu .grid > a:hover, #modalMenu .grid > a:focus-visible {
+        transform: translateY(-4px) !important; border-color: color-mix(in srgb, var(--t) 45%, #fff) !important;
+        box-shadow: 0 22px 40px -22px color-mix(in srgb, var(--t) 70%, transparent) !important;
+        background: linear-gradient(150deg, color-mix(in srgb, var(--t) 18%, #fff) 0%, #ffffff 70%) !important;
+    }
+    #modalMenu .grid > a > div:first-child {
+        width: 54px !important; height: 54px !important; border-radius: 16px !important; flex-shrink: 0;
+        background-image: none !important; background-color: var(--t) !important; color: var(--t-ink, #fff) !important;
+        box-shadow: 0 10px 20px -10px var(--t) !important; transition: transform .3s cubic-bezier(.34,1.56,.64,1) !important;
+    }
+    #modalMenu .grid > a > div:first-child i { font-size: 20px !important; }
+    #modalMenu .grid > a:hover > div:first-child { transform: scale(1.08) rotate(-6deg); }
+    #modalMenu .grid > a h4 { color: #0f172a !important; font-size: 1rem !important; font-weight: 800 !important; }
+    #modalMenu .grid > a p { color: color-mix(in srgb, var(--t) 45%, #475569) !important; font-weight: 700 !important; }
+    /* grande icône en filigrane */
+    .sbx-wm { position: absolute; right: -10px; bottom: -18px; font-size: 92px; line-height: 1; color: var(--t); opacity: .07; pointer-events: none;
+              transition: opacity .25s, transform .4s; }
+    #modalMenu .grid > a:hover .sbx-wm { opacity: .14; transform: rotate(-8deg) scale(1.05); }
+    /* flèche qui apparaît au survol */
+    .sbx-go { position: absolute; right: 16px; bottom: 14px; width: 30px; height: 30px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+              background: var(--t); color: var(--t-ink, #fff); font-size: 12px; opacity: 0; transform: translateX(-6px); transition: opacity .2s, transform .2s; }
+    #modalMenu .grid > a:hover .sbx-go, #modalMenu .grid > a:focus-visible .sbx-go { opacity: 1; transform: none; }
+    #modalMenu .grid > a .sbx-star { z-index: 2; }
+
+    /* ---------- Options avancées : pastilles colorées ---------- */
+    #modalMenu > div > div:nth-child(3) { margin: 0 28px !important; }
+    #modalMenu > div > div:nth-child(3) .text-slate-400 { color: #64748b !important; font-size: 11px !important; }
+    #modalMenu > div > div:nth-child(3) .border-white\/10, #modalMenu > div > div:nth-child(3) .flex-grow { border-color: #eef0f3 !important; }
+    #modalMenu .col-span-2.mx-2 { margin: 0 28px 28px !important; padding: 10px !important; gap: 10px !important; border-radius: 20px !important;
+                                  background: #f8fafc !important; border: 1px solid #eef0f3 !important; }
+    #modalMenu .col-span-2.mx-2 a { --t: var(--menu-2); border-radius: 14px !important; padding: 10px 12px !important; background: #fff !important;
+                                    border: 1px solid color-mix(in srgb, var(--t) 18%, #fff); transition: transform .2s, box-shadow .2s !important; }
+    #modalMenu .col-span-2.mx-2 a:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -16px var(--t); }
+    #modalMenu .col-span-2.mx-2 h4 { color: #0f172a !important; font-weight: 800 !important; }
+    #modalMenu .col-span-2.mx-2 p  { color: #64748b !important; }
+    #modalMenu .col-span-2.mx-2 a > div:first-child { background-image: none !important; background-color: var(--t) !important; color: var(--t-ink, #fff) !important; border-radius: 10px !important; }
+
+    /* ---------- Recherche et récents dans le style du menu ---------- */
+    #modalMenu .sbx-menu-tools { background: #fff !important; padding: 20px 28px 4px !important; }
+    #modalMenu .sbx-menu-search { height: 52px; border-radius: 16px; background: #f8fafc; }
+    #modalMenu .sbx-menu-search:focus-within { background: #fff; border-color: var(--menu-main) !important; box-shadow: 0 0 0 4px color-mix(in srgb, var(--menu-main) 14%, transparent) !important; }
+    #modalMenu .sbx-menu-search input, #modalMenu .sbx-menu-search input:focus { outline: none !important; border: 0 !important; box-shadow: none !important; }
+
+    /* ---------- Mode sombre ---------- */
+    html.sbx-dark #modalMenu > div, html.sbx-dark #modalMenu .grid, html.sbx-dark #modalMenu .sbx-menu-tools { background: #12151c !important; }
+    html.sbx-dark #modalMenu .grid > a { background: linear-gradient(150deg, color-mix(in srgb, var(--t) 22%, #12151c) 0%, #181c25 70%) !important;
+                                         border-color: color-mix(in srgb, var(--t) 30%, #12151c) !important; }
+    html.sbx-dark #modalMenu .grid > a h4, html.sbx-dark #modalMenu .col-span-2.mx-2 h4 { color: #f1f5f9 !important; }
+    html.sbx-dark #modalMenu .grid > a p { color: color-mix(in srgb, var(--t) 40%, #cbd5e1) !important; }
+    html.sbx-dark #modalMenu .col-span-2.mx-2, html.sbx-dark #modalMenu .col-span-2.mx-2 a, html.sbx-dark #modalMenu .sbx-menu-search { background: #181c25 !important; border-color: #262b36 !important; }
+    html.sbx-dark .sbx-group-title::after { background: #262b36; }
+    @media (prefers-reduced-motion: reduce) { #modalMenu .grid > a, #modalMenu .grid > a * { transition: none !important; } }
+    @media (max-width: 640px) { #modalMenu .grid { padding: 6px 14px 18px !important; } #modalMenu > div > div:first-child { padding: 22px !important; } }
+</style>
+<script>
+/* Couleurs du menu : tirées du thème (dominante, accent, touche), harmonisées, jamais rouges en grand */
+(function () {
+    function hex2rgb(h) { h = String(h || '').trim().replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16) || 0; }); }
+    function rgb2hex(c) { return '#' + c.map(function (v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); }).join(''); }
+    function mix(a, b, w) { var x = hex2rgb(a), y = hex2rgb(b); return rgb2hex(x.map(function (v, i) { return v * (1 - w) + y[i] * w; })); }
+    function hsl(hex) { var c = hex2rgb(hex).map(function (v) { return v / 255; }), mx = Math.max.apply(0, c), mn = Math.min.apply(0, c), l = (mx + mn) / 2, d = mx - mn, H = 0, S = 0;
+        if (d) { S = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); H = mx === c[0] ? ((c[1] - c[2]) / d + (c[1] < c[2] ? 6 : 0)) : mx === c[1] ? ((c[2] - c[0]) / d + 2) : ((c[0] - c[1]) / d + 4); H *= 60; }
+        return { h: H, s: S, l: l }; }
+    function isRed(hex) { var c = hsl(hex); return (c.h >= 335 || c.h <= 18) && c.s > .45 && c.l > .2 && c.l < .8; }
+    function lum(hex) { var c = hex2rgb(hex).map(function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; }
+    function ink(hex) { return lum(hex) > .42 ? '#111111' : '#FFFFFF'; }
+    /* rend une couleur utilisable comme fond d'icône : ni trop claire, ni rouge */
+    function usable(hex, fallback) {
+        if (!hex || isRed(hex)) return fallback;
+        if (lum(hex) > .45) return mix(hex, '#1E293B', .5);             // trop clair (argent, ivoire, jaune…) → assombri
+        return hex;
+    }
+
+    window.sbxMenuColor = function () {
+        var cs = getComputedStyle(document.documentElement), root = document.documentElement.style;
+        var dom = cs.getPropertyValue('--nav-bg-color').trim(), acc = cs.getPropertyValue('--primary-color').trim(), tch = cs.getPropertyValue('--tertiary-color').trim();
+        var slate = '#1E293B';
+        var main = usable(dom, usable(acc, slate));
+        var second = usable(acc, mix(main, '#64748B', .4));
+        if (second === main) second = mix(main, '#ffffff', .3);
+        var third = usable(tch, null);
+        if (!third || third === main || third === second) third = mix(main, '#475569', .55);   // touche rouge ou absente → ardoise teintée
+        root.setProperty('--menu-main', main); root.setProperty('--menu-ink', ink(main));
+        root.setProperty('--menu-2', second); root.setProperty('--menu-3', third);
+
+        /* 3 familles, 3 nuances chacune (éclaircies/assombries, jamais de mélanges boueux) */
+        var FAM = {
+            'Pilotage':       [main, mix(main, '#ffffff', .2), mix(main, '#000000', .2)],
+            'Opérations':     [second, mix(second, '#000000', .15), mix(second, '#ffffff', .18)],
+            'Administration': [third, mix(third, '#000000', .18), mix(third, '#ffffff', .2)]
+        };
+        document.querySelectorAll('#modalMenu .grid > a').forEach(function (a) {
+            var g = a.dataset.sbxGroup || 'Pilotage', i = +(a.dataset.sbxIdx || 0), c = FAM[g][i % 3];
+            if (isRed(c)) c = main;
+            a.style.setProperty('--t', c); a.style.setProperty('--t-ink', ink(c));
+        });
+        document.querySelectorAll('#modalMenu .col-span-2.mx-2 a').forEach(function (a, i) {
+            var c = [second, third, mix(main, second, .5)][i % 3]; a.style.setProperty('--t', c); a.style.setProperty('--t-ink', ink(c));
+        });
+        document.querySelectorAll('.sbx-group-title').forEach(function (t) { t.style.setProperty('--g', FAM[t.dataset.g] ? FAM[t.dataset.g][0] : main); });
+    };
+
+    /* Groupes, filigranes, flèches : préparés une fois la page chargée */
+    function prepare() {
+        var grid = document.querySelector('#modalMenu .grid'); if (!grid || grid.__sbxG) return; grid.__sbxG = true;
+        var GROUP = { '/': 'Pilotage', '/configurations/': 'Pilotage', '/evaluer/0/': 'Pilotage',
+                      '/gestionnaire/0/0/': 'Opérations', '/forms/': 'Opérations', '/structures/': 'Opérations',
+                      '/personnels/': 'Administration', '/configurations_admin/': 'Administration', '/archive_doc/': 'Administration' };
+        var ORDER = { 'Pilotage': 10, 'Opérations': 20, 'Administration': 30 }, count = {};
+        var tiles = [].slice.call(grid.querySelectorAll(':scope > a'));
+        tiles.forEach(function (a) {
+            var g = GROUP[a.getAttribute('href')] || 'Administration';
+            count[g] = (count[g] || 0); a.dataset.sbxGroup = g; a.dataset.sbxIdx = count[g]++;
+            a.style.order = ORDER[g] + 1;
+            var ic = a.querySelector('i');
+            if (ic && !a.querySelector('.sbx-wm')) { var wm = document.createElement('i'); wm.className = ic.className.replace(/text-\S+/g, '') + ' sbx-wm'; wm.setAttribute('aria-hidden', 'true'); a.appendChild(wm); }
+            if (!a.querySelector('.sbx-go')) a.insertAdjacentHTML('beforeend', '<span class="sbx-go" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>');
+        });
+        var ICON = { 'Pilotage': 'Pilotage et résultats', 'Opérations': 'Opérations et collecte', 'Administration': 'Administration' };
+        Object.keys(ORDER).forEach(function (g) {
+            if (!count[g]) return;
+            var t = document.createElement('div'); t.className = 'sbx-group-title'; t.dataset.g = g; t.style.order = ORDER[g];
+            t.innerHTML = '<i></i>' + ICON[g]; grid.appendChild(t);
+        });
+        /* favoris en tête (avec leur propre titre) */
+        var favT = document.createElement('div'); favT.className = 'sbx-group-title'; favT.dataset.g = 'Pilotage'; favT.style.order = 0;
+        favT.innerHTML = '<i style="background:var(--tertiary-color)"></i>Favoris'; grid.appendChild(favT);
+        function refreshGroups() {
+            var favCount = 0;
+            tiles.forEach(function (a) { var fav = a.classList.contains('sbx-is-fav'); a.style.order = fav ? 1 : ORDER[a.dataset.sbxGroup] + 1; if (fav && a.style.display !== 'none') favCount++; });
+            favT.style.display = favCount ? '' : 'none';
+            grid.querySelectorAll('.sbx-group-title[data-g]').forEach(function (t) {
+                if (t === favT) return;
+                var any = tiles.some(function (a) { return a.dataset.sbxGroup === t.dataset.g && !a.classList.contains('sbx-is-fav') && a.style.display !== 'none'; });
+                t.style.display = any ? '' : 'none';
+            });
+        }
+        new MutationObserver(refreshGroups).observe(grid, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        refreshGroups();
+        /* nombre de modules dans l'en-tête */
+        var hd = document.querySelector('#modalMenu > div > div:first-child > div');
+        if (hd && !hd.querySelector('.sbx-menu-count')) hd.insertAdjacentHTML('beforeend', '<span class="sbx-menu-count"><i class="fa-solid fa-grip"></i>' + tiles.length + ' modules</span>');
+        window.sbxMenuColor();
+    }
+    window.sbxMenuColor();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepare); else prepare();
+})();
+</script>
+<!-- ===================== MENU DES MODULES : finition pro + défilement par flèche (ajout) ===================== -->
+<style>
+    /* ---------- Plus fin, plus sobre ---------- */
+    #modalMenu > div { border-radius: 20px !important; max-width: 1000px !important; scrollbar-width: none; -ms-overflow-style: none; scroll-behavior: auto; }
+    #modalMenu > div::-webkit-scrollbar { display: none; }
+    #modalMenu > div > div:first-child { padding: 22px 28px !important; }
+    #modalMenu > div > div:first-child::before { display: none; }
+    #modalMenu > div > div:first-child::after { height: 3px; }
+    #modalMenu > div > div:first-child h3 { font-size: 1.35rem !important; font-weight: 700 !important; }
+    #modalMenu > div > div:first-child .modalClose { width: 38px; height: 38px; border-radius: 10px; }
+    .sbx-menu-count { font-weight: 600; font-size: 11px; padding: 3px 10px; }
+
+    #modalMenu .grid { gap: 12px !important; padding: 4px 28px 22px !important; }
+    .sbx-group-title { font-size: 11px; font-weight: 700; letter-spacing: .1em; margin-top: 10px; color: #94a3b8; }
+    .sbx-group-title i { width: 6px; height: 6px; border-radius: 50%; }
+
+    #modalMenu .grid > a {
+        min-height: 76px; padding: 14px 16px !important; gap: 14px !important; border-radius: 14px !important;
+        background: #ffffff !important; border: 1px solid #e9edf2 !important; box-shadow: none !important;
+    }
+    #modalMenu .grid > a::before {                         /* fin liseré coloré à gauche, visible au survol */
+        content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
+        background: var(--t); transform: scaleY(0); transition: transform .25s ease;
+    }
+    #modalMenu .grid > a:hover, #modalMenu .grid > a:focus-visible {
+        transform: translateY(-2px) !important; background: #ffffff !important;
+        border-color: color-mix(in srgb, var(--t) 30%, #e9edf2) !important;
+        box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--t) 55%, rgba(15,23,42,.4)) !important;
+    }
+    #modalMenu .grid > a:hover::before { transform: scaleY(1); }
+    #modalMenu .grid > a > div:first-child {                /* pastille douce → pleine au survol */
+        width: 44px !important; height: 44px !important; border-radius: 12px !important; box-shadow: none !important;
+        background-color: color-mix(in srgb, var(--t) 12%, #fff) !important; color: var(--t) !important;
+        transition: background-color .2s, color .2s, transform .25s ease !important;
+    }
+    #modalMenu .grid > a > div:first-child i { font-size: 17px !important; }
+    #modalMenu .grid > a:hover > div:first-child { background-color: var(--t) !important; color: var(--t-ink, #fff) !important; transform: none; }
+    #modalMenu .grid > a h4 { font-size: .95rem !important; font-weight: 700 !important; }
+    #modalMenu .grid > a p { color: #94a3b8 !important; font-weight: 600 !important; }
+    #modalMenu .grid > a:hover p { color: color-mix(in srgb, var(--t) 60%, #64748b) !important; }
+    /* bordures subtiles teintées + relief léger (bas un peu plus marqué) */
+    #modalMenu .grid > a {
+        border: 1px solid color-mix(in srgb, var(--t) 16%, #e6eaf0) !important;
+        border-bottom-color: color-mix(in srgb, var(--t) 26%, #dfe4ea) !important;
+        box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(15,23,42,.05), 0 2px 6px -4px color-mix(in srgb, var(--t) 40%, transparent) !important;
+    }
+    #modalMenu .grid > a > div:first-child { border: 1px solid color-mix(in srgb, var(--t) 22%, #fff) !important; }
+    #modalMenu .grid > a:hover > div:first-child { border-color: var(--t) !important; }
+    #modalMenu .col-span-2.mx-2 a {
+        border: 1px solid color-mix(in srgb, var(--t) 16%, #e6eaf0) !important;
+        border-bottom-color: color-mix(in srgb, var(--t) 26%, #dfe4ea) !important;
+        box-shadow: 0 1px 2px rgba(15,23,42,.05) !important;
+    }
+    #modalMenu .col-span-2.mx-2 a > div:first-child { border: 1px solid color-mix(in srgb, var(--t) 22%, #fff) !important; }
+    html.sbx-dark #modalMenu .grid > a, html.sbx-dark #modalMenu .col-span-2.mx-2 a {
+        border-color: color-mix(in srgb, var(--t) 22%, #262b36) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.03) !important;
+    }
+    #modalMenu .grid > a:hover, #modalMenu .grid > a:focus-visible {
+        border-color: color-mix(in srgb, var(--t) 40%, #e6eaf0) !important;
+        box-shadow: inset 0 1px 0 #fff, 0 12px 28px -18px color-mix(in srgb, var(--t) 55%, rgba(15,23,42,.4)) !important;
+    }
+    .sbx-wm { display: none !important; }
+    .sbx-go { width: 24px; height: 24px; border-radius: 8px; right: 14px; bottom: auto; top: 50%; margin-top: -12px; font-size: 10px;
+              background: transparent; color: var(--t); }
+    #modalMenu .grid > a:hover .sbx-go { transform: none; }
+
+    #modalMenu .col-span-2.mx-2 { padding: 8px !important; gap: 8px !important; border-radius: 14px !important; }
+    #modalMenu .col-span-2.mx-2 a { border-radius: 10px !important; border-color: #e9edf2 !important; }
+    #modalMenu .col-span-2.mx-2 a > div:first-child { background-color: color-mix(in srgb, var(--t) 12%, #fff) !important; color: var(--t) !important; }
+    #modalMenu .col-span-2.mx-2 a:hover > div:first-child { background-color: var(--t) !important; color: var(--t-ink, #fff) !important; }
+    #modalMenu .sbx-menu-search { height: 46px; border-radius: 12px; }
+
+    html.sbx-dark #modalMenu .grid > a { background: #181c25 !important; border-color: #262b36 !important; }
+    html.sbx-dark #modalMenu .grid > a > div:first-child { background-color: color-mix(in srgb, var(--t) 22%, #181c25) !important; color: color-mix(in srgb, var(--t) 55%, #fff) !important; }
+
+    /* ---------- Défilement : flèche au survol, plus de barre ---------- */
+    /* placés dans le voile (#modalMenu), calés par JS sur la fenêtre du menu : n'affectent pas sa structure */
+    .sbx-scroller { position: absolute; z-index: 5; height: 0; display: flex; justify-content: center; pointer-events: none; }
+    .sbx-scroller::before { content: ""; position: absolute; left: 0; right: 0; height: 64px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+    .sbx-scroller.down::before { border-radius: 0 0 20px 20px; }
+    .sbx-scroller.down::before { bottom: 0; background: linear-gradient(to top, #fff 30%, rgba(255,255,255,0)); }
+    .sbx-scroller.up::before { display: none; }
+    .sbx-scroller button {
+        position: absolute; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; color: var(--menu-main);
+        display: flex; align-items: center; justify-content: center; font-size: 14px; cursor: pointer; pointer-events: auto;
+        box-shadow: 0 8px 20px -10px rgba(15,23,42,.35); opacity: 0; transform: scale(.85); transition: opacity .2s, transform .2s, background .2s, color .2s;
+    }
+    .sbx-scroller.down button { bottom: 12px; }
+    .sbx-scroller.up button { top: 12px; }
+    .sbx-scroller.on::before { opacity: 1; }
+    .sbx-scroller.on button { opacity: 1; transform: none; }
+    .sbx-scroller.down.on button { animation: sbxNudge 1.8s ease-in-out infinite; }
+    .sbx-scroller button:hover, .sbx-scroller button:focus-visible { background: var(--menu-main); color: var(--menu-ink); border-color: var(--menu-main); animation: none !important; }
+    @keyframes sbxNudge { 0%, 100% { translate: 0 0; } 50% { translate: 0 4px; } }
+    html.sbx-dark .sbx-scroller.down::before { background: linear-gradient(to top, #12151c 30%, rgba(18,21,28,0)); }
+    html.sbx-dark .sbx-scroller button { background: #181c25; border-color: #262b36; }
+    @media (prefers-reduced-motion: reduce) { .sbx-scroller button { animation: none !important; } }
+</style>
+<script>
+(function () {
+    function init() {
+        var box = document.querySelector('#modalMenu > div'); if (!box || box.__sbxScroll) return; box.__sbxScroll = true;
+        function make(dir) {
+            var w = document.createElement('div'); w.className = 'sbx-scroller ' + dir;
+            w.innerHTML = '<button type="button" aria-label="' + (dir === 'down' ? 'Défiler vers le bas' : 'Défiler vers le haut') +
+                          '"><i class="fa-solid fa-chevron-' + dir + '"></i></button>';
+            return w;
+        }
+        var up = make('up'), down = make('down'), veil = document.getElementById('modalMenu');
+        veil.appendChild(up); veil.appendChild(down);
+        function place() {
+            var r = box.getBoundingClientRect(), v = veil.getBoundingClientRect();
+            [up, down].forEach(function (el) { el.style.left = (r.left - v.left) + 'px'; el.style.width = r.width + 'px'; });
+            up.style.top = (r.top - v.top) + 'px'; down.style.top = (r.bottom - v.top) + 'px';
+        }
+        function update() {
+            place();
+            var max = box.scrollHeight - box.clientHeight;
+            up.classList.toggle('on', box.scrollTop > 8);
+            down.classList.toggle('on', max - box.scrollTop > 8);
+        }
+        /* survol = défilement continu et doux ; clic = un écran */
+        var raf = null;
+        function run(sign) {
+            var speed = 4, pos = box.scrollTop;
+            (function step() {
+                speed = Math.min(speed + .7, 14);                 // accélération progressive
+                pos = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, pos + sign * speed));
+                box.scrollTop = pos; update();
+                raf = requestAnimationFrame(step);
+            })();
+        }
+        function stop() { if (raf) cancelAnimationFrame(raf); raf = null; }
+        [[up, -1], [down, 1]].forEach(function (pair) {
+            var b = pair[0].querySelector('button'), sign = pair[1];
+            b.addEventListener('mouseenter', function () { stop(); run(sign); });
+            b.addEventListener('mouseleave', stop);
+            b.addEventListener('click', function () { stop(); box.scrollBy({ top: sign * box.clientHeight * .8, behavior: 'smooth' }); });
+        });
+        box.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        /* mise à jour à chaque ouverture du menu, recherche, favoris */
+        var t; new MutationObserver(function () { clearTimeout(t); t = setTimeout(update, 80); }).observe(document.getElementById('modalMenu'), { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
+        update();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<!-- ===================== FIN HARMONISATION ===================== -->
+
+<!-- ===================== EXTRAS : mode sombre, menu, favoris, impression… (ajout) ===================== -->
+<style>
+    /* ---- Familles de couleurs ---- */
+    .sbx-fams { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
+    .sbx-fam { flex: 0 0 auto; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-size: 12px; font-weight: 700;
+               border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background .15s, color .15s; }
+    .sbx-fam:hover { border-color: #94a3b8; }
+    .sbx-fam.is-on { background: #0f172a; border-color: #0f172a; color: #fff; }
+    /* ---- Aperçu miniature ---- */
+    .sbx-mini { position: fixed; z-index: 100000; width: 240px; height: 170px; border-radius: 14px; overflow: hidden; display: flex;
+                background: #fff; border: 1px solid #e2e8f0; box-shadow: 0 24px 50px -16px rgba(15,23,42,.45);
+                opacity: 0; visibility: hidden; transform: translateY(4px); transition: opacity .15s, transform .15s, visibility .15s; pointer-events: none; }
+    .sbx-mini.is-on { opacity: 1; visibility: visible; transform: none; }
+    .sbx-mini-side { width: 34px; background: var(--m-dom); display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 10px; }
+    .sbx-mini-side i { width: 16px; height: 16px; border-radius: 5px; background: color-mix(in srgb, var(--m-ink) 30%, transparent); }
+    .sbx-mini-side i.on { background: var(--m-acc); box-shadow: -6px 0 0 -3px var(--m-tch); }
+    .sbx-mini-main { flex: 1; display: flex; flex-direction: column; background: color-mix(in srgb, var(--m-dom) 8%, #f8fafc); }
+    .sbx-mini-top { height: 18px; background: #fff; border-bottom: 3px solid var(--m-tch); }
+    .sbx-mini-body { padding: 8px; display: flex; flex-direction: column; gap: 7px; }
+    .sbx-mini-hero { height: 34px; border-radius: 8px; background: var(--m-dom); border-bottom: 3px solid var(--m-tch); }
+    .sbx-mini-row { display: flex; gap: 7px; }
+    .sbx-mini-card { flex: 1; height: 52px; border-radius: 8px; background: #fff; border-top: 3px solid var(--m-dom); display: flex; align-items: flex-end; justify-content: center; gap: 4px; padding: 6px; }
+    .sbx-mini-card b { width: 9px; border-radius: 2px 2px 0 0; background: var(--m-dom); height: 60%; }
+    .sbx-mini-card b:nth-child(2) { background: var(--m-acc); height: 80%; } .sbx-mini-card b:nth-child(3) { background: var(--m-tch); height: 40%; }
+    .sbx-mini-btn { width: 70%; height: 14px; border-radius: 5px; background: var(--m-acc); align-self: center; }
+    .sbx-mini-name { position: absolute; left: 34px; right: 0; bottom: 0; padding: 4px 8px; font: 700 11px/1.2 system-ui, sans-serif; color: #0f172a; background: rgba(255,255,255,.92); }
+    /* ---- Alertes de lisibilité ---- */
+    .sbx-warn { margin-top: 8px; }
+    .sbx-warn p { margin: 0 0 4px; font-size: 12px; line-height: 1.35; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 6px 10px; }
+    .sbx-warn i { margin-right: 4px; }
+
+    /* ---- Lien d'évitement (clavier) ---- */
+    .sbx-skip { position: fixed; left: 96px; top: -60px; z-index: 100001; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; font-weight: 700; transition: top .15s; }
+    .sbx-skip:focus { top: 12px; outline: 3px solid var(--tertiary-color); }
+    /* ---- Focus visible partout ---- */
+    #page-content a:focus-visible, #page-content button:focus-visible, #page-content input:focus-visible,
+    #page-content select:focus-visible, #modalMenu a:focus-visible, #modalMenu button:focus-visible, #modalMenu input:focus-visible {
+        outline: 3px solid var(--tertiary-color) !important; outline-offset: 2px;
+    }
+
+    /* ---- Transitions de page ---- */
+    @keyframes sbxFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    #page-content > div:not(#scroll-progress):not(#navProgressBar) { animation: sbxFadeUp .4s ease both; }
+    html.sbx-leaving #page-content > div:not(#scroll-progress):not(#navProgressBar) { opacity: .35; transition: opacity .2s; }
+    #scroll-progress, #navProgressBar { background-image: none !important; background-color: var(--tertiary-color) !important; }
+
+    /* ---- Favoris dans la barre latérale ---- */
+    #sbxFavs { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    #sbxFavs:empty { display: none; }
+    #sbxFavs .sbx-item { width: 44px; height: 44px; font-size: 15px; }
+    #sbxFavs .sbx-fav-star { position: absolute; bottom: 2px; right: 2px; font-size: 8px; color: var(--tertiary-color); }
+
+    /* ---- Menu des modules : recherche, récents, favoris ---- */
+    .sbx-menu-tools:has(.sbx-recent:empty) { display: none; }
+    .sbx-menu-tools { padding: 16px 24px 0; background: #f8fafc; display: flex; flex-direction: column; gap: 12px; }
+    .sbx-menu-search { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 14px; background: #fff; border: 1px solid #e2e8f0; }
+    .sbx-menu-search:focus-within { border-color: var(--menu-main); box-shadow: 0 0 0 4px color-mix(in srgb, var(--menu-main) 15%, transparent); }
+    .sbx-menu-search input { flex: 1; border: 0; outline: none; font-size: 15px; background: transparent; color: #0f172a; }
+    .sbx-menu-search kbd { font-size: 11px; color: #64748b; background: #f1f5f9; border-radius: 6px; padding: 2px 6px; }
+    .sbx-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: #64748b; }
+    .sbx-recent:empty { display: none; }
+    .sbx-recent a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0; color: #0f172a; font-weight: 600; text-decoration: none; }
+    .sbx-recent a:hover { border-color: var(--menu-main); }
+    .sbx-recent a i { color: var(--menu-main); }
+    #modalMenu .grid > a { position: relative; }
+    .sbx-star { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 9px; border: 0; background: transparent;
+                color: #cbd5e1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .sbx-star:hover { background: #f1f5f9; color: #94a3b8; }
+    .sbx-star.is-on { color: var(--tertiary-color); }
+    .sbx-noresult { grid-column: 1 / -1; text-align: center; color: #64748b; padding: 24px; font-size: 14px; }
+
+
+    /* ---- Style de texte (fenêtre Interface visuelle) ---- */
+    .sbx-polices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .sbx-polices button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 8px; border: 2px solid #e2e8f0; border-radius: 14px; background: #fff; cursor: pointer; transition: border-color .15s; }
+    .sbx-polices button b { font-size: 22px; font-weight: 700; color: #0f172a; line-height: 1.1; }
+    .sbx-polices button span { font-size: 11.5px; font-weight: 600; color: #64748b; }
+    .sbx-polices button:hover { border-color: #94a3b8; }
+    .sbx-polices button[aria-checked="true"] { border-color: #0f172a; }
+    .sbx-polices button:focus-visible, .sbx-tseg button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+    .sbx-trow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .sbx-trow > span { font-size: 13px; font-weight: 600; color: #334155; }
+    .sbx-tseg { display: inline-flex; padding: 3px; border-radius: 12px; background: #f1f5f9; }
+    .sbx-tseg button { min-width: 44px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .sbx-tseg button[aria-checked="true"] { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,.15); }
+    .sbx-tapercu { padding: 12px 14px; border-radius: 14px; border: 1px dashed #cbd5e1; background: #f8fafc; display: flex; flex-direction: column; gap: 3px; }
+    .sbx-tapercu b { font-size: 15px; color: #0f172a; }
+    .sbx-tapercu span { font-size: 13px; color: #475569; }
+    .sbx-treset { align-self: flex-start; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 600; color: #64748b; text-decoration: underline; cursor: pointer; }
+    .sbx-lisible { margin-top: 6px; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .sbx-lisible:empty { display: none; }
+    .sbx-lisible.is-top { color: #047857; } .sbx-lisible.is-ok { color: #0f766e; } .sbx-lisible.is-ko { color: #b91c1c; }
+    html.sbx-dark .sbx-polices button, html.sbx-dark .sbx-tapercu { background: #1b202a !important; border-color: #2a303c !important; }
+    html.sbx-dark .sbx-polices button b, html.sbx-dark .sbx-tapercu b { color: #f1f5f9; }
+    html.sbx-dark .sbx-tseg { background: #1b202a; } html.sbx-dark .sbx-tseg button[aria-checked="true"] { background: #2a303c; color: #f1f5f9; }
+    html.sbx-dark .sbx-trow > span { color: #cbd5e1; }
+
+    /* ---- Thème de l'institution ---- */
+    .sbx-inst { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .sbx-inst label { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; }
+    .sbx-inst input { width: 18px; height: 18px; accent-color: var(--primary-color); }
+    .sbx-presets.is-locked { opacity: .45; pointer-events: none; }
+
+    /* ---- Mode sombre (garde la dominante) ---- */
+    html.sbx-dark body, html.sbx-dark #page-content { background-color: color-mix(in srgb, var(--nav-bg-color) 10%, #0d1016) !important; color: #e5e7eb; }
+    html.sbx-dark #page-content > nav, html.sbx-dark #page-content .bg-white, html.sbx-dark #page-content .bg-slate-50,
+    html.sbx-dark #modalMenu > div, html.sbx-dark #theme-modal > div { background-color: #161a22 !important; }
+    html.sbx-dark #page-content .bg-slate-100, html.sbx-dark #page-content .bg-gray-50, html.sbx-dark #page-content .bg-gray-50\/50,
+    html.sbx-dark #modalMenu .grid, html.sbx-dark .sbx-menu-tools, html.sbx-dark #modalMenu .col-span-2.mx-2 { background-color: #10131a !important; }
+    html.sbx-dark #modalMenu .grid > a, html.sbx-dark .sbx-menu-search, html.sbx-dark .sbx-recent a, html.sbx-dark .sbx-preset,
+    html.sbx-dark .sbx-fam:not(.is-on), html.sbx-dark .sbx-inst { background-color: #1b202a !important; border-color: #2a303c !important; }
+    html.sbx-dark #page-content :is(.text-slate-900, .text-slate-800, .text-gray-900, .text-gray-800),
+    html.sbx-dark #modalMenu h4, html.sbx-dark #theme-modal h2, html.sbx-dark .sbx-menu-search input, html.sbx-dark .sbx-recent a,
+    html.sbx-dark .sbx-preset-name, html.sbx-dark .sbx-inst label { color: #e5e7eb !important; }
+    html.sbx-dark #page-content :is(.text-slate-700, .text-slate-600, .text-slate-500, .text-gray-700, .text-gray-600, .text-gray-500, .text-gray-400),
+    html.sbx-dark #modalMenu p { color: #9aa4b2 !important; }
+    html.sbx-dark #page-content :is(.border-slate-100, .border-slate-200, .border-gray-100, .border-gray-200),
+    html.sbx-dark #page-content .divide-gray-100 > * { border-color: #2a303c !important; }
+    html.sbx-dark #page-content table thead tr { filter: brightness(.9); }
+    html.sbx-dark #page-content .shadow-sm, html.sbx-dark #page-content .shadow-xl { box-shadow: 0 1px 0 #0003, 0 10px 30px -18px #000 !important; }
+    html.sbx-dark #gantt-container { background: #161a22 !important; }
+
+    /* ---- Impression A4 propre ---- */
+    @media print {
+        @page { size: A4; margin: 12mm; }
+        #iconSidebar, #page-content > nav, #scroll-progress, #navProgressBar, #modalMenu, #theme-modal, #modalOverlay,
+        .fixed, .sbx-skip, .sbx-mini, #openModalBtn, button { display: none !important; }
+        #page-content { padding-left: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; }
+        body { overflow: visible !important; height: auto !important; background: #fff !important; }
+        #page-content * { animation: none !important; transition: none !important; box-shadow: none !important; }
+        #page-content section, #page-content header, #page-content .grid > div, #page-content .rounded-3xl { break-inside: avoid; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+    @media (prefers-reduced-motion: reduce) { #page-content > div, .sbx-mini { animation: none !important; transition: none !important; } }
+</style>
+<script>
+/* ===== Associations : familles, aperçu miniature, alertes de lisibilité (ajout) ===== */
+(function () {
+    var FAMILY = {
+        'Marine · Bleu · Ambre': 'Institutionnels', 'Ardoise · Indigo · Ciel': 'Institutionnels', 'Nuit · Sarcelle · Or': 'Institutionnels', 'Bleu roi · Cuivre · Blé': 'Institutionnels',
+        'MEAL · Sarcelle · Safran': 'Afrique', 'Cameroun · Rouge · Soleil': 'Afrique', 'Sahel · Terre cuite · Sable': 'Afrique', 'Kente · Ocre · Vert': 'Afrique',
+        'Forêt · Bronze · Lin': 'Nature', 'Pétrole · Lagon · Corail': 'Nature', 'Olive · Ocre · Crème': 'Nature',
+        'Bordeaux · Cuivre · Crème': 'Chaleureux', 'Prune · Framboise · Or': 'Chaleureux', 'Chocolat · Caramel · Turquoise': 'Chaleureux',
+        'Graphite · Orange · Glacier': 'Sobres', 'Anthracite · Émeraude · Menthe': 'Sobres', 'Acier · Bleu · Lime': 'Sobres',
+        'Perle · Marine · Corail': 'Clairs', 'Sable · Pétrole · Brique': 'Clairs'
+    };
+    var ORDER = ['Toutes', 'Institutionnels', 'Afrique', 'Nature', 'Chaleureux', 'Sobres', 'Clairs'];
+
+    function lum(hex) {
+        var h = String(hex || '#000').trim().replace('#', ''); if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+        var c = [0, 2, 4].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+    }
+    function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+
+    /* Aperçu miniature partagé */
+    var mini = document.createElement('div');
+    mini.className = 'sbx-mini'; mini.setAttribute('aria-hidden', 'true');
+    mini.innerHTML = '<div class="sbx-mini-side"><i></i><i class="on"></i><i></i><i></i></div>' +
+        '<div class="sbx-mini-main"><div class="sbx-mini-top"></div>' +
+        '<div class="sbx-mini-body"><div class="sbx-mini-hero"></div>' +
+        '<div class="sbx-mini-row"><div class="sbx-mini-card"><b></b><b></b><b></b></div><div class="sbx-mini-card"><span class="sbx-mini-btn"></span></div></div></div></div>' +
+        '<div class="sbx-mini-name"></div>';
+    document.body.appendChild(mini);
+    function showMini(btn) {
+        var r = btn.getBoundingClientRect();
+        mini.style.setProperty('--m-dom', btn.dataset.fond); mini.style.setProperty('--m-acc', btn.dataset.accent);
+        mini.style.setProperty('--m-tch', btn.dataset.tiers);
+        mini.style.setProperty('--m-ink', lum(btn.dataset.fond) > .42 ? '#111' : '#fff');
+        mini.style.setProperty('--m-acc-ink', lum(btn.dataset.accent) > .42 ? '#111' : '#fff');
+        mini.querySelector('.sbx-mini-name').textContent = btn.getAttribute('aria-label');
+        var left = r.left - 252; if (left < 8) left = r.right + 12;
+        var top = Math.min(Math.max(8, r.top - 30), window.innerHeight - 190);
+        mini.style.left = left + 'px'; mini.style.top = top + 'px';
+        mini.classList.add('is-on');
+    }
+    function hideMini() { mini.classList.remove('is-on'); }
+
+    document.querySelectorAll('.sbx-presets').forEach(function (grid) {
+        if (grid.__sbxEnh) return; grid.__sbxEnh = true;
+        var btns = [].slice.call(grid.querySelectorAll('.sbx-preset'));
+        btns.forEach(function (b) { b.dataset.family = FAMILY[b.getAttribute('aria-label')] || 'Sobres'; });
+
+        /* Onglets de familles */
+        var tabs = document.createElement('div');
+        tabs.className = 'sbx-fams'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Familles de couleurs');
+        tabs.innerHTML = ORDER.filter(function (f) { return f === 'Toutes' || btns.some(function (b) { return b.dataset.family === f; }); })
+            .map(function (f, i) { return '<button type="button" role="tab" class="sbx-fam' + (i ? '' : ' is-on') + '" data-fam="' + f + '" aria-selected="' + (i ? 'false' : 'true') + '">' + f + '</button>'; }).join('');
+        grid.parentNode.insertBefore(tabs, grid);
+        tabs.addEventListener('click', function (e) {
+            var t = e.target.closest('.sbx-fam'); if (!t) return;
+            tabs.querySelectorAll('.sbx-fam').forEach(function (x) { x.classList.toggle('is-on', x === t); x.setAttribute('aria-selected', x === t); });
+            btns.forEach(function (b) { b.style.display = (t.dataset.fam === 'Toutes' || b.dataset.family === t.dataset.fam) ? '' : 'none'; });
+        });
+
+        /* Aperçu au survol */
+        btns.forEach(function (b) {
+            b.addEventListener('mouseenter', function () { showMini(b); });
+            b.addEventListener('focus', function () { showMini(b); });
+            b.addEventListener('mouseleave', hideMini); b.addEventListener('blur', hideMini);
+        });
+        grid.addEventListener('scroll', hideMini);
+
+        /* Alertes de lisibilité */
+        var form = grid.closest('form');
+        if (!form) return;
+        var warn = document.createElement('div');
+        warn.className = 'sbx-warn'; warn.setAttribute('role', 'status');
+        grid.parentNode.appendChild(warn);
+        var note = document.createElement('p'); note.id = 'sbxLisible'; note.className = 'sbx-lisible'; grid.parentNode.appendChild(note);
+        function check() {
+            var a = (form.querySelector('input[name="color"]') || {}).value,
+                f = (form.querySelector('input[name="color_fond"]') || {}).value,
+                t = (form.querySelector('input[name="color_tiers"]') || {}).value, msgs = [];
+            if (a && ratio(a, '#ffffff') < 3) msgs.push("L'accent est trop clair pour les boutons et les liens sur fond blanc (contraste " + ratio(a, '#ffffff').toFixed(1).replace('.', ',') + ":1, il faut au moins 3:1).");
+            if (f && ratio(f, '#f8fafc') < 1.35) msgs.push('La dominante est presque blanche : la barre latérale se distinguera mal du contenu.');
+            if (f && t && ratio(f, t) < 1.5) msgs.push('La touche ressemble trop à la dominante : les filets seront invisibles.');
+            if (a && f && ratio(a, f) < 1.4) msgs.push("L'accent ressemble trop à la dominante : la page active se verra mal.");
+            warn.innerHTML = msgs.map(function (m) { return '<p><i class="fa-solid fa-triangle-exclamation"></i> ' + m + '</p>'; }).join('');
+            warn.style.display = msgs.length ? '' : 'none';
+            var note = document.getElementById('sbxLisible');
+            if (note && a) {
+                var r1 = ratio(a, '#ffffff'), ok = r1 >= 4.5 ? 'Excellente' : r1 >= 3 ? 'Bonne' : 'Insuffisante';
+                note.className = 'sbx-lisible ' + (r1 >= 4.5 ? 'is-top' : r1 >= 3 ? 'is-ok' : 'is-ko');
+                note.innerHTML = '<i class="fa-solid ' + (r1 >= 3 ? 'fa-circle-check' : 'fa-circle-exclamation') + '"></i> Lisibilité de l’accent : <b>' + ok + '</b> (' + r1.toFixed(1).replace('.', ',') + ':1 sur fond blanc)';
+            }
+        }
+        form.addEventListener('input', check); form.addEventListener('click', function () { setTimeout(check, 0); });
+        check();
+    });
+})();
+</script>
+
+<script>
+(function () {
+    var root = document.documentElement;
+    var uid = ((document.querySelector('#settingsForm input[name="personnel_id"]') || {}).value || 'u');
+    function get(k, d) { try { var v = localStorage.getItem(k + uid); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+    function put(k, v) { try { localStorage.setItem(k + uid, JSON.stringify(v)); } catch (e) {} }
+
+    /* ---------- Mode sombre ---------- */
+    var darkBtn = document.getElementById('sbxDarkBtn');
+    function setDark(on) {
+        root.classList.toggle('sbx-dark', on); put('sbx-dark-', on);
+        if (darkBtn) {
+            darkBtn.querySelector('i').className = on ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+            var t = darkBtn.querySelector('.sbx-tip-title'); if (t) t.textContent = on ? 'Mode clair' : 'Mode sombre';
+            darkBtn.setAttribute('aria-pressed', on);
+        }
+    }
+    setDark(!!get('sbx-dark-', false));
+    if (darkBtn) darkBtn.addEventListener('click', function () { setDark(!root.classList.contains('sbx-dark')); });
+
+    /* ---------- Thème de l'institution ---------- */
+    var inst = document.getElementById('sbxInstTheme'), follow = document.getElementById('sbxFollow'), form = document.getElementById('settingsForm');
+    function instTheme() { return inst && inst.dataset.fond && inst.dataset.accent ? inst.dataset : null; }
+    function applyInst() {
+        var t = instTheme(), grid = document.getElementById('sbxPresets');
+        if (grid) grid.classList.toggle('is-locked', !!(follow && follow.checked && t));
+        if (!follow || !follow.checked || !t || !form) return;
+        [['color', t.accent], ['color_fond', t.fond], ['color_tiers', t.tiers]].forEach(function (p) {
+            var i = form.querySelector('input[name="' + p[0] + '"]');
+            if (i && p[1]) { i.value = p[1]; i.dispatchEvent(new Event('input', { bubbles: true })); }
+        });
+    }
+    if (follow) follow.addEventListener('change', applyInst);
+    if (follow && follow.checked && instTheme()) {   // au chargement : l'institution impose ses couleurs
+        var t = instTheme();
+        root.style.setProperty('--nav-bg-color', t.fond); root.style.setProperty('--primary-color', t.accent);
+        if (t.tiers) root.style.setProperty('--tertiary-color', t.tiers);
+        applyInst();
+    }
+
+    /* ---------- Menu des modules : recherche, favoris, récents (après chargement de la page) ---------- */
+    function initMenu() {
+    var modal = document.getElementById('modalMenu');
+    var grid = modal && modal.querySelector('.grid');
+    var favBox = document.getElementById('sbxFavs');
+    function tileInfo(a) {
+        var i = a.querySelector('i'), h = a.querySelector('h4');
+        return { href: a.getAttribute('href'), title: h ? h.textContent.trim() : a.textContent.trim(), icon: i ? i.className.replace(/\btext-\S+/g, '').trim() : 'fa-solid fa-circle' };
+    }
+    function remember(info) {
+        if (!info || !info.href || info.href === '#') return;
+        var rec = get('sbx-recent-', []).filter(function (r) { return r.href !== info.href; });
+        rec.unshift(info); put('sbx-recent-', rec.slice(0, 5));
+    }
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest('#modalMenu .grid > a, #iconSidebar a.sbx-item');
+        if (!a || e.target.closest('.sbx-star')) return;
+        if (a.closest('#modalMenu')) remember(tileInfo(a));
+        else { var tt = a.querySelector('.sbx-tip-title'), ic = a.querySelector(':scope > i');
+               remember({ href: a.getAttribute('href'), title: tt ? tt.textContent.trim() : '', icon: ic ? ic.className : 'fa-solid fa-circle' }); }
+        if (!e.ctrlKey && !e.metaKey && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') root.classList.add('sbx-leaving');
+    }, true);
+    window.addEventListener('pageshow', function () { root.classList.remove('sbx-leaving'); });
+
+    if (grid) {
+        var tiles = [].slice.call(grid.querySelectorAll(':scope > a'));
+        var tools = document.createElement('div');
+        tools.className = 'sbx-menu-tools';
+        /* recherche des modules retirée : on garde seulement les modules récents */
+        tools.innerHTML = '<div class="sbx-recent" id="sbxRecent"></div>';
+        grid.parentNode.insertBefore(tools, grid);
+        function visible() { return tiles.filter(function (t) { return t.style.display !== 'none'; }); }
+        grid.addEventListener('keydown', function (e) {
+            var v = visible(), i = v.indexOf(document.activeElement);
+            if (i < 0) return;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); (v[i + 1] || v[0]).focus(); }
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); (v[i - 1] || v[v.length - 1]).focus(); }
+        });
+        document.addEventListener('click', function (e) {
+            if (e.target.closest('.modalOpen')) setTimeout(function () { renderRecent(); }, 120);
+        });
+
+        /* Favoris */
+        tiles.forEach(function (t) {
+            var s = document.createElement('button');
+            s.type = 'button'; s.className = 'sbx-star'; s.setAttribute('aria-label', 'Ajouter aux favoris : ' + tileInfo(t).title);
+            s.innerHTML = '<i class="fa-solid fa-star"></i>';
+            s.addEventListener('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                var favs = get('sbx-favs-', []), h = t.getAttribute('href'), k = favs.indexOf(h);
+                if (k > -1) favs.splice(k, 1); else favs.push(h);
+                put('sbx-favs-', favs); renderFavs();
+            });
+            t.appendChild(s);
+        });
+        function renderFavs() {
+            var favs = get('sbx-favs-', []);
+            tiles.forEach(function (t) {
+                var on = favs.indexOf(t.getAttribute('href')) > -1;
+                t.classList.toggle('sbx-is-fav', on);
+                var s = t.querySelector('.sbx-star'); s.classList.toggle('is-on', on);
+                s.setAttribute('aria-pressed', on);
+            });
+            if (favBox) favBox.innerHTML = favs.slice(0, 4).map(function (h) {
+                var t = tiles.filter(function (x) { return x.getAttribute('href') === h; })[0]; if (!t) return '';
+                var info = tileInfo(t);
+                return '<a href="' + info.href + '" class="sbx-item" aria-label="' + info.title + ' (favori)"><i class="' + info.icon + '"></i><i class="fa-solid fa-star sbx-fav-star" aria-hidden="true"></i>' +
+                    '<span class="sbx-tip"><span class="sbx-tip-ico"><i class="' + info.icon + '"></i></span><span><span class="sbx-tip-title">' + info.title + '</span><span class="sbx-tip-desc">Favori</span></span></span></a>';
+            }).join('') + (favs.length ? '<span class="sbx-sep" aria-hidden="true"></span>' : '');
+        }
+        function renderRecent() {
+            var box = document.getElementById('sbxRecent'), rec = get('sbx-recent-', []);
+            box.innerHTML = rec.length ? '<span>Récemment :</span>' + rec.slice(0, 4).map(function (r) {
+                return '<a href="' + r.href + '"><i class="' + r.icon + '"></i>' + r.title + '</a>';
+            }).join('') : '';
+        }
+        renderFavs(); renderRecent();
+    }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMenu); else initMenu();
+
+    /* Focus dans la fenêtre des couleurs à l'ouverture */
+    var tm = document.getElementById('theme-modal');
+    if (tm) new MutationObserver(function () {
+        if (!tm.classList.contains('hidden')) { var f = tm.querySelector('.sbx-fam.is-on') || tm.querySelector('input'); if (f) f.focus(); }
+    }).observe(tm, { attributes: true, attributeFilter: ['class'] });
+})();
+</script>
+<script>
+/* ===== Style de texte : choix, aperçu immédiat, enregistrement avec le formulaire (ajout) ===== */
+(function () {
+    var form = document.getElementById('settingsForm'), box = form && form.querySelector('.sbx-texte'); if (!box) return;
+    var uid = ((form.querySelector('input[name="personnel_id"]') || {}).value || 'u'), KEY = 'sbx-texte-' + uid;
+    var DEF = { font: '', taille: 'm', titres: 'normal', interligne: 'normal' };
+    function lire() { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { return Object.assign({}, DEF); } }
+    var enreg = lire(), cur = Object.assign({}, enreg), envoye = false;
+    function appliquer(t) {
+        window.sbxTexte({ font: t.font, taille: t.taille === 'm' ? '' : t.taille, titres: t.titres === 'normal' ? '' : t.titres, interligne: t.interligne === 'normal' ? '' : t.interligne });
+        box.querySelectorAll('.sbx-polices button').forEach(function (b) { b.setAttribute('aria-checked', b.dataset.font === (t.font || 'systeme') ? 'true' : 'false'); });
+        box.querySelectorAll('.sbx-tseg').forEach(function (g) { g.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-checked', b.dataset.v === t[g.dataset.k] ? 'true' : 'false'); }); });
+        var P = window.SBX_POLICES, ap = box.querySelector('.sbx-tapercu');
+        ap.style.fontFamily = t.font && P[t.font] ? P[t.font][0] : '';
+        document.getElementById('sbxFontField').value = t.font || 'systeme';
+        document.getElementById('sbxSizeField').value = t.taille;
+        document.getElementById('sbxTitreField').value = t.titres;
+        document.getElementById('sbxInterField').value = t.interligne;
+    }
+    /* charger les polices de l'aperçu seulement quand la fenêtre s'ouvre */
+    var charge = false;
+    function chargerPolices() {
+        if (charge) return; charge = true;
+        var fam = Object.keys(window.SBX_POLICES).map(function (k) { return window.SBX_POLICES[k][1]; }).filter(Boolean).join('&family=');
+        var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + fam + '&display=swap'; document.head.appendChild(l);
+    }
+    box.addEventListener('click', function (e) {
+        var f = e.target.closest('.sbx-polices button');
+        if (f) { cur.font = f.dataset.font === 'systeme' ? '' : f.dataset.font; appliquer(cur); return; }
+        var b = e.target.closest('.sbx-tseg button');
+        if (b) { cur[b.parentNode.dataset.k] = b.dataset.v; appliquer(cur); }
+    });
+    box.addEventListener('keydown', function (e) {
+        var g = e.target.closest('[role=radiogroup]'); if (!g || ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(e.key) < 0) return;
+        var bs = [].slice.call(g.querySelectorAll('button')), i = bs.indexOf(e.target), d = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
+        var nx = bs[(i + d + bs.length) % bs.length]; e.preventDefault(); nx.focus(); nx.click();
+    });
+    document.getElementById('sbxTexteReset').addEventListener('click', function () { cur = Object.assign({}, DEF); appliquer(cur); });
+    form.addEventListener('submit', function () { envoye = true; try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch (e) {} });
+    /* fenêtre fermée sans enregistrer : on revient au style enregistré */
+    var tm = document.getElementById('theme-modal');
+    if (tm) new MutationObserver(function () {
+        if (tm.classList.contains('hidden')) { if (!envoye) { cur = Object.assign({}, enreg); appliquer(cur); } }
+        else { chargerPolices(); enreg = lire(); cur = Object.assign({}, enreg); appliquer(cur); }
+    }).observe(tm, { attributes: true, attributeFilter: ['class'] });
+    appliquer(cur);
+})();
+</script>
+<style>
+/* ===================== ← ajout (v112) : FENÊTRE « INTERFACE VISUELLE » EN STYLE ERP ===================== */
+#theme-modal { padding: 12px; }
+#theme-modal:not(.hidden) { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; }   /* au-dessus de la barre latérale */
+#theme-modal > div.sbxv-boite {
+    --sv-bord: #e2e8f0; --sv-fond: #f1f5f9; --sv-encre: #0f172a; --sv-doux: #64748b; --sv-panneau: #ffffff;
+    width: min(1280px, 100%) !important; max-width: none !important; height: min(860px, calc(100vh - 24px)); max-height: none !important; margin: 0 !important;
+    padding: 0 !important; display: flex; flex-direction: column; overflow: hidden !important;
+    background: var(--sv-panneau) !important; border: 0 !important; border-radius: 14px !important; box-shadow: 0 40px 90px -25px rgba(0,0,0,.55) !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important; color: var(--sv-encre); }
+/* barre de titre : neutre foncé + liseré d'accent */
+#theme-modal .sbxv-titre { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 !important; padding: 12px 14px 12px 18px; background: #0f172a; color: #fff; flex: none; }
+#theme-modal .sbxv-titre::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+    background: linear-gradient(90deg, var(--nav-bg-color) 0 60%, var(--primary-color) 60% 90%, var(--tertiary-color, #FACC15) 90%); }
+#theme-modal .sbxv-logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--primary-color); color: var(--accent-ink, #fff); font-size: 16px; flex: none; }
+#theme-modal .sbxv-titre-t { flex: 1; min-width: 0; }
+#theme-modal .sbxv-ariane { font-size: 11px; color: #94a3b8; } #theme-modal .sbxv-ariane span { margin: 0 6px; color: #475569; }
+#theme-modal .sbxv-titre h2 { margin: 1px 0 0; font-size: 16px !important; font-weight: 800; color: #fff !important; line-height: 1.25; }
+#theme-modal .sbxv-qui { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 8px; background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.12); font-size: 12px; font-weight: 600; color: #e2e8f0; white-space: nowrap; }
+#theme-modal .sbxv-titre > button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); color: #e2e8f0 !important; background: transparent; flex: none; }
+#theme-modal .sbxv-titre > button:hover { background: #dc2626; border-color: #dc2626; color: #fff !important; }
+/* le formulaire occupe le reste */
+#theme-modal #settingsForm { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+#theme-modal #settingsForm > * + * { margin-top: 0 !important; }
+#theme-modal .sbxv-corps { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 340px; background: var(--sv-fond); }
+/* rubriques */
+#theme-modal .sbxv-nav { display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; background: #fff; border-right: 1px solid var(--sv-bord); overflow-y: auto; }
+#theme-modal .sbxv-nav button { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; background: transparent;
+    text-align: left; cursor: pointer; color: #334155; font: inherit; }
+#theme-modal .sbxv-nav button i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: #f1f5f9; color: #475569; font-size: 13px; flex: none; }
+#theme-modal .sbxv-nav button b { display: block; font-size: 13px; font-weight: 700; }
+#theme-modal .sbxv-nav button small { display: block; font-size: 11px; color: var(--sv-doux); }
+#theme-modal .sbxv-nav button:hover { background: #f8fafc; }
+#theme-modal .sbxv-nav button[aria-selected="true"] { background: color-mix(in srgb, var(--primary-color) 9%, #fff); color: var(--sv-encre); }
+#theme-modal .sbxv-nav button[aria-selected="true"]::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary-color); }
+#theme-modal .sbxv-nav button[aria-selected="true"] i { background: var(--primary-color); color: var(--accent-ink, #fff); }
+#theme-modal .sbxv-nav-note { margin-top: auto; padding: 10px 12px; border-radius: 9px; background: #f8fafc; border: 1px dashed var(--sv-bord); font-size: 11.5px; color: var(--sv-doux); line-height: 1.45; }
+/* réglages */
+#theme-modal .sbxv-reglages { min-height: 0; overflow-y: auto; padding: 18px 22px 22px; }
+#theme-modal .sbxv-panneau[hidden] { display: none !important; }
+#theme-modal .sbxv-panneau { display: flex; flex-direction: column; gap: 14px; }
+#theme-modal .sbxv-panneau > * + * { margin-top: 0 !important; }
+#theme-modal .sbxv-ph h3 { margin: 0; font-size: 17px; font-weight: 800; color: var(--sv-encre); }
+#theme-modal .sbxv-ph p { margin: 4px 0 0; font-size: 12.5px; color: var(--sv-doux); max-width: 640px; }
+#theme-modal .sbxv-panneau > .space-y-2, #theme-modal .sbx-texte, #theme-modal .sbx-inst { background: #fff; border: 1px solid var(--sv-bord); border-radius: 12px; padding: 14px 16px; }
+#theme-modal .sbx-presets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; max-height: none !important; overflow: visible !important; gap: 10px; }
+#theme-modal .sbx-preset { border-width: 1.5px; border-radius: 10px; padding: 8px; align-items: stretch; }
+#theme-modal .sbx-preset-swatch { height: 44px !important; border-radius: 7px; }
+#theme-modal .sbx-preset-name { text-align: left; font-size: 11.5px; }
+#theme-modal .sbx-preset.is-on { border-color: var(--primary-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 22%, transparent); }
+#theme-modal .sbx-fams { padding-bottom: 4px; }
+#theme-modal .sbx-fam { border-radius: 7px; }
+#theme-modal .sbx-fam.is-on { background: var(--sv-encre); }
+#theme-modal .sbxv-ligne .flex { flex-wrap: wrap; }
+#theme-modal .sbxv-ligne input[type=color] { width: 46px !important; height: 46px !important; padding: 2px; border: 1px solid var(--sv-bord) !important; border-radius: 10px !important; background: #fff; }
+#theme-modal .sbxv-ligne .font-mono { min-width: 84px; padding: 6px 10px; border-radius: 7px; background: #f1f5f9; font-size: 12.5px; color: var(--sv-encre) !important; text-transform: uppercase; }
+#theme-modal .sbxv-role-txt { font-style: normal; font-size: 12px; color: var(--sv-doux); }
+#theme-modal .sbx-swatch { width: 26px; height: 26px; }
+#theme-modal .sbx-polices { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)) !important; }
+#theme-modal .sbx-polices button { border-radius: 10px; border-width: 1.5px; }
+#theme-modal .sbx-polices button[aria-checked="true"] { border-color: var(--primary-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 20%, transparent); }
+#theme-modal .sbx-trow { padding: 8px 0; border-top: 1px dashed var(--sv-bord); }
+#theme-modal .sbx-tseg { border-radius: 9px; } #theme-modal .sbx-tseg button { border-radius: 7px; }
+#theme-modal .sbx-tapercu { border-radius: 10px; }
+#theme-modal .sbx-inst label { padding: 10px 12px; border: 1px solid var(--sv-bord); border-radius: 9px; background: #f8fafc; }
+#theme-modal .sbx-warn p { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 12px; }
+/* aperçu en direct */
+#theme-modal .sbxv-apercu { min-height: 0; overflow-y: auto; padding: 16px; background: #fff; border-left: 1px solid var(--sv-bord); display: flex; flex-direction: column; gap: 12px; }
+#theme-modal .sbxv-ap-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--sv-doux); }
+#theme-modal .sbxv-ap-h em { font-style: normal; text-transform: none; letter-spacing: 0; font-size: 11.5px; color: var(--sv-encre); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#theme-modal .sbxv-ecran { display: flex; height: 300px; border-radius: 10px; overflow: hidden; border: 1px solid var(--sv-bord); background: #f8fafc; box-shadow: 0 10px 24px -16px rgba(15,23,42,.35); }
+#theme-modal .sbxv-e-side { width: 44px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 10px; background: var(--nav-bg-color); }
+#theme-modal .sbxv-e-side i { width: 24px; height: 24px; border-radius: 7px; background: color-mix(in srgb, var(--nav-ink, #fff) 16%, transparent); }
+#theme-modal .sbxv-e-side i.logo { background: var(--tertiary-color, #FACC15); border-radius: 50%; }
+#theme-modal .sbxv-e-side i.on { background: var(--primary-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--nav-ink, #fff) 30%, transparent); }
+#theme-modal .sbxv-e-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 10.5px; color: #334155; }
+#theme-modal .sbxv-e-top { display: flex; align-items: center; justify-content: space-between; padding-bottom: 7px; border-bottom: 2px solid var(--tertiary-color, #FACC15); }
+#theme-modal .sbxv-e-top b { font-size: 12px; color: var(--sv-encre); }
+#theme-modal .sbxv-e-chip { padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, var(--primary-color) 12%, #fff); color: var(--primary-color); font-weight: 800; }
+#theme-modal .sbxv-e-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#theme-modal .sbxv-e-kpis > div { padding: 7px 8px; border-radius: 7px; background: #fff; border: 1px solid var(--sv-bord); }
+#theme-modal .sbxv-e-kpis small { display: block; color: var(--sv-doux); font-size: 9.5px; }
+#theme-modal .sbxv-e-kpis b { display: block; font-size: 15px; color: var(--sv-encre); }
+#theme-modal .sbxv-e-kpis i { display: block; height: 4px; margin-top: 4px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
+#theme-modal .sbxv-e-kpis u { display: block; height: 100%; background: var(--primary-color); text-decoration: none; }
+#theme-modal .sbxv-e-table { border: 1px solid var(--sv-bord); border-radius: 7px; overflow: hidden; background: #fff; }
+#theme-modal .sbxv-e-table > div { display: flex; justify-content: space-between; gap: 6px; padding: 5px 8px; border-top: 1px solid #f1f5f9; }
+#theme-modal .sbxv-e-table > div.th { border-top: 0; background: var(--nav-bg-color); color: var(--nav-ink, #fff); font-weight: 800; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; }
+#theme-modal .sbxv-e-table .ok, #theme-modal .sbxv-e-table .moy, #theme-modal .sbxv-e-table .ko { padding: 0 6px; border-radius: 99px; font-weight: 800; font-size: 9.5px; }
+#theme-modal .sbxv-e-table .ok { background: #dcfce7; color: #047857; } #theme-modal .sbxv-e-table .moy { background: #fef3c7; color: #b45309; } #theme-modal .sbxv-e-table .ko { background: #fee2e2; color: #b91c1c; }
+#theme-modal .sbxv-e-actions { display: flex; align-items: center; gap: 6px; margin-top: auto; }
+#theme-modal .sbxv-e-actions .btn { padding: 5px 10px; border-radius: 6px; background: var(--primary-color); color: var(--accent-ink, #fff); font-weight: 800; }
+#theme-modal .sbxv-e-actions .btn2 { padding: 4px 9px; border-radius: 6px; border: 1px solid var(--primary-color); color: var(--primary-color); font-weight: 700; }
+#theme-modal .sbxv-e-actions .tag { margin-left: auto; padding: 2px 7px; border-radius: 4px; background: var(--tertiary-color, #FACC15); color: #111; font-weight: 800; font-size: 9.5px; }
+#theme-modal .sbxv-trio { display: grid; gap: 0; margin: 0; border: 1px solid var(--sv-bord); border-radius: 10px; overflow: hidden; }
+#theme-modal .sbxv-trio > div { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--sv-bord); font-size: 12.5px; }
+#theme-modal .sbxv-trio > div:first-child { border-top: 0; }
+#theme-modal .sbxv-trio dt { display: flex; align-items: center; gap: 8px; color: var(--sv-doux); }
+#theme-modal .sbxv-trio dt i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+#theme-modal .sbxv-trio dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; text-transform: uppercase; }
+/* pied : barre d'actions */
+#theme-modal .sbxv-pied { flex: none; display: flex !important; flex-direction: row !important; align-items: center; justify-content: flex-end; gap: 10px !important; padding: 12px 18px !important;
+    border-top: 1px solid var(--sv-bord); background: #f8fafc; }
+#theme-modal .sbxv-pied-info { margin-right: auto; font-size: 12px; color: var(--sv-doux); display: inline-flex; align-items: center; gap: 8px; }
+#theme-modal .sbxv-pied > button { width: auto !important; padding: 0 18px !important; height: 40px; border-radius: 9px !important; font-size: 13.5px !important; font-weight: 700 !important; }
+#theme-modal .sbxv-pied > button[type=button] { border: 1px solid var(--sv-bord); background: #fff; color: #334155 !important; }
+#theme-modal .sbxv-pied > button[type=button]:hover { border-color: #94a3b8; }
+#theme-modal .sbxv-pied > button[type=submit] { box-shadow: 0 8px 18px -10px var(--primary-color) !important; color: var(--accent-ink, #fff) !important; }
+/* tablette / téléphone */
+@media (max-width: 1100px) { #theme-modal .sbxv-corps { grid-template-columns: 220px minmax(0, 1fr); } #theme-modal .sbxv-apercu { display: none; } #theme-modal .sbxv-qui { display: none; } }
+@media (max-width: 720px) {
+    #theme-modal { padding: 0; }
+    #theme-modal > div.sbxv-boite { height: 100vh; border-radius: 0 !important; }
+    #theme-modal .sbxv-corps { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    #theme-modal .sbxv-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--sv-bord); scrollbar-width: none; }
+    #theme-modal .sbxv-nav button { width: auto; flex: none; padding: 8px 10px; gap: 8px; }
+    #theme-modal .sbxv-nav button small, #theme-modal .sbxv-nav-note, #theme-modal .sbxv-ariane, #theme-modal .sbxv-pied-info { display: none; }
+    #theme-modal .sbxv-nav button[aria-selected="true"]::before { left: 10px; right: 10px; top: auto; bottom: -8px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+    #theme-modal .sbxv-reglages { padding: 14px; }
+    #theme-modal .sbxv-pied > button { flex: 1; }
+}
+/* thème sombre de l'application */
+html.sbx-dark #theme-modal > div.sbxv-boite { --sv-bord: #2a303c; --sv-fond: #10131a; --sv-encre: #e5e7eb; --sv-doux: #9aa4b2; --sv-panneau: #161a22; background: #161a22 !important; }
+html.sbx-dark #theme-modal .sbxv-nav, html.sbx-dark #theme-modal .sbxv-apercu, html.sbx-dark #theme-modal .sbxv-panneau > .space-y-2,
+html.sbx-dark #theme-modal .sbx-texte, html.sbx-dark #theme-modal .sbx-inst, html.sbx-dark #theme-modal .sbxv-e-kpis > div, html.sbx-dark #theme-modal .sbxv-e-table { background: #161a22 !important; }
+html.sbx-dark #theme-modal .sbxv-nav button { color: #cbd5e1; } html.sbx-dark #theme-modal .sbxv-nav button i { background: #232936; color: #cbd5e1; }
+html.sbx-dark #theme-modal .sbxv-pied, html.sbx-dark #theme-modal .sbxv-nav-note, html.sbx-dark #theme-modal .sbx-inst label, html.sbx-dark #theme-modal .sbxv-ecran { background: #1b202a !important; }
+html.sbx-dark #theme-modal .sbxv-pied > button[type=button] { background: #232936; color: #e5e7eb !important; }
+html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
+@media (prefers-reduced-motion: reduce) { #theme-modal .sbx-preset { transition: none; } }
+</style>
+<script>
+/* ← ajout (v112) : rubriques de la fenêtre « Interface Visuelle » et aperçu des 3 couleurs */
+(function () {
+    var tm = document.getElementById('theme-modal'), form = document.getElementById('settingsForm');
+    if (!tm || !form || !tm.querySelector('.sbxv-nav')) return;
+    function montrer(cle) {
+        tm.querySelectorAll('[data-sbxv]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.sbxv === cle ? 'true' : 'false'); });
+        tm.querySelectorAll('[data-sbxv-panneau]').forEach(function (p) { p.hidden = p.dataset.sbxvPanneau !== cle; });
+        var r = tm.querySelector('.sbxv-reglages'); if (r) r.scrollTop = 0;
+    }
+    tm.querySelector('.sbxv-nav').addEventListener('click', function (e) { var b = e.target.closest('[data-sbxv]'); if (b) montrer(b.dataset.sbxv); });
+    tm.querySelector('.sbxv-nav').addEventListener('keydown', function (e) {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) < 0) return;
+        var bs = [].slice.call(tm.querySelectorAll('[data-sbxv]')), i = bs.indexOf(document.activeElement); if (i < 0) return;
+        var nx = bs[(i + ((e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 1) + bs.length) % bs.length]; e.preventDefault(); nx.focus(); montrer(nx.dataset.sbxv);
+    });
+    function maj() {
+        var v = function (n) { var x = form.querySelector('input[name="' + n + '"]'); return x ? x.value : ''; };
+        var f = document.getElementById('sbxvF'), a = document.getElementById('sbxvA'), t = document.getElementById('sbxvT'), nom = document.getElementById('sbxvNom');
+        if (f) f.textContent = v('color_fond'); if (a) a.textContent = v('color'); if (t) t.textContent = v('color_tiers');
+        var on = form.querySelector('.sbx-preset.is-on');
+        if (nom) nom.textContent = on ? on.getAttribute('aria-label') : 'Personnalisé';
+    }
+    form.addEventListener('input', maj);
+    form.addEventListener('click', function () { setTimeout(maj, 0); });
+    new MutationObserver(function () { if (!tm.classList.contains('hidden')) setTimeout(maj, 30); }).observe(tm, { attributes: true, attributeFilter: ['class'] });
+    maj();
+})();
+</script>
+<!-- ===================== FIN EXTRAS ===================== -->
+<div id="modalMenu" class="fixed inset-0 z-[9999] flex items-center justify-center w-screen h-screen bg-slate-150/80 backdrop-blur-xl hidden">
+    <div class="relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/10 shadow-2xl" style="background-color: {{request.user.personnel.color}};">
+   
+        
+        <!-- Header Minimaliste -->
+        <div class="px-8 py-6 border-b border-white/5 flex justify-between items-center">
+            <div>
+                <h3 class="text-xl font-bold text-white tracking-tight">OperaPlus</h3>
+                <p class="text-slate-50 text-[9px] uppercase tracking-[0.2em] font-semibold">Pilotage Opérationnel </p>
+            </div>
+            <button  class="text-slate-500 hover:text-white transition-colors modalClose">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+        </div>
+
+        <!-- Grille Compacte -->
+        <div class="p-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-3 bg-slate-100">
+            
+            <!-- Module Template (Compact) -->
+            <a href="/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white shrink-0 shadow-lg">
+                    <i class="fa-solid fa-chart-line text-sm"></i>
+                </div>
+                <div class="overflow-hidden">
+                    <h4 class="text-sm font-semibold text-slate-200 truncate">Dashboard</h4>
+                    <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Performance</p>
+                </div>
+            </a>
+
+            <!-- Module 2 : Cadre Logique -->
+            <a href="/configurations/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center text-white shrink-0 shadow-lg">
+                    <i class="fa-solid fa-diagram-project text-sm"></i>
+                </div>
+                <div class="overflow-hidden">
+                    <h4 class="text-sm font-semibold text-slate-200 truncate">Cadre Logique</h4>
+                    <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Stratégie</p>
+                </div>
+            </a>
+
+            <!-- Module 3 : Indicateurs -->
+            <a href="/evaluer/0/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-teal-400 to-sky-600 flex items-center justify-center text-white shrink-0 shadow-lg">
+                    <i class="fa-solid fa-gauge-high text-sm"></i>
+                </div>
+                <div class="overflow-hidden">
+                    <h4 class="text-sm font-semibold text-slate-200 truncate">Indicateurs</h4>
+                    <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Mesures</p>
+                </div>
+            </a>
+
+            <!-- Module 4 : RH -->
+            <a href="/personnels/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-400 to-cyan-500 flex items-center justify-center text-white shrink-0 shadow-lg">
+                    <i class="fa-solid fa-users text-sm"></i>
+                </div>
+                <div class="overflow-hidden">
+                    <h4 class="text-sm font-semibold text-slate-200 truncate">RH</h4>
+                    <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Effectifs</p>
+                </div>
+            </a>
+
+            <!-- 1. Planification -->
+<a href="/gestionnaire/0/0/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+    <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white shrink-0 shadow-lg">
+        <i class="fa-solid fa-calendar-days text-sm"></i>
+    </div>
+    <div class="overflow-hidden">
+        <h4 class="text-sm font-semibold text-slate-200 truncate">Planification</h4>
+        <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Gestion des tâches</p>
+    </div>
+</a>
+
+<!-- 2. Structures -->
+<a href="/structures/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+    <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center text-white shrink-0 shadow-lg">
+        <i class="fa-solid fa-sitemap text-sm"></i>
+    </div>
+    <div class="overflow-hidden">
+        <h4 class="text-sm font-semibold text-slate-200 truncate">Structures</h4>
+        <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Organisation interne</p>
+    </div>
+</a>
+
+<!-- 3. Collecte (Forms) -->
+<a href="/forms/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-white/[0.08] hover:border-slate/20 transition-all">
+    <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-400 to-fuchsia-500 flex items-center justify-center text-white shrink-0 shadow-lg">
+        <i class="fa-solid fa-database text-sm"></i>
+    </div>
+    <div class="overflow-hidden">
+        <h4 class="text-sm font-semibold text-slate-200 truncate">Collecte</h4>
+        <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Saisie des données</p>
+    </div>
+</a>
+
+<!-- 4. Système -->
+<a href="/configurations_admin/" class="group flex items-center gap-4 p-4 rounded-xl border border-white/5 bg_fond hover:bg-slate/[0.08] hover:border-white/20 transition-all">
+    <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-slate-500 to-slate-700 flex items-center justify-center text-white shrink-0 shadow-lg">
+        <i class="fa-solid fa-gear text-sm"></i>
+    </div>
+    <div class="overflow-hidden">
+        <h4 class="text-sm font-semibold text-slate-200 truncate">Système</h4>
+        <p class="text-[10px] text-slate-200 uppercase tracking-wider truncate">Configuration globale</p>
+    </div>
+</a>
+
+
+<a href="/archive_doc/" class="group flex items-center gap-4 p-4 rounded-2xl border border-slate-800 bg_fond hover:bg-slate/[0.08] hover:border-slate-700 transition-all duration-300 shadow-sm hover:shadow-md">
+    <div class="w-12 h-12 rounded-xl bg-gradient-to-tr from-slate-700 to-slate-500 flex items-center justify-center text-white shrink-0 shadow-inner transition-transform duration-300">
+        <i class="fa-solid fa-gear text-lg"></i>
+    </div>
+    
+    <div class="overflow-hidden">
+        <h4 class="text-sm font-bold text-white group-hover:text-blue-400 transition-colors">Archives</h4>
+        <p class="text-[10px] text-slate-200 font-medium uppercase tracking-[0.1em]">Accéder aux données historiques</p>
+    </div>
+</a>
+            
+        </div>
+       <div class="relative flex my-4 items-center col-span-2 md:col-span-3 lg:col-span-3">
+    <div class="flex-grow border-t border-white/10"></div>
+    <span class="flex-shrink mx-4 text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+        Options Avancées
+    </span>
+    <div class="flex-grow border-t border-white/10"></div>
+</div>
+
+<div class="col-span-2 mx-2 mb-6 bg-white/5 border border-white/10 rounded-xl p-2 grid grid-cols-3 gap-2 backdrop-blur-md">
+    
+    <a href="https://metabase.operaplus.org" class="group flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition-all duration-200">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shrink-0 shadow-md transition-transform">
+            <i class="fa-solid fa-chart-pie text-xs"></i>
+        </div>
+        <div class="overflow-hidden">
+            <h4 class="text-xs font-medium text-slate-200 truncate group-hover:text-indigo-300 transition-colors">MetaBase</h4>
+            <p class="text-[9px] text-slate-400 truncate hidden sm:block">Analyse</p>
+        </div>
+    </a>
+
+    <a href="/planification/" class="group flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition-all duration-200">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white shrink-0 shadow-md transition-transform">
+            <i class="fa-solid fa-location-crosshairs text-xs"></i>
+        </div>
+        <div class="overflow-hidden">
+            <h4 class="text-xs font-medium text-slate-200 truncate group-hover:text-amber-300 transition-colors">Microplanification</h4>
+            <p class="text-[9px] text-slate-400 truncate hidden sm:block">Précision</p>
+        </div>
+    </a>
+
+    <a href="/priorisation/" class="group flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition-all duration-200">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-rose-500 to-orange-600 flex items-center justify-center text-white shrink-0 shadow-md transition-transform">
+            <i class="fa-solid fa-arrow-down-short-wide text-xs"></i>
+        </div>
+        <div class="overflow-hidden">
+            <h4 class="text-xs font-medium text-slate-200 truncate group-hover:text-rose-300 transition-colors">Priorisation</h4>
+            <p class="text-[9px] text-slate-400 truncate hidden sm:block">Urgence & Impact</p>
+        </div>
+    </a>
+
+</div>
+    </div>
+</div>
+<style>
+    .bg_fond{
+        background: {{request.user.personnel.color_fond}};
+    }
+/* Gestion du comportement d'affichage sans couper la transition */
+#modalMenu.hidden {
+    opacity: 0;
+    pointer-events: none;
+    display: flex !important; /* Force le maintien dans le DOM pour animer */
+}
+
+
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const modal = document.getElementById('modalMenu');
+    if (!modal) return;
+
+    // Cibler toutes les tuiles/liens dans votre grille
+    const gridItems = modal.querySelectorAll('.grid a');
+
+    // Préparer les tuiles (les masquer par défaut avec Tailwind)
+    gridItems.forEach(item => {
+        item.style.opacity = '0';
+        item.style.transform = 'translateY(20px)';
+        item.style.transition = 'opacity 0.4s ease, transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+    });
+
+    document.addEventListener('click', function(e) {
+        if (e.target.closest('.modalOpen')) {
+            e.preventDefault();
+            modal.classList.remove('hidden');
+
+            // --- ANIMATION EN CASCADE (STAGGER) ---
+            gridItems.forEach((item, index) => {
+                setTimeout(() => {
+                    item.style.opacity = '1';
+                    item.style.transform = 'translateY(0)';
+                }, 150 + (index * 45)); // Décale l'apparition de 45ms pour chaque tuile
+            });
+        }
+
+        if (e.target.closest('.modalClose') || e.target === modal) {
+            modal.classList.add('hidden');
+            
+            // Réinitialiser les tuiles instantanément à la fermeture
+            gridItems.forEach(item => {
+                item.style.opacity = '0';
+                item.style.transform = 'translateY(20px)';
+            });
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+            modal.classList.add('hidden');
+            gridItems.forEach(item => {
+                item.style.opacity = '0';
+                item.style.transform = 'translateY(20px)';
+            });
+        }
+    });
+});
+</script>
+<!-- ===================== FIN NAVIGATION IDENTIQUE ===================== -->
+
 
   <header class="glass-nav text-white h-16 flex items-center justify-between px-4 sm:px-6 shrink-0 shadow-lg z-50">
     <div class="flex items-center gap-4 lg:gap-8">
@@ -4445,5 +6446,34 @@ $("#show-sidebar").click(function() {
 })();
 </script>
 
+
+<!-- ===================== RACCORD mode sombre (ajout) : le bouton du rail (html.sbx-dark) et la page (html.dark) restent synchronisés ===================== -->
+<script>
+(function () {
+    var root = document.documentElement, verrou = false;
+    function memoriser(sombre) { try { localStorage.setItem('op-theme', sombre ? 'dark' : 'light'); } catch (e) {} }
+    function aligner(source) {
+        if (verrou) return;
+        var rail = root.classList.contains('sbx-dark'), page = root.classList.contains('dark');
+        if (rail === page) return;
+        verrou = true;
+        if (source === 'page') {
+            var b = document.getElementById('sbxDarkBtn');
+            if (b) b.click(); else root.classList.toggle('sbx-dark', page);   // le clic mémorise aussi le choix du rail
+        } else {
+            root.classList.toggle('dark', rail); memoriser(rail);
+        }
+        verrou = false;
+    }
+    aligner('rail');                                                   // au chargement : le choix du rail fait foi
+    var avant = { rail: root.classList.contains('sbx-dark'), page: root.classList.contains('dark') };
+    new MutationObserver(function () {
+        var rail = root.classList.contains('sbx-dark'), page = root.classList.contains('dark');
+        var source = rail !== avant.rail ? 'rail' : page !== avant.page ? 'page' : null;
+        avant = { rail: rail, page: page };
+        if (source) { aligner(source); avant = { rail: root.classList.contains('sbx-dark'), page: root.classList.contains('dark') }; }
+    }).observe(root, { attributes: true, attributeFilter: ['class'] });
+})();
+</script>
 </body>
 </html>
