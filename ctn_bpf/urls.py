@@ -7,6 +7,7 @@ from . import premiere_institution
 # app_name = 'ctn_bpf'
 from graphene_django.views import GraphQLView
 from rest_framework import routers
+from . import journal_modifications
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 router = routers.SimpleRouter()
 
@@ -27,7 +28,7 @@ urlpatterns = [
    path('api-auth/', include('rest_framework.urls')),
    path('api/',include(router.urls)),
    path('i18n/', include('django.conf.urls.i18n')),
-
+   path('journal/', journal_modifications.page_journal, name='journal'),
    path('accounts/', include('allauth.urls')),
    path('', include('ctn_bpf.urls-iso')),
 

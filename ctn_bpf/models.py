@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from django.db import models
+from .calcul_sur import evaluer, nombre, FormuleRefusee   # ← ajout : calcul sûr des formules (remplace eval)
 from django.contrib.auth.models import User
 from .utilities import get_period_values,set_pv_tp,subperiods_value
 #import datetime
@@ -220,14 +221,20 @@ class Institution(models.Model):
         return last_e.m_entity_type if last_e else None
 
     def taches(self):
-        return self.last_entity().lines()
+        # ← corrigé : une institution sans niveau (en cours de configuration) faisait planter toutes ses pages
+        derniere = self.last_entity()
+        return derniere.lines() if derniere is not None else Tache.objects.none()
 
     def finances(self):
-        taches = self.last_entity().lines()
+        # ← corrigé : idem, et seules les tâches portent un montant
+        derniere = self.last_entity()
+        if derniere is None:
+            return 0
         result = 0
-        for t in taches:
-            if t.montant != None:
-                result += t.montant
+        for t in derniere.lines():
+            montant = getattr(t, 'montant', None)
+            if montant is not None:
+                result += montant
         return result
 
     def depenses_eff(self):
@@ -1066,9 +1073,16 @@ class Entity(models.Model):
         if self.m_type_entity != None:
             for t in self.m_type_entity.calculates_field():
                 functi = self.m_type_entity.get_calculate_funct()[str(t)]
-                for i in range(t):
-                    functi = functi.replace("A"+str(i),"int(tmp["+str(i)+"])")
-                tmp[(t-1)] = eval(functi)
+                try:
+                    variables = {}
+                    for i in range(t):                  # A0, A1… comme avant (les cases vides sont ignorées)
+                        try:
+                            variables[f"A{i}"] = nombre(tmp[i])
+                        except (ValueError, IndexError, TypeError):
+                            pass
+                    tmp[(t-1)] = evaluer(functi, variables)
+                except (FormuleRefusee, ValueError, ZeroDivisionError, IndexError, TypeError, OverflowError):
+                    tmp[(t-1)] = ''          # champ vide ou formule invalide : la page s'affiche quand même
         return tmp
 
     def get_value(self,value):
@@ -1850,9 +1864,10 @@ class Indicateur(models.Model):
                     value = element.values_values(p,data_verification)
                     expression2 = expression2.replace("$"+str(c)+"$",str(value))
                 try:
-                    tmp = eval(expression2)
+                    tmp = evaluer(expression2, fonctions={'avg': avg, 'product': product, 'variance': variance,
+                                                          'e_type': e_type, 'is_null': is_null})
                     result.append(tmp)
-                except:
+                except Exception:
                     result.append(-1)#expression2
             return result
 
@@ -3892,3 +3907,33 @@ class DemandeInstitution(models.Model):
 
     def __str__(self):
         return f"{self.nom} ({self.sigle}) — {self.get_statut_display()}"
+
+
+# ===================== À AJOUTER À LA FIN DE models.py (ajout) =====================
+# Journal des modifications : qui a changé quelle donnée, quand, avant -> après.
+# Puis : python manage.py makemigrations ctn_bpf && python manage.py migrate
+
+class JournalModification(models.Model):
+    CREATION, MODIFICATION, SUPPRESSION, CONNEXION = 'creation', 'modification', 'suppression', 'connexion'
+    ACTIONS = [(CREATION, "Création"), (MODIFICATION, "Modification"), (SUPPRESSION, "Suppression"), (CONNEXION, "Connexion")]
+
+    date = models.DateTimeField(auto_now_add=True, db_index=True)
+    institution = models.ForeignKey(Institution, on_delete=models.SET_NULL, null=True, blank=True, related_name='journal')
+    utilisateur = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    nom_utilisateur = models.CharField(max_length=255, blank=True)       # gardé même si le compte est supprimé
+    action = models.CharField(max_length=12, choices=ACTIONS, db_index=True)
+    modele = models.CharField("type d'objet", max_length=80, db_index=True)
+    objet_id = models.CharField(max_length=64, blank=True, db_index=True)
+    objet_libelle = models.CharField(max_length=255, blank=True)
+    changements = models.JSONField(default=dict, blank=True)              # {champ: [avant, après]}
+    adresse_ip = models.GenericIPAddressField(null=True, blank=True)
+    chemin = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-date', '-id']
+        indexes = [models.Index(fields=['institution', '-date'])]
+        verbose_name = "entrée du journal"
+        verbose_name_plural = "journal des modifications"
+
+    def __str__(self):
+        return f"{self.date:%d/%m/%Y %H:%M} — {self.nom_utilisateur} — {self.get_action_display()} {self.modele} #{self.objet_id}"

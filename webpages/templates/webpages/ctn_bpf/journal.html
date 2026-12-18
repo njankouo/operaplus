@@ -1,0 +1,134 @@
+{% extends './index.html' %}
+{% load l10n %}
+{% block main %}
+{% block table %}
+{% block add_title %}
+<div class="flex items-center gap-3">
+  <h1 class="text-lg font-extrabold text-slate-900 tracking-tight">Journal des modifications</h1>
+</div>
+{% endblock %}
+
+<style>
+.jx{--jx-acc:var(--primary-color,#2563eb);--jx-ink:#0f172a;--jx-txt:#334155;--jx-mute:#64748b;--jx-line:#e5e7eb;--jx-soft:#f8fafc;font-variant-numeric:tabular-nums}
+.jx *{box-sizing:border-box}
+.jx-tete{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:1rem;margin:0 0 1rem}
+.jx-tete p{margin:.25rem 0 0;font-size:.85rem;color:var(--jx-mute);max-width:42rem;line-height:1.5}
+.jx-chiffres{display:flex;gap:.6rem}
+.jx-chiffre{padding:.55rem .9rem;border:1px solid var(--jx-line);border-radius:12px;background:#fff;min-width:7rem}
+.jx-chiffre span{display:block;font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--jx-mute)}
+.jx-chiffre b{font-size:1.35rem;font-weight:800;color:var(--jx-ink)}
+.jx-filtres{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) auto;gap:.6rem;align-items:end;padding:.85rem;border:1px solid var(--jx-line);border-radius:14px;background:#fff;margin:0 0 1rem}
+.jx-filtres label{display:flex;flex-direction:column;gap:.3rem;font-size:.7rem;font-weight:700;color:var(--jx-mute);min-width:0}
+.jx-filtres input,.jx-filtres select{height:38px;padding:0 .6rem;border:1px solid #d4dae3;border-radius:10px;background:#fff;font:inherit;font-size:.84rem;color:var(--jx-ink);min-width:0;width:100%}
+.jx-filtres input:focus,.jx-filtres select:focus{outline:none;border-color:var(--jx-acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--jx-acc) 18%,transparent)}
+.jx-btns{display:flex;gap:.4rem}
+.jx-btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;height:38px;padding:0 .9rem;border-radius:10px;border:1px solid var(--jx-line);background:#fff;font-size:.82rem;font-weight:700;color:var(--jx-ink);text-decoration:none;cursor:pointer;white-space:nowrap}
+.jx-btn:hover{border-color:#94a3b8}
+.jx-btn.plein{background:var(--jx-acc);border-color:var(--jx-acc);color:#fff}
+.jx-jour{margin:1.1rem 0 .45rem;font-size:.72rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--jx-mute)}
+.jx-liste{border:1px solid var(--jx-line);border-radius:14px;background:#fff;overflow:hidden}
+.jx-e{border-top:1px solid #f1f5f9}
+.jx-e:first-child{border-top:0}
+.jx-e summary{display:grid;grid-template-columns:3.4rem 2.2rem minmax(0,1fr) auto;align-items:center;gap:.75rem;padding:.7rem .9rem;cursor:pointer;list-style:none}
+.jx-e summary::-webkit-details-marker{display:none}
+.jx-e summary:hover{background:var(--jx-soft)}
+.jx-e summary:focus-visible{outline:2px solid var(--jx-acc);outline-offset:-2px}
+.jx-h{font-size:.8rem;font-weight:700;color:var(--jx-mute)}
+.jx-av{width:2.2rem;height:2.2rem;border-radius:50%;display:grid;place-items:center;background:#eef2f7;color:var(--jx-ink);font-size:.72rem;font-weight:800;text-transform:uppercase}
+.jx-t{min-width:0;font-size:.86rem;line-height:1.4;color:var(--jx-txt)}
+.jx-t b{color:var(--jx-ink)}
+.jx-t small{display:block;font-size:.74rem;color:var(--jx-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jx-a{font-size:.7rem;font-weight:800;padding:.2rem .55rem;border-radius:99px;white-space:nowrap}
+.jx-a.creation{background:#e6f4f1;color:#1e6b60}.jx-a.modification{background:#eaf1fb;color:#234b78}.jx-a.suppression{background:#fdf1ee;color:#8a2512}.jx-a.connexion{background:#f1f5f9;color:#475569}
+.jx-d{padding:0 .9rem .9rem 6.35rem}
+.jx-d table{width:100%;border-collapse:collapse;font-size:.8rem}
+.jx-d th{text-align:left;font-size:.66rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--jx-mute);padding:.35rem .5rem;border-bottom:1px solid var(--jx-line)}
+.jx-d td{padding:.4rem .5rem;border-bottom:1px solid #f1f5f9;vertical-align:top;overflow-wrap:anywhere;color:var(--jx-txt)}
+.jx-d td:first-child{font-weight:700;color:var(--jx-ink);white-space:nowrap}
+.jx-av-v{color:#8a2512;text-decoration:line-through;text-decoration-color:rgba(138,37,18,.35)}
+.jx-ap-v{color:#1e6b60;font-weight:600}
+.jx-meta{margin-top:.5rem;font-size:.72rem;color:var(--jx-mute)}
+.jx-vide{padding:3rem 1rem;text-align:center;border:1px dashed #cbd5e1;border-radius:14px;color:var(--jx-mute);background:#fff}
+.jx-vide b{display:block;color:var(--jx-ink);margin-bottom:.25rem}
+.jx-pages{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:1rem 0 0;font-size:.82rem;color:var(--jx-mute)}
+@media (max-width:1100px){.jx-filtres{grid-template-columns:repeat(3,minmax(0,1fr))}.jx-btns{grid-column:1/-1}}
+@media (max-width:640px){.jx-filtres{grid-template-columns:1fr 1fr}.jx-e summary{grid-template-columns:2.2rem minmax(0,1fr);row-gap:.3rem}.jx-h{grid-column:1/-1;order:-1}.jx-a{grid-column:2;justify-self:start}.jx-d{padding:0 .9rem .9rem}}
+</style>
+
+<div class="jx">
+  <div class="jx-tete">
+    <div>
+      <p>Chaque création, modification et suppression dans {{ actual_institution.sigle|default:"votre institution" }}, avec son auteur, sa date et les valeurs avant et après. Le journal ne peut être ni modifié ni effacé.</p>
+    </div>
+    <div class="jx-chiffres">
+      <div class="jx-chiffre"><span>7 derniers jours</span><b>{{ total_7j }}</b></div>
+      <div class="jx-chiffre"><span>Au total</span><b>{{ total }}</b></div>
+    </div>
+  </div>
+
+  <form class="jx-filtres" method="get" action="/journal/">
+    <label>Du<input type="date" name="du" value="{{ filtres.du }}"></label>
+    <label>Au<input type="date" name="au" value="{{ filtres.au }}"></label>
+    <label>Auteur
+      <select name="qui"><option value="">Tous</option>{% for a in auteurs %}<option value="{{ a.utilisateur_id }}"{% if filtres.qui == a.utilisateur_id|stringformat:"s" %} selected{% endif %}>{{ a.nom_utilisateur }}</option>{% endfor %}</select></label>
+    <label>Action
+      <select name="action"><option value="">Toutes</option>{% for code, nom in actions %}<option value="{{ code }}"{% if filtres.action == code %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></label>
+    <label>Type d'objet
+      <select name="type"><option value="">Tous</option>{% for code, nom in types %}<option value="{{ code }}"{% if filtres.type == code %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></label>
+    <label>Rechercher<input type="search" name="q" value="{{ filtres.q }}" placeholder="Nom, objet, n°"></label>
+    <div class="jx-btns">
+      <button class="jx-btn plein" type="submit">Filtrer</button>
+      <a class="jx-btn" href="/journal/">Réinitialiser</a>
+      <a class="jx-btn" href="/journal/?{{ requete_sans_page }}{% if requete_sans_page %}&{% endif %}export=csv">Exporter (CSV)</a>
+    </div>
+  </form>
+
+  {% if entrees.object_list %}
+    {% regroup entrees.object_list by jour_local as jours %}
+    {% for jour in jours %}
+      <div class="jx-jour">{{ jour.grouper|date:"l j F Y" }}</div>
+      <div class="jx-liste">
+        {% for e in jour.list %}
+        <details class="jx-e">
+          <summary>
+            <span class="jx-h">{{ e.date|date:"H:i" }}</span>
+            <span class="jx-av" aria-hidden="true">{{ e.nom_utilisateur|slice:":2" }}</span>
+            <span class="jx-t"><b>{{ e.nom_utilisateur }}</b>
+              {% if e.action == 'creation' %}a créé{% elif e.action == 'modification' %}a modifié{% elif e.action == 'suppression' %}a supprimé{% else %}s'est connecté{% endif %}
+              {% if e.action != 'connexion' %}<b>{{ e.libelle_modele }}</b> « {{ e.objet_libelle|truncatechars:70 }} »{% endif %}
+              {% if e.action != 'connexion' %}<small>{% if e.changements %}{{ e.changements|length }} champ{{ e.changements|length|pluralize }} · {% endif %}n° {{ e.objet_id }}</small>{% endif %}</span>
+            <span class="jx-a {{ e.action }}">{{ e.get_action_display }}</span>
+          </summary>
+          <div class="jx-d">
+            {% if e.changements %}
+            <table>
+              <thead><tr><th>Champ</th><th>Avant</th><th>Après</th></tr></thead>
+              <tbody>
+              {% for champ, v in e.changements.items %}
+                <tr><td>{{ champ }}</td><td>{% if v.0 is None %}—{% else %}<span class="jx-av-v">{{ v.0|truncatechars:160 }}</span>{% endif %}</td><td>{% if v.1 is None %}—{% else %}<span class="jx-ap-v">{{ v.1|truncatechars:160 }}</span>{% endif %}</td></tr>
+              {% endfor %}
+              </tbody>
+            </table>
+            {% endif %}
+            <div class="jx-meta">{{ e.date|date:"d/m/Y à H:i:s" }}{% if e.adresse_ip %} · IP {{ e.adresse_ip }}{% endif %}{% if e.chemin %} · depuis {{ e.chemin }}{% endif %}</div>
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+    {% endfor %}
+
+    {% if entrees.paginator.num_pages > 1 %}
+    <div class="jx-pages">
+      <span>Page {{ entrees.number }} sur {{ entrees.paginator.num_pages }} · {{ entrees.paginator.count }} entrée{{ entrees.paginator.count|pluralize }}</span>
+      <span class="jx-btns">
+        {% if entrees.has_previous %}<a class="jx-btn" href="?{{ requete_sans_page }}&page={{ entrees.previous_page_number }}">← Plus récentes</a>{% endif %}
+        {% if entrees.has_next %}<a class="jx-btn" href="?{{ requete_sans_page }}&page={{ entrees.next_page_number }}">Plus anciennes →</a>{% endif %}
+      </span>
+    </div>
+    {% endif %}
+  {% else %}
+    <div class="jx-vide"><b>Aucune entrée</b>{% if requete_sans_page %}Aucune modification ne correspond à ces filtres.{% else %}Les prochaines créations, modifications et suppressions apparaîtront ici.{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}
+{% endblock %}

@@ -64,6 +64,7 @@ SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 
 # Cache partagé (Redis, déjà utilisé par Celery). En local sans Redis : CACHE_URL= (vide) dans le .env.
 CACHE_URL = os.getenv('CACHE_URL', 'redis://redis:6379/1')
+#CACHE_URL = os.getenv('CACHE_URL', 'redis://localhost:6379/1')
 if CACHE_URL:
     CACHES = {'default': {'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': CACHE_URL}}
 else:
@@ -89,6 +90,7 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
     'PAGE_SIZE': 100,
     'DEFAULT_AUTHENTICATION_CLASSES': ('rest_framework_simplejwt.authentication.JWTAuthentication',),
+    'DEFAULT_PERMISSION_CLASSES': ('rest_framework.permissions.IsAuthenticated',),
 }
 
 # ------------------------------------------------------------------ applications
@@ -141,8 +143,11 @@ MIDDLEWARE = [
     'allauth.account.middleware.AccountMiddleware',
     'archive.middleware.RequeteCouranteMiddleware',
     'ctn_bpf.tableau_de_bord_prefere.TableauDeBordPrefereMiddleware',
+    'ctn_bpf.journal_modifications.JournalRequeteMiddleware',
     'referencement.middleware.NonIndexationMiddleware',
     'referencement.middleware.RedirectionMiddleware',
+    'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'ctn_bpf.cloisonnement.GardeInstitutionMiddleware',
 ]
 
 # Barre de débogage : seulement en local (en production elle exposerait le SQL et les réglages)
@@ -295,6 +300,8 @@ CRONJOBS = [
 ]
 
 CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://redis:6379/0')
+#CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
+
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
