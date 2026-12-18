@@ -3,7 +3,8 @@ Garde de cloisonnement entre institutions (middleware, module ajouté).
 
 Pour chaque requête qui vise une vue d'OperaPlus (ctn_bpf.views, views_iso, forms_views, views0) :
   1. Vues désactivées (restorepass, verify_code, message) : redirigées, jamais exécutées.
-  2. Connexion obligatoire, sauf pour les VUES_PUBLIQUES listées.
+  2. Connexion obligatoire, sauf pour les VUES_PUBLIQUES listées (+ VUES_PUBLIQUES_EN_PLUS, dont la page d'accueil).
+     Les visiteurs non connectés sont envoyés sur PAGE_CONNEXION (/log_account/), jamais sur l'écran OAuth.
   3. Objet désigné dans l'adresse (…/<id>/) : il doit appartenir à l'une des institutions de la personne,
      sinon « page introuvable » (404 : on ne confirme même pas qu'il existe).
   4. Vues qui modifient des données sur un simple lien (GET), et vues sans protection CSRF :
@@ -27,6 +28,17 @@ from .tables_cloisonnement import MODIFIENT_SUR_GET, OBJETS, SANS_CSRF, VUES_PUB
 journal = logging.getLogger('operaplus.securite')
 
 MODULES_PROTEGES = {'ctn_bpf.views', 'ctn_bpf.views_iso', 'ctn_bpf.forms_views', 'ctn_bpf.views0'}
+
+# Pages ouvertes à tous EN PLUS de la liste générée (VUES_PUBLIQUES) :
+#   « index » = la page d'accueil « / » : elle montre elle-même la présentation aux visiteurs
+#   et le tableau de bord aux personnes connectées.
+# Pour en ajouter d'autres sans toucher à ce fichier, dans settings.py :
+#   OPERAPLUS_VUES_PUBLIQUES = ['tarifs', 'contact']
+VUES_PUBLIQUES_EN_PLUS = {'index'} | set(getattr(settings, 'OPERAPLUS_VUES_PUBLIQUES', ()))
+
+# Page de connexion d'OperaPlus. Volontairement PAS settings.LOGIN_URL : celui-ci peut valoir
+# « /accounts/login/ » (django-allauth, connexion OAuth), qui n'est pas la connexion de la plateforme.
+PAGE_CONNEXION = getattr(settings, 'OPERAPLUS_LOGIN_URL', '/log_account/')
 VUES_DESACTIVEES = {                       # failles connues : on ne les exécute plus
     'restorepass': '/recup_password/',     # changeait le mot de passe de n'importe qui avec la seule adresse e-mail
     'verify_code': '/recup_password/',     # ancien parcours de récupération
@@ -125,14 +137,14 @@ class GardeInstitutionMiddleware:
                 msg = "Action refusée : cette demande vient d'un autre site. Ouvrez OperaPlus et refaites l'action depuis la plateforme."
                 return JsonResponse({'erreur': msg}, status=403) if _veut_json(request) else HttpResponse(msg, status=403, content_type='text/plain; charset=utf-8')
 
-        if nom in VUES_PUBLIQUES:
+        if nom in VUES_PUBLIQUES or nom in VUES_PUBLIQUES_EN_PLUS:
             return None
 
         # 2. connexion obligatoire
         if not request.user.is_authenticated:
             if _veut_json(request) or request.method != 'GET':
                 return JsonResponse({'erreur': 'Connexion requise.'}, status=401)
-            return HttpResponseRedirect(f"{settings.LOGIN_URL}?{urlencode({'next': request.get_full_path()})}")
+            return HttpResponseRedirect(f"{PAGE_CONNEXION}?{urlencode({'next': request.get_full_path()})}")
 
         # 3. objet d'une autre institution
         if request.user.is_superuser:
