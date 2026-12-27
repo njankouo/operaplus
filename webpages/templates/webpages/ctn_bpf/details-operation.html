@@ -2,7 +2,7 @@
 {% block main %}
 {% comment %}
     Page « Détail d'une opération » — OPERAPLUS
-    Variables de la vue : operation, transaction (IndicateurValeur), dataset_operation (DataSetOperation),
+    Variables de la vue : operation, jalons (JalonOperation, plan actif), dataset_operation (DataSetOperation),
     structure (pour la duplication), personnel_consulted (PersonnelConsulted), personnelinformed (PersonnelInformed),
     financement_operation (FinancementOperation).
     Les noms de champs non certains sont lus avec {% firstof %} : si un champ n'existe pas, rien ne s'affiche
@@ -120,8 +120,8 @@
         </div>
         <div class="od-kpi od-k-sky" style="--d:4">
             <span class="od-kpi-ico"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></span>
-            <span class="od-kpi-lbl">Transactions</span>
-            <span class="od-kpi-num"><span data-count="{{ transaction|length }}">0</span></span>
+            <span class="od-kpi-lbl">Jalons</span>
+            <span class="od-kpi-num"><span data-count="{{ jalons|length }}">0</span></span>
         </div>
     </div>
 </header>
@@ -232,16 +232,19 @@
 <!-- ═════════ TRANSACTIONS ═════════ -->
 <section class="od-panel od-mt" aria-labelledby="od-tx-t">
     <header class="od-panel-head">
-        <h2 id="od-tx-t"><span class="od-ph od-ph-sky"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></span>Transactions <span class="od-count">{{ transaction|length }}</span></h2>
+        <h2 id="od-tx-t"><span class="od-ph od-ph-sky"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></span>Jalons <span class="od-count">{{ jalons|length }}</span></h2>
         <div class="od-tools">
             <label class="od-search">
                 <svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input type="search" id="od-tx-search" placeholder="Rechercher une transaction…" autocomplete="off">
+                <input type="search" id="od-tx-search" placeholder="Rechercher un jalon…" autocomplete="off">
             </label>
-            <select id="od-tx-type" class="od-select" aria-label="Filtrer par type">
-                <option value="">Tous les types</option>
-                <option value="0">Réalisations</option>
-                <option value="1">Cibles</option>
+            <select id="od-tx-type" class="od-select" aria-label="Filtrer par état">
+                <option value="">Tous les états</option>
+                <option value="a_faire">À faire</option>
+                <option value="retard">En retard</option>
+                <option value="en_attente">Déclarés, à valider</option>
+                <option value="valide">Validés</option>
+                <option value="rejete">Rejetés</option>
             </select>
             <select id="od-tx-structure" class="od-select" aria-label="Filtrer par structure">
                 <option value="">Toutes les structures</option>
@@ -258,8 +261,8 @@
     <!-- Réalisation par rapport à la cible (affichée si des cibles sont renseignées) -->
     <div class="od-target" id="od-chart-wrap" hidden>
         <div class="od-target-head">
-            <span>Réalisation par rapport à la cible <em class="od-target-note">(somme des réalisations / valeur cible)</em></span>
-            <span class="od-target-leg"><i class="od-key" style="background:#43a074"></i>Réalisé validé <i class="od-key" style="background:#f3d39a"></i>Réalisé en attente <i class="od-key" style="background:#94a3b8;width:2px"></i>Cible</span>
+            <span>Réalisé par rapport au prévu, jalon par jalon <em class="od-target-note">(taux réalisé / taux prévu)</em></span>
+            <span class="od-target-leg"><i class="od-key" style="background:#43a074"></i>Réalisé validé <i class="od-key" style="background:#f3d39a"></i>Réalisé à valider <i class="od-key" style="background:#94a3b8;width:2px"></i>Prévu</span>
         </div>
         <div id="od-target-rows" class="od-target-rows"></div>
     </div>
@@ -268,53 +271,50 @@
         <table class="od-table">
             <thead>
                 <tr>
-                    <th>Transaction</th>
-                    <th>Type</th>
-                    <th>Structure</th>
-                    <th>Période / date</th>
-                    <th class="text-right">Valeur</th>
+                    <th>Jalon</th>
+                    <th>Échéance</th>
+                    <th class="text-right">Prévu</th>
+                    <th class="text-right">Réalisé</th>
+                    <th>Constaté le</th>
                     <th>Saisi par</th>
                     <th>Statut</th>
                 </tr>
             </thead>
             <tbody id="od-tx-body">
-                {% for t in transaction %}
+                {% now "Y-m-d" as auj %}
+                {% for j in jalons %}
+                {% if j.taux_realise is None %}{% if j.date_delais|date:"Y-m-d" < auj %}{% firstof "retard" as etat %}{% else %}{% firstof "a_faire" as etat %}{% endif %}{% else %}{% firstof j.statut_validation as etat %}{% endif %}
                 <tr class="od-tx" style="--i: {{ forloop.counter0 }}"
-                    data-name="{% firstof t.nom t.indicateur.nom t.indicateur '' %}"
-                    data-key="{% firstof t.indicateur_id t.nom '' %}"
-                    data-ref="{{ t.reference_cible|yesno:'1,0' }}"
-                    data-structure="{{ t.structure_id|default_if_none:'' }}"
-                    data-statut="{{ t.etat_validation|yesno:'1,0' }}"
-                    data-date="{% firstof t.date_saisie|date:'Y-m-d' t.date_enregistrement|date:'Y-m-d' '' %}"
-                    data-value="{{ t.valeur|default_if_none:''|stringformat:'s' }}">
+                    data-name="{% if j.nom %}{{ j.nom }}{% else %}Jalon {{ forloop.counter }}{% endif %}"
+                    data-key="{{ j.id }}"
+                    data-ref="{{ etat }}"
+                    data-structure=""
+                    data-statut="{% if etat == 'valide' %}1{% else %}0{% endif %}"
+                    data-date="{{ j.date_delais|date:'Y-m-d' }}"
+                    data-prevu="{{ j.taux_planifiee|default_if_none:''|stringformat:'s' }}"
+                    data-value="{{ j.taux_realise|default_if_none:''|stringformat:'s' }}">
                     <td class="od-td-name">
-                        {% firstof t.nom t.indicateur.nom t.indicateur "—" %}
-                        {% if t.type_donnee %}<small class="od-td-sub">{{ t.type_donnee }}</small>{% endif %}
+                        {% if j.nom %}{{ j.nom }}{% else %}Jalon {{ forloop.counter }}{% endif %}
+                        <small class="od-td-sub">n° {{ forloop.counter }}{% if j.personnel %} · {{ j.personnel.nom }}{% endif %}</small>
                     </td>
+                    <td>{{ j.date_delais|date:"d M Y"|default:"—" }}</td>
+                    <td class="text-right od-td-val">{% if j.taux_planifiee is not None %}{{ j.taux_planifiee|floatformat:"-2g" }} %{% else %}—{% endif %}</td>
+                    <td class="text-right od-td-val">{% if j.taux_realise is not None %}{{ j.taux_realise|floatformat:"-2g" }} %{% else %}—{% endif %}</td>
+                    <td>{{ j.date_constat|date:"d M Y"|default:"—" }}</td>
+                    <td>{% firstof j.saisi_par.nom "—" %}</td>
                     <td>
-                        {% if t.reference_cible %}
-                        <span class="od-badge od-b-cible"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Cible</span>
-                        {% else %}
-                        <span class="od-badge od-b-real"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/></svg>Réalisation</span>
-                        {% endif %}
-                    </td>
-                    <td>{% firstof t.structure.nom "—" %}</td>
-                    <td>
-                        {% if t.periode_ok %}{{ t.periode_ok }}<small class="od-td-sub">{% firstof t.date_saisie|date:"d M Y" t.date_enregistrement|date:"d M Y" "" %}</small>
-                        {% else %}{% firstof t.date_saisie|date:"d M Y" t.date_enregistrement|date:"d M Y" "—" %}{% endif %}
-                    </td>
-                    <td class="text-right od-td-val">{% if t.valeur is not None %}{{ t.valeur|floatformat:"-2g" }}{% else %}—{% endif %}</td>
-                    <td>{% firstof t.personnel.full_name t.user.get_full_name t.user.username "—" %}</td>
-                    <td>
-                        {% if t.etat_validation %}<span class="od-badge od-b-valide"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Validé</span>
-                        {% else %}<span class="od-badge od-b-attente"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>En attente</span>{% endif %}
+                        {% if etat == 'valide' %}<span class="od-badge od-b-valide"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Validé</span>
+                        {% elif etat == 'en_attente' %}<span class="od-badge od-b-attente"><svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>À valider</span>
+                        {% elif etat == 'rejete' %}<span class="od-badge od-b-rejete" title="{{ j.motif_rejet }}">Rejeté</span>
+                        {% elif etat == 'retard' %}<span class="od-badge od-b-retard">En retard</span>
+                        {% else %}<span class="od-badge od-b-afaire">À faire</span>{% endif %}
                     </td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="7">
                     <div class="od-empty">
                         <svg class="od-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
-                        <p>Aucune transaction enregistrée pour l'instant.</p>
+                        <p>Aucun jalon planifié pour l'instant. <a href="/detail-gantt/{{ operation.id }}/#plan-jalons">Planifier les jalons</a></p>
                     </div>
                 </td></tr>
                 {% endfor %}
@@ -381,7 +381,7 @@
                     <label class="od-switch"><input type="checkbox" name="copier" value="datasets" checked><span class="od-sw"></span><span>Jeux de données <em>{{ dataset_operation|length }}</em></span></label>
                     <label class="od-switch"><input type="checkbox" name="copier" value="consulted" checked><span class="od-sw"></span><span>Personnes consultées <em>{{ personnel_consulted|length }}</em></span></label>
                     <label class="od-switch"><input type="checkbox" name="copier" value="informed" checked><span class="od-sw"></span><span>Personnes informées <em>{{ personnelinformed|length }}</em></span></label>
-                    <label class="od-switch"><input type="checkbox" name="copier" value="valeurs" checked><span class="od-sw"></span><span>Transactions <em>{{ transaction|length }}</em></span></label>
+                    <label class="od-switch"><input type="checkbox" name="copier" value="jalons" checked><span class="od-sw"></span><span>Plan de jalons, sans les réalisés <em>{{ jalons|length }}</em></span></label>
                     <label class="od-switch"><input type="checkbox" name="copier" value="financements" checked><span class="od-sw"></span><span>Financements <em>{{ financement_operation|length }}</em></span></label>
                 </div>
                 <label class="od-switch od-switch-line"><input type="checkbox" name="suffixe" value="1" checked><span class="od-sw"></span><span>Ajouter le nom de la structure au nom de chaque copie</span></label>
@@ -619,6 +619,9 @@
 .od-ui .od-table tr:last-child td { border-bottom: 0; }
 .od-ui .od-tx { animation: odFade .4s var(--ease) both; animation-delay: calc(var(--i) * 30ms + 450ms); transition: background .15s; }
 .od-ui .od-tx:hover td { background: #fafbff; }
+.od-ui .od-b-rejete { background: #fff1f2; color: #be123c; }
+.od-ui .od-b-retard { background: #fff7ed; color: #c2410c; }
+.od-ui .od-b-afaire { background: #f1f5f9; color: #475569; }
 .od-ui .od-td-name { color: var(--ink) !important; font-weight: 600; white-space: normal !important; min-width: 12rem; }
 .od-ui .od-td-val { color: var(--ink) !important; font-weight: 600; font-variant-numeric: tabular-nums; }
 .od-ui .od-td-muted { color: var(--ink-3) !important; }
@@ -815,24 +818,17 @@ document.addEventListener('DOMContentLoaded', function () {
     search && search.addEventListener('input', apply);
     [fType, fStruct, fStatut].forEach(el => el && el.addEventListener('change', apply));
 
-    // ── Transactions : réalisation / cible (regroupées par indicateur, libellées par transaction) ──
+    // ── Jalons : réalisé par rapport au prévu (une ligne par jalon) ──
     const num = x => parseFloat(String(x || '').replace(/\s/g, '').replace(',', '.'));
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const fmt = n => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
     const groups = new Map();
     rows.forEach(r => {
-        const val = num(r.dataset.value);
-        if (isNaN(val)) return;
-        const key = r.dataset.key || r.dataset.name;
-        if (!groups.has(key)) groups.set(key, { name: r.dataset.name, target: null, targetDate: '', ok: 0, wait: 0, n: 0 });
-        const g = groups.get(key);
-        if (r.dataset.ref === '1') {
-            // la cible la plus récente fait foi, et donne son nom à la ligne du graphique
-            if (g.target === null || (r.dataset.date || '') >= g.targetDate) { g.target = val; g.targetDate = r.dataset.date || ''; g.name = r.dataset.name || g.name; }
-        } else {
-            g.n++;
-            if (r.dataset.statut === '1') g.ok += val; else g.wait += val;
-        }
+        const prevu = num(r.dataset.prevu), val = num(r.dataset.value);
+        if (isNaN(prevu)) return;
+        const g = { name: r.dataset.name, target: prevu, targetDate: r.dataset.date || '', ok: 0, wait: 0, n: isNaN(val) ? 0 : 1 };
+        if (!isNaN(val)) { if (r.dataset.statut === '1') g.ok = val; else if (r.dataset.ref !== 'rejete') g.wait = val; }
+        groups.set(r.dataset.key, g);
     });
     const items = Array.from(groups.values()).filter(g => g.target > 0);
     if (items.length) {
@@ -848,7 +844,7 @@ document.addEventListener('DOMContentLoaded', function () {
             row.innerHTML = `<span class="od-target-name" title="${esc(g.name)}">${esc(g.name)}</span>
                 <span class="od-target-track"><span class="od-target-fill od-fill-ok"></span><span class="od-target-fill od-fill-wait"></span><span class="od-target-goal"></span></span>
                 <span class="od-target-pct ${pct >= 100 ? 'is-ok' : ''}">${pct} %</span>`;
-            row.addEventListener('mousemove', e => showTip(`<b>${esc(g.name)}</b><br>Cible : ${fmt(g.target)}<br>Réalisé validé : ${fmt(g.ok)}<br>Réalisé en attente : ${fmt(g.wait)}<br>${g.n} saisie${g.n > 1 ? 's' : ''}`, e));
+            row.addEventListener('mousemove', e => showTip(`<b>${esc(g.name)}</b><br>Prévu : ${fmt(g.target)} %<br>Réalisé validé : ${fmt(g.ok)} %<br>Réalisé à valider : ${fmt(g.wait)} %<br>${g.n ? 'Réalisé saisi' : 'Pas encore saisi'}`, e));
             row.addEventListener('mouseleave', hideTip);
             box.appendChild(row);
             setTimeout(() => {
@@ -920,7 +916,7 @@ document.addEventListener('DOMContentLoaded', function () {
                        resultat_niveau_execution_valide, montant_total_source_financement, montant_declare,
                        montant_valide, taux_financier, personnel, accountable, participant, tache
     PersonnelConsulted : consulted.full_name   ·   PersonnelInformed : informed.full_name
-    IndicateurValeur (transactions) : nom, indicateur, type_donnee, reference_cible, structure, periode_ok, date_saisie,
+    JalonOperation (jalons) : nom, date_delais, taux_planifiee, taux_realise, date_constat, saisi_par, statut_validation, motif_rejet,
                        date_enregistrement, valeur, personnel / user, etat_validation
     DataSetOperation : dataset.nom ou nom, date / created_at, description, fichier
 {% endcomment %}

@@ -2884,6 +2884,24 @@ class HistoricRACI(models.Model):
 
     commentaire_validation_transaction = models.TextField(blank=True,null=True)#commentaire de validation de l'accountable
 
+    # ---- Historique daté du circuit (soumission, validation, rejet, renvoi, jalons) ----
+    # 'JalonOperation' reste entre guillemets : la classe est déclarée plus bas dans ce fichier.
+    ACTIONS = [
+        ('soumission', "Rapport soumis"), ('validation', "Rapport validé"), ('rejet', "Rapport invalidé"), ('renvoi', "Rapport renvoyé"),
+        ('jalons_acheves', "Jalons achevés à la soumission"), ('jalons_acheves_annules', "Achèvement annulé"),
+        ('jalons_valides', "Jalons validés avec l'opération"), ('jalons_restaures', "Jalons rétablis"),
+        ('jalon_declare', "Jalon déclaré"), ('jalon_valide', "Jalon validé"), ('jalon_rejete', "Jalon rejeté"),
+    ]
+    action = models.CharField(max_length=30, choices=ACTIONS, null=True, blank=True, db_index=True)
+    date_action = models.DateTimeField(null=True, blank=True, db_index=True)
+    personnel = models.ForeignKey('Personnel', on_delete=models.SET_NULL, null=True, blank=True, related_name='historique_actions')
+    taux_declare = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    taux_valide = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    montant_declare = models.DecimalField(max_digits=19, decimal_places=5, null=True, blank=True)
+    montant_valide = models.DecimalField(max_digits=19, decimal_places=5, null=True, blank=True)
+    jalon = models.ForeignKey('JalonOperation', on_delete=models.SET_NULL, null=True, blank=True, related_name='historique')
+    etat_jalons = models.JSONField(null=True, blank=True)      # photo des jalons avant leur achèvement automatique
+
 
 
 

@@ -1037,6 +1037,8 @@ def save_rapport(request):
         operation_raci = HistoricRACI.objects.create(m_commentaire=operation_comm,
                                                      m_operation_id=request.POST['operation_id'], m_role=responsable_commentaire, etat_transaction=False)
         operation_raci.save()
+        # ← ajout : historique daté (taux et montant déclarés) + jalons de l'opération achevés automatiquement
+        apres_soumission_operation(r_operation, getattr(request.user, 'personnel', None), operation_comm or '', historique=operation_raci)
         if context["actual_institution"].repeat_mode == True:
             r_operation = OperationDetails(m_operation=r_operation)
             r_operation.personnel = request.user.personnel
@@ -1178,13 +1180,7 @@ def valid_rapport(request):
 
         commentaire_accountable = operation.accountable.nom
 
-        historic = HistoricRACI.objects.create(
-            m_role = commentaire_accountable,
-            m_operation = operation,
-            m_commentaire = request.POST.get('opera_valider_comment'),
-
-
-        )
+        historic = None   # ← l'historique de la validation est écrit après la mise à jour (apres_validation_operation), avec taux et montant validés
         
         # 3. Mise à jour du détail d'opération
         operation_rapport.etat = "2"
@@ -1220,6 +1216,8 @@ def valid_rapport(request):
         total_operation = (operation.ponderation * niveau_execution) / 100
         operation.resultat_niveau_execution_valide = total_operation
         operation.save()
+        # ← ajout : historique daté de la validation + jalons achevés validés avec l'opération
+        apres_validation_operation(operation, getattr(request.user, 'personnel', None), request.POST.get('opera_valider_comment') or '')
 
         # 5. Mise à jour des sources de financement
         source_financement_ids = request.POST.getlist('source_financement', [])
@@ -1545,14 +1543,9 @@ def in_valid_rapport(request):
 
             _recalculer_hierarchie_validee(tache, actual_institution)   # une erreur ici annule TOUT (plus de demi-invalidation)
 
-            HistoricRACI.objects.create(
-                m_commentaire=m_commentaire,
-                m_operation_id=operation.id,
-                m_role=getattr(operation.accountable, 'nom', '') or getattr(moi, 'nom', ''),
-                etat_transaction=False,
-                institution=actual_institution,
-                mail=_email_de(moi) or request.user.email,
-            )
+            # ← historique daté du rejet + jalons remis dans leur état d'avant la soumission (même transaction)
+            apres_rejet_operation(operation, moi, m_commentaire, action='rejet',
+                                  role=getattr(operation.accountable, 'nom', '') or getattr(moi, 'nom', ''))
 
             
 
@@ -6169,6 +6162,7 @@ def taches_effectuee(request):
     if not actual_institution:
         return redirect('/no_institution/')
     operation = Operation.objects.filter(m_institution_id=actual_institution)
+    operation = restreindre_a_la_vue(request, actual_institution, operation)   # ← ajout : période / date de la vue
 
     #operation_historic = IndicateurValeur.objects.order_by('date_enregistrement').filter(type_donnee="PREVISION")
 
@@ -6397,6 +6391,8 @@ def tach_valid(request):
     operation_details_file=OperationFile.objects.all()
     context['operation_details_file'] = operation_details_file
     operation_detail = Operation.objects.filter(m_institution_id = actual_institution, etat = "2",is_deleted=False)
+    operation_detail = restreindre_a_la_vue(request, actual_institution, operation_detail, statut='2',   # ← ajout : validées à la date de la vue
+                                            base=Operation.objects.filter(m_institution_id=actual_institution, is_deleted=False))
     context['operation_detail'] = operation_detail
     operation=Operation.objects.all()
     context['operation']=operation
@@ -6436,6 +6432,8 @@ def archive_list(request):
     if not actual_institution:
         return redirect('/no_institution/')
     operation_detail = Operation.objects.filter(m_institution_id = actual_institution, etat = "2",is_deleted=True)
+    operation_detail = restreindre_a_la_vue(request, actual_institution, operation_detail, statut='2',
+                                            base=Operation.objects.filter(m_institution_id=actual_institution, is_deleted=True))
     context['operation_detail']=operation_detail
     operation_historic=HistoricRACI.objects.all()
     context['operation_historic'] = operation_historic
@@ -6731,6 +6729,8 @@ def tache_attente(request):
 
     operation_historic = HistoricRACI.objects.all()
     operation = Operation.objects.filter(m_institution_id=actual_institution, etat="1")
+    operation = restreindre_a_la_vue(request, actual_institution, operation, statut='1',      # ← ajout : soumises à la date de la vue
+                                     base=Operation.objects.filter(m_institution_id=actual_institution))
     personnel=Personnel.objects.filter(actual_institution_id=actual_institution)
     template = "tache_attente.html"
 
@@ -6840,8 +6840,8 @@ def rejet_rapport(request, id):
             operation_rapport = OperationRapport.objects.filter(operation_id=operation)
             operation_rapport.delete()
 
-            history_raci = HistoricRACI.objects.create(m_operation_id=operation.id, m_role="C", m_commentaire=request.POST['commentaire'])
-            history_raci.save()
+            # ← historique daté du renvoi + jalons remis dans leur état d'avant la soumission
+            apres_rejet_operation(operation, getattr(request.user, 'personnel', None), request.POST.get('commentaire') or '', action='renvoi', role='C')
 
         except ObjectDoesNotExist as e:
             # Gérer l'exception ObjectDoesNotExist
@@ -11271,14 +11271,18 @@ def planification_all_operations(request):
         if not structure_id:
             return render(request, 'planification/results_fragment.html', {'operations': []})
 
-        structure = Structure.objects.get(id=int(structure_id))
+        # Cloisonnement : une structure d'une autre institution n'est jamais lue (fail-closed)
+        actual_institution = basis(request).get('actual_institution')
+        if actual_institution is None:
+            return render(request, 'planification/results_fragment.html', {'operations': []})
+        structure = Structure.objects.get(id=int(structure_id), institution=actual_institution)
 
         # 2. Optimisation du QuerySet : 
         # - filter : on limite à la structure
         # - select_related : on récupère les FK liées en UNE SEULE requête
         # - only : on ne récupère que les colonnes nécessaires (gain mémoire énorme)
         operations_list = Operation.objects.filter(
-            structure=structure
+            structure=structure, m_institution=actual_institution
         ).select_related('structure', 'personnel').order_by('id')
 
         # 3. Pagination (Obligatoire pour 9 millions de lignes)
@@ -11286,9 +11290,6 @@ def planification_all_operations(request):
         page_number = request.GET.get('page', 1)
         page_obj = paginator.get_page(page_number)
 
-        # 4. Contexte de base
-        context_data = basis(request)
-        actual_institution = context_data.get('actual_institution')
 
         # Jalons des seules opérations de la page (jamais de .all())
         operation_ids = [op.id for op in page_obj]
@@ -13259,6 +13260,8 @@ def liste_operations_retard(request):
         m_institution = actual_institution,
         etat = 0
     )
+    operation = restreindre_a_la_vue(request, actual_institution, operation, en_retard=True,   # ← ajout : en retard à la date de la vue
+                                     base=Operation.objects.filter(m_institution=actual_institution))
     context['operation'] = operation
     context['operations_delay'] = operations_delay
 
@@ -16927,7 +16930,13 @@ RELATED_MODELS = {
     'informed': lambda: PersonnelInformed,
     'valeurs': lambda: IndicateurValeur,
     'financements': lambda: FinancementOperation,
+    'jalons': lambda: JalonOperation,
 }
+
+# Pour les jalons, on copie le PLAN seulement : la copie repart à zéro (rien de réalisé, rien de validé).
+REMISE_A_ZERO_JALON = dict(taux_realise=None, date_constat=None, commentaire='', justificatif=None,
+                           saisi_par=None, date_saisie=None, valide_par=None, date_validation=None,
+                           motif_rejet='', rappel_envoye_le=None, alerte_envoyee_le=None)
 
 
 def _has_field(model, name):
@@ -17000,7 +17009,13 @@ def dupliquer_operation_structures(request, id):
                     continue
                 model = get_model()
                 extra = {'structure': structure} if _has_field(model, 'structure') else {}
-                for ligne in model.objects.filter(operation=source):
+                lignes = model.objects.filter(operation=source)
+                if cle == 'jalons':
+                    lignes = lignes.filter(actif=True)       # seulement le plan en vigueur
+                    extra = {k: v for k, v in REMISE_A_ZERO_JALON.items() if _has_field(model, k)}
+                    if _has_field(model, 'statut_validation'):
+                        extra['statut_validation'] = model._meta.get_field('statut_validation').default
+                for ligne in lignes:
                     _clone(ligne, operation=copie, **extra)
 
             copies.append(copie)
@@ -19478,6 +19493,232 @@ def _date_validation(o):
     return _jour(o.get('date_validation')) or _date_soumission(o)
 
 
+# ---------------------------------------------------------------------------------------------------
+#  HISTORIQUE (table HistoricRACI) : chaque soumission, validation, rejet d'opération ET chaque action sur ses jalons
+#  est datée, avec les taux et montants du moment. C'est ce journal qui permet de revoir les chiffres « à une date ».
+# ---------------------------------------------------------------------------------------------------
+
+ACTIONS_OPERATION = ('soumission', 'validation', 'rejet', 'renvoi')
+LIBELLES_ACTION = {
+    'soumission': "Rapport soumis", 'validation': "Rapport validé", 'rejet': "Rapport invalidé", 'renvoi': "Rapport renvoyé",
+    'jalons_acheves': "Jalons achevés automatiquement à la soumission", 'jalons_valides': "Jalons validés avec l'opération",
+    'jalons_restaures': "Jalons remis dans leur état d'avant la soumission",
+    'jalon_declare': "Réalisé déclaré sur un jalon", 'jalon_valide': "Réalisé de jalon validé", 'jalon_rejete': "Réalisé de jalon rejeté",
+}
+
+
+def _champs_historique():
+    return {f.name for f in HistoricRACI._meta.get_fields()}
+
+
+def historiser(operation, action, personnel=None, commentaire='', role=None, **valeurs):
+    """Ajoute une ligne datée à HistoricRACI. Les champs ajoutés par la migration (action, date_action, taux, montants,
+    jalon, etat_jalons…) ne sont remplis que s'ils existent : avant la migration, l'historique reste celui d'aujourd'hui."""
+    champs = _champs_historique()
+    donnees = {'m_operation': operation, 'm_commentaire': commentaire or LIBELLES_ACTION.get(action, action),
+               'm_role': role or getattr(personnel, 'nom', None) or '', 'etat_transaction': False}
+    if 'institution' in champs:
+        donnees['institution'] = operation.m_institution
+    if 'mail' in champs and getattr(personnel, 'mail', None):
+        donnees['mail'] = personnel.mail
+    extra = dict(action=action, date_action=timezone.now(), personnel=personnel, **valeurs)
+    donnees.update({k: v for k, v in extra.items() if k in champs})
+    return HistoricRACI.objects.create(**donnees)
+
+
+_CHAMPS_JALON = ('taux_realise', 'date_constat', 'commentaire', 'statut_validation', 'saisi_par_id', 'date_saisie',
+                 'valide_par_id', 'date_validation', 'motif_rejet')
+
+
+def _photo_jalon(j):
+    photo = {'id': j.id}
+    for c in _CHAMPS_JALON:
+        v = getattr(j, c)
+        photo[c] = (str(v) if isinstance(v, Decimal) else v.isoformat() if hasattr(v, 'isoformat') else v)
+    return photo
+
+
+def achever_jalons(operation, personnel=None):
+    """Soumission de l'opération : ses jalons actifs non validés sont déclarés réalisés à leur taux prévu (en attente de
+    validation). Leur état d'avant est photographié dans l'historique pour pouvoir être rétabli en cas de rejet."""
+    # Sans les champs d'historique (migration pas encore faite), on ne touche à rien : la photo ne pourrait pas être
+    # gardée, et un rejet ne saurait pas remettre les jalons comme avant.
+    if not {'action', 'date_action', 'etat_jalons'} <= _champs_historique():
+        return 0
+    jalons = list(JalonOperation.objects.filter(operation=operation, actif=True).order_by('date_delais', 'ordre', 'id'))
+    if not jalons:
+        return 0
+    photo = [_photo_jalon(j) for j in jalons]
+    auj, maintenant, n = timezone.localdate(), timezone.now(), 0
+    constat = _jour(operation.date_realisation) or auj
+    for k, j in enumerate(jalons):
+        if j.statut_validation == JalonOperation.VALIDE and j.taux_realise is not None:
+            continue
+        j.taux_realise = j.taux_planifiee if j.taux_planifiee is not None else (Decimal('100') if k == len(jalons) - 1 else Decimal('0'))
+        j.date_constat = min(constat, auj)
+        j.statut_validation = JalonOperation.EN_ATTENTE
+        j.saisi_par = personnel
+        j.date_saisie = maintenant
+        j.motif_rejet = ''
+        j.commentaire = (j.commentaire + '\n' if j.commentaire else '') + "Achevé automatiquement à la soumission de l'opération."
+        j.save()
+        n += 1
+    historiser(operation, 'jalons_acheves', personnel, etat_jalons=photo,
+               commentaire=f"{n} jalon{'s' if n > 1 else ''} achevé{'s' if n > 1 else ''} automatiquement à la soumission")
+    return n
+
+
+def valider_jalons_operation(operation, personnel=None):
+    """Validation de l'opération : les jalons achevés à la soumission (en attente) sont validés avec elle."""
+    n = (JalonOperation.objects.filter(operation=operation, actif=True, taux_realise__isnull=False,
+                                       statut_validation=JalonOperation.EN_ATTENTE)
+         .update(statut_validation=JalonOperation.VALIDE, valide_par=personnel, date_validation=timezone.now()))
+    if n:
+        historiser(operation, 'jalons_valides', personnel, commentaire=f"{n} jalon{'s' if n > 1 else ''} validé{'s' if n > 1 else ''} avec l'opération")
+    return n
+
+
+def restaurer_jalons(operation, personnel=None):
+    """Rejet ou renvoi de l'opération : ses jalons reprennent exactement l'état photographié à la dernière soumission."""
+    if not {'action', 'date_action', 'etat_jalons'} <= _champs_historique():
+        return 0
+    derniere = (HistoricRACI.objects.filter(m_operation=operation, action='jalons_acheves', etat_jalons__isnull=False)
+                .order_by('-date_action', '-id').first())
+    if derniere is None:
+        return 0
+    n = 0
+    for photo in derniere.etat_jalons or []:
+        j = JalonOperation.objects.filter(id=photo.get('id'), operation=operation).first()
+        if j is None:
+            continue
+        j.taux_realise = Decimal(photo['taux_realise']) if photo.get('taux_realise') not in (None, '') else None
+        j.date_constat = datetime.date.fromisoformat(photo['date_constat']) if photo.get('date_constat') else None
+        j.commentaire = photo.get('commentaire') or ''
+        j.statut_validation = photo.get('statut_validation') or JalonOperation.EN_ATTENTE
+        j.saisi_par_id = photo.get('saisi_par_id')
+        j.date_saisie = datetime.datetime.fromisoformat(photo['date_saisie']) if photo.get('date_saisie') else None
+        j.valide_par_id = photo.get('valide_par_id')
+        j.date_validation = datetime.datetime.fromisoformat(photo['date_validation']) if photo.get('date_validation') else None
+        j.motif_rejet = photo.get('motif_rejet') or ''
+        j.save()
+        n += 1
+    # la photo est consommée : un second rejet ne la réappliquera pas
+    HistoricRACI.objects.filter(id=derniere.id).update(action='jalons_acheves_annules')
+    historiser(operation, 'jalons_restaures', personnel, commentaire=f"{n} jalon{'s' if n > 1 else ''} remis dans leur état d'avant la soumission")
+    return n
+
+
+def apres_soumission_operation(operation, personnel=None, commentaire='', historique=None):
+    """Appelé par save_rapport une fois l'opération enregistrée."""
+    with db_transaction.atomic():
+        n = achever_jalons(operation, personnel)
+        valeurs = dict(taux_declare=operation.niveau_execution, montant_declare=operation.montant_declare)
+        if historique is not None:                       # on enrichit la ligne que save_rapport vient d'écrire
+            champs = _champs_historique()
+            for k, v in dict(action='soumission', date_action=timezone.now(), personnel=personnel, **valeurs).items():
+                if k in champs:
+                    setattr(historique, k, v)
+            historique.save()
+        else:
+            historiser(operation, 'soumission', personnel, commentaire, **valeurs)
+    return n
+
+
+def apres_validation_operation(operation, personnel=None, commentaire=''):
+    with db_transaction.atomic():
+        historiser(operation, 'validation', personnel, commentaire, role=getattr(operation.accountable, 'nom', None),
+                   taux_valide=Decimal(str(operation.niveau_execution_valide or 0)), montant_valide=Decimal(str(operation.montant_valide or 0)))
+        return valider_jalons_operation(operation, personnel)
+
+
+def apres_rejet_operation(operation, personnel=None, commentaire='', action='rejet', role=None):
+    with db_transaction.atomic():
+        historiser(operation, action, personnel, commentaire, role=role)
+        return restaurer_jalons(operation, personnel)
+
+
+def _rejouer(evenements):
+    """Historique d'une opération (déjà limité à la date voulue) → (taux, montant) déclarés et validés à cette date."""
+    attente = valide = None
+    for e in evenements:
+        if e['action'] == 'soumission':
+            attente = (e['taux_declare'], e['montant_declare'])
+        elif e['action'] == 'validation':
+            valide, attente = (e['taux_valide'], e['montant_valide']), None
+        elif e['action'] == 'rejet':                       # in_valid_rapport : le validé aussi est retiré
+            attente = valide = None
+        elif e['action'] == 'renvoi':
+            attente = None
+    zero = (Decimal('0'), Decimal('0'))
+    D = lambda t: (Decimal(str(t[0] or 0)), Decimal(str(t[1] or 0)))
+    return (D(attente) if attente else (D(valide) if valide else zero)), (D(valide) if valide else zero)
+
+
+def evenements_operations(institution, date_ref):
+    """{operation_id: [évènements ≤ date_ref, dans l'ordre]} ; vide tant que la migration de HistoricRACI n'est pas faite."""
+    champs = _champs_historique()
+    if not {'action', 'date_action', 'taux_declare', 'taux_valide', 'montant_declare', 'montant_valide'} <= champs:
+        return {}, set()
+    base = HistoricRACI.objects.filter(m_operation__m_institution=institution, action__in=ACTIONS_OPERATION, date_action__isnull=False)
+    avec_histo = set(base.values_list('m_operation_id', flat=True))
+    ev = {}
+    fin = datetime.datetime.combine(date_ref, datetime.time.max)
+    if timezone.is_naive(fin) and getattr(settings, 'USE_TZ', False):
+        fin = timezone.make_aware(fin)
+    for e in (base.filter(date_action__lte=fin).order_by('date_action', 'id')
+              .values('m_operation_id', 'action', 'taux_declare', 'taux_valide', 'montant_declare', 'montant_valide')):
+        ev.setdefault(e['m_operation_id'], []).append(e)
+    return ev, avec_histo
+
+
+def etats_operations(institution, date_ref):
+    """État de chaque opération à une date : '0' à faire, '1' soumise, '2' validée — rejoué depuis l'historique
+    (à défaut, déduit des dates de soumission / validation enregistrées)."""
+    ev, avec_histo = evenements_operations(institution, date_ref)
+    champs = _champs_operation()
+    cols = ['id', 'etat', 'date_realisation', 'date_rapported', 'date_echeance'] + (['date_validation'] if 'date_validation' in champs else [])
+    etats = {}
+    for o in Operation.objects.filter(m_institution=institution).values(*cols):
+        if o['id'] in avec_histo:
+            e = '0'
+            for x in ev.get(o['id'], []):
+                e = {'soumission': '1', 'validation': '2', 'rejet': '0', 'renvoi': '0'}[x['action']]
+        else:
+            e = str(o['etat'] or '0')
+            if e == '2' and (_date_validation(o) or date_ref) > date_ref:
+                e = '1' if (_date_soumission(o) or date_ref) <= date_ref else '0'
+            if e == '1' and (_date_soumission(o) or date_ref) > date_ref:
+                e = '0'
+        etats[o['id']] = e
+    return etats
+
+
+def restreindre_a_la_vue(request, institution, qs, statut=None, en_retard=False, base=None):
+    """Listes ouvertes depuis les chiffres de l'accueil : même période et même état à la date que les chiffres.
+    Sans période ni date choisie, la liste est rendue telle quelle."""
+    if institution is None:
+        return qs
+    p = periode_accueil(request, institution)
+    d = None if p else date_observee(request, institution)
+    if p is None and d is None:
+        return qs
+    if base is not None:                 # l'état « aujourd'hui » ne compte plus : on repart de toutes les opérations
+        qs = base
+    auj = timezone.localdate()
+    if p is not None:
+        qs = qs.filter(_q_periode(p)); fin = _jour(p.date_fin); date_ref = min(fin, auj) if fin else auj
+    else:
+        date_ref = min(d, auj); qs = qs.filter(Q(date_debut__lte=date_ref) | Q(date_debut__isnull=True))
+    if statut is not None or en_retard:
+        etats = etats_operations(institution, date_ref)
+        voulu = '0' if en_retard else str(statut)
+        ids = [i for i, e in etats.items() if e == voulu]
+        qs = qs.filter(id__in=ids)
+        if en_retard:
+            qs = qs.filter(date_echeance__lt=date_ref)
+    return qs
+
+
 def calculer_avancement(institution, valide=True, date_ref=None):
     """
     Avancement COMPLET de l'institution — physique ET financier — à une date (date_ref) ou à ce jour (None). Rien n'est écrit.
@@ -19516,30 +19757,39 @@ def calculer_avancement(institution, valide=True, date_ref=None):
                   .values_list('operation_id', flat=True))
 
     a_date = lambda d: date_ref is None or d is None or d <= date_ref
+    ev, avec_histo = evenements_operations(institution, date_ref) if date_ref is not None else ({}, set())
     res_ops, fin_ops, par_tache, fin_tache = {}, {}, {}, {}
     for o in ops:
         pond = D(o.get('ponderation'))
         valide_op = str(o.get('etat')) == '2'
-        # --- physique ---
-        if o['id'] in suivies:
-            niveau = D(dernier.get(o['id']))                       # 0 si rien de valable à cette date
-        elif valide:
-            if valide_op:
-                niveau = D(o.get('niveau_execution_valide'))
-            else:                                                  # re-soumise après une validation : le validé d'avant reste
-                rv = D(o.get('resultat_niveau_execution_valide'))
-                niveau = (rv * 100 / pond) if pond and rv else Decimal('0')
-            if not a_date(_date_validation(o)):
-                niveau = Decimal('0')
-        else:
-            niveau = D(o.get('niveau_execution')) if a_date(_date_soumission(o)) else Decimal('0')
+        soumise = str(o.get('etat')) in ('1', '2')
+        rejoue = None
+        if o['id'] in avec_histo:                                  # historique daté : on rejoue jusqu'à la date
+            dec, val = _rejouer(ev.get(o['id'], []))
+            if dec != (0, 0) or val != (0, 0) or o['id'] not in suivies:
+                rejoue = val if valide else dec
+        if rejoue is not None:
+            niveau, montant = rejoue
+        elif o['id'] in suivies and not (date_ref is None and soumise):
+            # circuit des jalons ; une opération SOUMISE passe par son propre rapport (ses jalons achevés ne comptent pas en double)
+            niveau = D(dernier.get(o['id']))
+            montant = (D(o.get('montant_valide')) if a_date(_date_validation(o)) else Decimal('0')) if valide \
+                else (D(o.get('montant_declare')) if a_date(_date_soumission(o)) else Decimal('0'))
+        else:                                                      # circuit des opérations, sans historique daté
+            if valide:
+                if valide_op:
+                    niveau = D(o.get('niveau_execution_valide'))
+                else:                                              # re-soumise après une validation : le validé d'avant reste
+                    rv = D(o.get('resultat_niveau_execution_valide'))
+                    niveau = (rv * 100 / pond) if pond and rv else Decimal('0')
+                if not a_date(_date_validation(o)):
+                    niveau = Decimal('0')
+                montant = D(o.get('montant_valide')) if a_date(_date_validation(o)) else Decimal('0')
+            else:
+                niveau = D(o.get('niveau_execution')) if a_date(_date_soumission(o)) else Decimal('0')
+                montant = D(o.get('montant_declare')) if a_date(_date_soumission(o)) else Decimal('0')
         resultat = _deux(pond * niveau / 100)
         res_ops[o['id']] = (_deux(niveau), resultat)
-        # --- financier ---
-        if valide:
-            montant = D(o.get('montant_valide')) if a_date(_date_validation(o)) else Decimal('0')
-        else:
-            montant = D(o.get('montant_declare')) if a_date(_date_soumission(o)) else Decimal('0')
         planifie = D(o.get('montant_total_source_financement'))
         fin_ops[o['id']] = montant
         t = o.get('tache_id')
@@ -19620,8 +19870,10 @@ def recalculer_institution(institution):
                 institution.process = min(_deux(r['total']), Decimal('999.99'))
                 institution.montant_declare, institution.taux_financier_declare = m, t
             nb_ops, nb_ent = len(ops), len(ents)
-        institution.save(update_fields=['process', 'process_valid', 'montant_declare', 'montant_valide',
-                                        'taux_financier_declare', 'taux_financier_valide'])
+        # seuls les champs qui existent dans votre modèle Institution sont écrits (ex. pas de montant_valide)
+        concrets = {f.name for f in Institution._meta.concrete_fields}
+        institution.save(update_fields=[c for c in ('process', 'process_valid', 'montant_declare', 'montant_valide',
+                                                    'taux_financier_declare', 'taux_financier_valide') if c in concrets])
     return {'operations': nb_ops, 'entites': nb_ent, 'avant': avant, 'apres': (institution.process, institution.process_valid)}
 
 
@@ -19839,13 +20091,25 @@ def indicateurs_periode(institution, periode=None, aujourd_hui=None, date_obs=No
     elif date_obs is not None:                        # à une date précise : les opérations déjà commencées à cette date
         date_ref = min(date_obs, auj)
         ops = ops.filter(Q(date_debut__lte=date_ref) | Q(date_debut__isnull=True))
-    chiffres = {
-        'planified': ops.count(),
-        'declared': ops.filter(etat=1).count(),
-        'valited': ops.filter(etat=2).count(),
-        'urgent': ops.filter(etat=0, date_echeance__lt=date_ref).count(),
-        'archive': ops.filter(etat='2', is_deleted=True).count(),
-    }
+    if periode is None and date_obs is None:
+        chiffres = {
+            'planified': ops.count(),
+            'declared': ops.filter(etat=1).count(),
+            'valited': ops.filter(etat=2).count(),
+            'urgent': ops.filter(etat=0, date_echeance__lt=date_ref).count(),
+            'archive': ops.filter(etat='2', is_deleted=True).count(),
+        }
+    else:                                  # état de chaque opération À LA DATE (rejoué depuis l'historique), comme les listes
+        etats = etats_operations(institution, date_ref)
+        lignes = list(ops.values('id', 'date_echeance', 'is_deleted'))
+        a = lambda o, e: etats.get(o['id']) == e
+        chiffres = {
+            'planified': len(lignes),
+            'declared': sum(1 for o in lignes if a(o, '1')),
+            'valited': sum(1 for o in lignes if a(o, '2') and not o['is_deleted']),
+            'urgent': sum(1 for o in lignes if a(o, '0') and o['date_echeance'] and o['date_echeance'] < date_ref),
+            'archive': sum(1 for o in lignes if a(o, '2') and o['is_deleted']),
+        }
     chiffres['operations_delay'] = chiffres['urgent']
     if periode is None and date_obs is None:
         chiffres['avancement_index'] = institution.process_valid or Decimal('0')
@@ -19979,6 +20243,8 @@ def saisir_realise(request, id):
     with db_transaction.atomic():
         jalon.save()
         _journal(jalon, personnel, CommentaireJalon.SOUMISSION, commentaire, jalon.taux_realise)
+        historiser(jalon.operation, 'jalon_declare', personnel, commentaire or f"Jalon « {_nom_jalon(jalon)} » déclaré",
+                   jalon=jalon, taux_declare=jalon.taux_realise)
         propager_avancement(jalon.operation)              # opération → tâche → niveaux → Institution.process
         _notifier([jalon.operation.accountable], f"⏳ Jalon à valider : « {jalon.operation.nom} »", [
             f"{getattr(personnel, 'nom', None) or 'Un responsable'} a déclaré {jalon.taux_realise.normalize():f} % "
@@ -20023,6 +20289,9 @@ def valider_jalon(request, id):
     jalon.date_validation = timezone.now()
     with db_transaction.atomic():
         jalon.save(update_fields=['statut_validation', 'motif_rejet', 'valide_par', 'date_validation', 'modifie_le'])
+        historiser(jalon.operation, 'jalon_valide' if valide else 'jalon_rejete', personnel,
+                   (commentaire if valide else motif) or f"Jalon « {_nom_jalon(jalon)} »", jalon=jalon,
+                   taux_valide=jalon.taux_realise if valide else None, taux_declare=jalon.taux_realise)
         if valide:
             _journal(jalon, personnel, CommentaireJalon.VALIDATION, commentaire, jalon.taux_realise)
             propager_avancement(jalon.operation, valide=True)   # → resultat_niveau_execution_valide, Institution.process_valid

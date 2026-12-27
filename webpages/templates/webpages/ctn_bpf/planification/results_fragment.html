@@ -56,18 +56,36 @@
         </div>
       </div>
 
-      <!-- Zone Flux de données (Transactions) -->
+      <!-- Zone Jalons de l'opération (remplace les anciennes transactions) -->
+      {% now "Y-m-d" as auj %}
       <div class="p-5 bg-gray-50/60 border-b border-gray-100">
         <div class="flex flex-wrap gap-2">
-          {% for trans in transaction %}
-            {% if trans.operation_id == operation.id %}
-            <div class="inline-flex items-center gap-2 bg-white border border-gray-200/70 px-3.5 py-1.5 rounded-full text-xs shadow-2xs">
-              <i class="bx bx-pulse text-indigo-500"></i>
-              <strong class="font-bold text-gray-900">{{ trans.valeur }}%</strong>
+          {% for j in jalons %}
+            {% if j.operation_id == operation.id %}
+            <a href="/detail-gantt/{{ operation.id }}/" title="{% if j.nom %}{{ j.nom }} · {% endif %}prévu {{ j.taux_planifiee|floatformat:'-2' }} % au {{ j.date_delais|date:'d/m/Y' }}{% if j.motif_rejet %} · rejeté : {{ j.motif_rejet }}{% endif %}"
+               class="inline-flex items-center gap-2 bg-white border px-3.5 py-1.5 rounded-full text-xs shadow-2xs
+                      {% if j.taux_realise is not None and j.statut_validation == 'valide' %}border-emerald-200
+                      {% elif j.taux_realise is not None and j.statut_validation == 'rejete' %}border-rose-200
+                      {% elif j.taux_realise is not None %}border-amber-200
+                      {% elif j.date_delais|date:'Y-m-d' < auj %}border-orange-300
+                      {% else %}border-gray-200/70{% endif %}">
+              {% if j.taux_realise is None %}
+                {% if j.date_delais|date:'Y-m-d' < auj %}<i class="bx bx-time-five text-orange-500"></i>{% else %}<i class="bx bx-flag text-gray-400"></i>{% endif %}
+                <strong class="font-bold text-gray-900">{{ j.taux_planifiee|floatformat:"-2" }}%</strong>
+                <span class="text-gray-400">prévu</span>
+              {% else %}
+                {% if j.statut_validation == 'valide' %}<i class="bx bx-check-circle text-emerald-500"></i>
+                {% elif j.statut_validation == 'rejete' %}<i class="bx bx-x-circle text-rose-500"></i>
+                {% else %}<i class="bx bx-lock-alt text-amber-500"></i>{% endif %}
+                <strong class="font-bold text-gray-900">{{ j.taux_realise|floatformat:"-2" }}%</strong>
+                <span class="text-gray-400">/ {{ j.taux_planifiee|floatformat:"-2" }}</span>
+              {% endif %}
               <span class="text-gray-300">|</span>
-              <span class="text-gray-500">{{ trans.date_enregistrement }}</span>
-            </div>
+              <span class="text-gray-500">{{ j.date_delais|date:"d M Y" }}</span>
+            </a>
             {% endif %}
+          {% empty %}
+            <span class="text-xs text-gray-400">Aucun jalon planifié.</span>
           {% endfor %}
         </div>
       </div>
