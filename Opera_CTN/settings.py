@@ -218,7 +218,7 @@ REFERENCEMENT = {
 }
 
 # ------------------------------------------------------------------ e-mail
-← corrigé : le mot de passe était écrit en clair ici (et donc sur GitHub).
+#← corrigé : le mot de passe était écrit en clair ici (et donc sur GitHub).
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '465'))
