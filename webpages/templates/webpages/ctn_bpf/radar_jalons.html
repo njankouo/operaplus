@@ -1,0 +1,215 @@
+<!-- ===================== RADAR DES JALONS (accueil) =====================
+     À placer dans templates/partials/radar_jalons.html ; inclus dans index.html par :
+         {% include './partials/radar_jalons.html' %}
+     Données : GET /api/jalons/synthese/ (vue jalons_synthese) — chiffres de l'institution, 14 prochains jours,
+     et les alertes qui demandent une action à l'utilisateur connecté. -->
+<section class="rj" id="rjRadar" aria-labelledby="rjTitre">
+    <div class="rj-pilote">
+        <header class="rj-tete">
+            <div>
+                <h3 id="rjTitre">Radar des jalons</h3>
+                <p id="rjSous">Chargement…</p>
+            </div>
+            <a class="rj-lien" href="/details-retard/">Tous les retards <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        </header>
+
+        <div class="rj-coeur">
+            <div class="rj-jauge" role="img" id="rjJauge" aria-label="Part des jalons tenus">
+                <svg viewBox="0 0 220 128" aria-hidden="true">
+                    <path class="rj-arc-fond" d="M 18 118 A 92 92 0 0 1 202 118"/>
+                    <path class="rj-arc-val" id="rjArc" d="M 18 118 A 92 92 0 0 1 202 118" pathLength="100" stroke-dasharray="0 100"/>
+                    <g class="rj-graduations">
+                        <line x1="18" y1="118" x2="30" y2="118"/><line x1="110" y1="26" x2="110" y2="38"/><line x1="202" y1="118" x2="190" y2="118"/>
+                    </g>
+                </svg>
+                <div class="rj-jauge-txt"><b id="rjTaux">–</b><span>des jalons échus sont tenus</span><small id="rjTenus"></small></div>
+            </div>
+
+            <div class="rj-compteurs">
+                <a href="/details-retard/" class="rj-c is-retard"><b data-k="en_retard">–</b><span>en retard</span><small>sans avancement saisi</small></a>
+                <a href="/jalons-a-valider/" class="rj-c is-valider"><b data-k="a_valider">–</b><span>à valider</span><small>réalisés déclarés</small></a>
+                <a href="/alert_notifs/0/0/" class="rj-c is-corriger"><b data-k="a_corriger">–</b><span>à corriger</span><small>réalisés rejetés</small></a>
+                <a href="/planification/" class="rj-c is-semaine"><b data-k="semaine">–</b><span>cette semaine</span><small>échéances à 7 jours</small></a>
+            </div>
+        </div>
+
+        <div class="rj-pouls">
+            <div class="rj-pouls-tete"><span>Les 14 prochains jours</span><span id="rjPoulsTotal"></span></div>
+            <ol class="rj-jours" id="rjJours" aria-label="Jalons à échéance sur les 14 prochains jours"></ol>
+        </div>
+    </div>
+
+    <div class="rj-alertes">
+        <header class="rj-alertes-tete">
+            <h3>Mes alertes</h3>
+            <span class="rj-nb" id="rjNbAlertes" hidden></span>
+        </header>
+        <ol class="rj-liste" id="rjListe" aria-live="polite">
+            <li class="rj-squelette"></li><li class="rj-squelette"></li><li class="rj-squelette"></li>
+        </ol>
+    </div>
+</section>
+
+<style>
+    .rj { --rj-dom: var(--nav-bg-color, #123A37); --rj-retard: var(--sbx-danger, #E35A33); --rj-valider: #4F7BE8; --rj-corriger: var(--sbx-warn, #E48B0C);
+          --rj-ok: var(--sbx-ok, #2A8A7D); --rj-ink: #0f1f1d; --rj-mute: #5d6b69; --rj-line: #e3e8e7;
+          display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; margin: 18px 0; }
+    .rj [hidden] { display: none !important; }
+
+    /* ---- panneau de pilotage (sombre) ---- */
+    .rj-pilote { position: relative; overflow: hidden; padding: 22px 24px 20px; border-radius: 26px; color: #fff; background: var(--rj-dom);
+                 box-shadow: 0 30px 60px -38px rgba(10,30,28,.8); }
+    .rj-pilote::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07;
+                         background-image: repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 44px), repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 44px); }
+    .rj-tete { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .rj-tete h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+    .rj-tete p { margin: 3px 0 0; font-size: 12px; color: rgba(255,255,255,.62); }
+    .rj-lien { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+               color: #fff; text-decoration: none; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16); }
+    .rj-lien:hover { background: rgba(255,255,255,.18); }
+
+    .rj-coeur { position: relative; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 22px; align-items: center; margin-top: 14px; }
+    .rj-jauge { position: relative; width: 230px; }
+    .rj-jauge svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .rj-arc-fond, .rj-arc-val { fill: none; stroke-width: 16; stroke-linecap: round; }
+    .rj-arc-fond { stroke: rgba(255,255,255,.12); }
+    .rj-arc-val { stroke: var(--rj-ton, #fff); transition: stroke-dasharray 1.2s cubic-bezier(.2,.8,.2,1); }
+    .rj-graduations line { stroke: rgba(255,255,255,.35); stroke-width: 2; }
+    .rj-jauge-txt { position: absolute; left: 0; right: 0; bottom: -6px; text-align: center; }
+    .rj-jauge-txt b { display: block; font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .rj-jauge-txt b small { display: inline; font-size: 17px; opacity: .7; margin: 0 0 0 2px; color: #fff; }
+    .rj-jauge-txt span { display: block; margin-top: 4px; font-size: 11.5px; color: rgba(255,255,255,.7); }
+    .rj-jauge-txt > small { display: block; margin-top: 2px; font-size: 11px; color: rgba(255,255,255,.5); }
+
+    .rj-compteurs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .rj-c { position: relative; display: block; padding: 12px 14px 12px 16px; border-radius: 16px; text-decoration: none; color: #fff;
+            background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); transition: background .2s, transform .2s; }
+    .rj-c::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--c); }
+    .rj-c:hover { background: rgba(255,255,255,.13); transform: translateY(-1px); }
+    .rj-c:focus-visible { outline: 3px solid rgba(255,255,255,.5); outline-offset: 2px; }
+    .rj-c b { display: block; font-size: 28px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .rj-c span { display: block; margin-top: 4px; font-size: 13px; font-weight: 700; }
+    .rj-c small { display: block; margin-top: 1px; font-size: 11px; color: rgba(255,255,255,.55); }
+    .rj-c.is-retard { --c: var(--rj-retard); } .rj-c.is-valider { --c: var(--rj-valider); } .rj-c.is-corriger { --c: var(--rj-corriger); } .rj-c.is-semaine { --c: #fff; }
+    .rj-c.is-alerte b { color: #ffb4a6; }
+
+    /* pouls des 14 prochains jours */
+    .rj-pouls { position: relative; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.12); }
+    .rj-pouls-tete { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: rgba(255,255,255,.7); margin-bottom: 8px; }
+    .rj-jours { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 5px; align-items: end; }
+    .rj-j { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: default; }
+    .rj-j-barre { position: relative; width: 100%; height: 54px; border-radius: 8px; background: rgba(255,255,255,.06); display: flex; align-items: flex-end; overflow: hidden; }
+    .rj-j-barre i { display: block; width: 100%; border-radius: 8px; background: rgba(255,255,255,.3); transform-origin: bottom; animation: rjMonte .7s cubic-bezier(.2,.8,.2,1) both; }
+    .rj-j.is-vide .rj-j-barre i { background: transparent; }
+    .rj-j-nb { position: absolute; left: 0; right: 0; top: 5px; text-align: center; font-size: 12px; font-weight: 800; color: #fff; }
+    .rj-j.is-vide .rj-j-nb { display: none; }
+    .rj-j-jour { font-size: 10px; line-height: 1.15; text-align: center; color: rgba(255,255,255,.6); font-variant-numeric: tabular-nums; }
+    .rj-j-jour b { display: block; font-size: 12px; color: #fff; }
+    .rj-j.is-we .rj-j-jour { opacity: .55; }
+    .rj-j.is-auj .rj-j-barre { box-shadow: 0 0 0 2px #fff; }
+    .rj-j.is-max .rj-j-barre i { background: var(--rj-ton, rgba(255,255,255,.6)); }
+    .rj-j.is-max .rj-j-nb { color: var(--rj-dom); }
+    .rj-j.is-auj .rj-j-jour b::after { content: " ·"; color: var(--rj-corriger); }
+    @keyframes rjMonte { from { transform: scaleY(0); } }
+
+    /* ---- alertes ---- */
+    .rj-alertes { display: flex; flex-direction: column; padding: 20px 20px 14px; border-radius: 26px; background: #fff; border: 1px solid var(--rj-line);
+                  box-shadow: 0 18px 40px -32px rgba(15,31,29,.35); min-height: 100%; }
+    .rj-alertes-tete { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .rj-alertes-tete h3 { margin: 0; font-size: 17px; font-weight: 800; color: var(--rj-ink); }
+    .rj-nb { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 800;
+             color: #fff; background: var(--rj-retard); }
+    .rj-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 380px; }
+    .rj-a { --c: var(--rj-mute); display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px;
+            border-radius: 16px; background: color-mix(in srgb, var(--c) 6%, #fff); border: 1px solid color-mix(in srgb, var(--c) 18%, #fff); }
+    .rj-a.is-retard { --c: var(--rj-retard); } .rj-a.is-rejete { --c: var(--rj-corriger); } .rj-a.is-a_valider { --c: var(--rj-valider); } .rj-a.is-bientot { --c: var(--rj-ok); }
+    .rj-a-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 14px; color: #fff; background: var(--c); }
+    .rj-a-txt { min-width: 0; }
+    .rj-a-op { display: block; font-size: 11px; font-weight: 700; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-jalon { display: block; font-size: 13.5px; font-weight: 800; color: var(--rj-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-detail { display: block; font-size: 12px; color: var(--rj-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-btn { padding: 7px 12px; border-radius: 11px; font-size: 12px; font-weight: 800; text-decoration: none; color: #fff; background: var(--c); white-space: nowrap; }
+    .rj-a-btn:hover { filter: brightness(1.08); }
+    .rj-a-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--c) 40%, transparent); outline-offset: 2px; }
+    .rj-vide { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; flex: 1; padding: 30px 10px; text-align: center; color: var(--rj-mute); font-size: 13px; }
+    .rj-vide i { font-size: 26px; color: var(--rj-ok); } .rj-vide b { color: var(--rj-ink); font-size: 15px; }
+    .rj-squelette { height: 58px; border-radius: 16px; background: linear-gradient(90deg, #f1f4f3 25%, #f8faf9 50%, #f1f4f3 75%); background-size: 200% 100%; animation: rjOnde 1.3s linear infinite; }
+    @keyframes rjOnde { to { background-position: -200% 0; } }
+
+    @media (max-width: 1180px) { .rj { grid-template-columns: 1fr; } .rj-liste { max-height: none; } }
+    @media (max-width: 640px) {
+        .rj-pilote { padding: 18px 16px; } .rj-coeur { grid-template-columns: 1fr; justify-items: center; } .rj-compteurs { width: 100%; }
+        .rj-jours { gap: 3px; } .rj-j-barre { height: 42px; } .rj-j-jour { font-size: 9px; } .rj-j-jour b { font-size: 10.5px; }
+        .rj-a { grid-template-columns: 30px minmax(0, 1fr); } .rj-a-btn { grid-column: 2; justify-self: start; }
+    }
+    @media (prefers-reduced-motion: reduce) { .rj-arc-val, .rj-j-barre i, .rj-squelette, .rj-c { animation: none !important; transition: none !important; } }
+    html.sbx-dark .rj-alertes { background: #181c25; border-color: rgba(255,255,255,.08); }
+    html.sbx-dark .rj-alertes-tete h3, html.sbx-dark .rj-a-jalon { color: #f1f5f9; }
+    html.sbx-dark .rj-a { background: rgba(255,255,255,.04); }
+</style>
+
+<script>
+(function () {
+    var radar = document.getElementById('rjRadar'); if (!radar || radar.dataset.ok) return; radar.dataset.ok = '1';
+    var $ = function (id) { return document.getElementById(id); };
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var fr = function (x) { return (Math.round(x * 10) / 10).toLocaleString('fr-FR'); };
+    var ICONES = { retard: 'fa-triangle-exclamation', rejete: 'fa-rotate-left', a_valider: 'fa-circle-check', bientot: 'fa-hourglass-half' };
+    var JOURS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+
+    function dessiner(d) {
+        var s = d.stats;
+        $('rjSous').textContent = s.total ? s.total + ' jalon' + (s.total > 1 ? 's' : '') + ' actif' + (s.total > 1 ? 's' : '') + ' · ' + s.echus + ' échu' + (s.echus > 1 ? 's' : '')
+                                          : 'Aucun jalon planifié pour l\u2019instant';
+
+        /* jauge : part des jalons échus tenus (réalisé validé ≥ prévu) */
+        var t = s.taux_tenus, arc = $('rjArc');
+        if (t === null || t === undefined) {
+            $('rjTaux').textContent = '–'; $('rjTenus').textContent = 'aucun jalon échu';
+        } else {
+            $('rjTaux').innerHTML = fr(t) + '<small>%</small>';
+            $('rjTenus').textContent = s.tenus + ' sur ' + s.echus;
+            radar.style.setProperty('--rj-ton', t >= 80 ? '#7ee2b8' : t >= 50 ? '#ffd27a' : '#ff9d8a');
+            requestAnimationFrame(function () { requestAnimationFrame(function () { arc.setAttribute('stroke-dasharray', Math.max(0.5, t) + ' 100'); }); });
+            $('rjJauge').setAttribute('aria-label', fr(t) + ' % des jalons échus sont tenus (' + s.tenus + ' sur ' + s.echus + ')');
+        }
+
+        /* compteurs */
+        radar.querySelectorAll('.rj-c b[data-k]').forEach(function (b) {
+            var v = s[b.dataset.k] || 0; b.textContent = v.toLocaleString('fr-FR');
+            b.parentNode.classList.toggle('is-alerte', v > 0 && (b.dataset.k === 'en_retard' || b.dataset.k === 'a_corriger'));
+        });
+
+        /* pouls des 14 jours */
+        var max = Math.max.apply(null, d.agenda.map(function (j) { return j.nb; }).concat([1])), total = 0;
+        $('rjJours').innerHTML = d.agenda.map(function (j, i) {
+            var dt = new Date(j.date + 'T00:00:00'), we = dt.getDay() === 0 || dt.getDay() === 6, h = j.nb ? Math.max(18, Math.round(j.nb * 100 / max)) : 0;
+            total += j.nb;
+            var titre = dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) + ' : ' +
+                        (j.nb ? j.nb + ' jalon' + (j.nb > 1 ? 's' : '') + '\n' + j.jalons.join('\n') + (j.nb > j.jalons.length ? '\n…' : '') : 'aucun jalon');
+            return '<li class="rj-j' + (j.nb ? '' : ' is-vide') + (j.nb && j.nb === max ? ' is-max' : '') + (we ? ' is-we' : '') + (i === 0 ? ' is-auj' : '') + '" title="' + esc(titre) + '" tabindex="0" aria-label="' + esc(titre.replace(/\n/g, ', ')) + '">' +
+                   '<span class="rj-j-barre"><i style="height:' + h + '%; animation-delay:' + (i * 35) + 'ms"></i><span class="rj-j-nb">' + j.nb + '</span></span>' +
+                   '<span class="rj-j-jour">' + (i === 0 ? 'Auj.' : JOURS[dt.getDay()]) + '<b>' + dt.getDate() + '</b></span></li>';
+        }).join('');
+        $('rjPoulsTotal').textContent = total ? total + ' échéance' + (total > 1 ? 's' : '') : 'aucune échéance';
+
+        /* alertes */
+        var nb = d.nb_alertes || 0, badge = $('rjNbAlertes');
+        badge.hidden = !nb; badge.textContent = nb > 8 ? '8+' : nb;
+        $('rjListe').innerHTML = d.alertes.length ? d.alertes.map(function (a) {
+            return '<li class="rj-a is-' + esc(a.type) + '"><span class="rj-a-ic" aria-hidden="true"><i class="fa-solid ' + (ICONES[a.type] || 'fa-flag') + '"></i></span>' +
+                   '<span class="rj-a-txt"><span class="rj-a-op">' + esc(a.operation) + '</span><span class="rj-a-jalon">' + esc(a.jalon) + '</span>' +
+                   '<span class="rj-a-detail" title="' + esc(a.texte) + '">' + esc(a.texte) + '</span></span>' +
+                   '<a class="rj-a-btn" href="' + esc(a.lien) + '">' + esc(a.action) + '</a></li>';
+        }).join('') : '<li class="rj-vide"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><b>Rien à signaler</b><span>Aucun jalon ne demande votre action aujourd\u2019hui.</span></li>';
+    }
+
+    fetch('/api/jalons/synthese/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+        .then(function (d) { if (d && d.ok) dessiner(d); else throw 0; })
+        .catch(function () {
+            $('rjSous').textContent = 'Données indisponibles pour le moment.';
+            $('rjListe').innerHTML = '<li class="rj-vide"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true" style="color:#94a3b8"></i><b>Impossible de charger les alertes</b><span>Rechargez la page dans un instant.</span></li>';
+        });
+})();
+</script>

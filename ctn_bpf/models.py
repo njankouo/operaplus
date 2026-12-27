@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 # from auditlog.registry import auditlog
 from django.urls import reverse
 from django.utils.text import slugify
-
+from django.core.validators import MaxValueValidator, MinValueValidator
 class Owner(models.Model):
     m_user = models.OneToOneField(User,blank=True,null=True,on_delete = models.SET_NULL)
     m_code = models.CharField(max_length=128,blank=True,null=True)
@@ -2412,15 +2412,29 @@ class Operation(models.Model):#PROTECT
     categorie=models.ForeignKey(CategorieOperation,null=True,on_delete = models.SET_NULL)
     parent = models.ForeignKey('self',on_delete = models.SET_NULL,null=True,related_name='children')
 
+
+
+
+    niveau_execution = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+
+    resultat_niveau_execution = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+
+    resultat_niveau_execution_valide = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+
+    niveau_execution_valide = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+
+
     ponderation = models.IntegerField(null=True)
 
-    niveau_execution = models.IntegerField(default=0)
+    date_validation = models.DateTimeField(null=True, blank=True, verbose_name="date de validation")
+ 
 
-    resultat_niveau_execution = models.IntegerField(default=0)
+  
 
-    resultat_niveau_execution_valide = models.IntegerField(default=0)
 
-    niveau_execution_valide = models.IntegerField(default=0)
+ 
+
+
 
     nombre_jour = models.IntegerField(null=True)
 
@@ -3704,22 +3718,6 @@ class DataSetOperation(models.Model):
     )
      
 
-class DataSetTransaction(models.Model):
-    transaction = models.ForeignKey(IndicateurValeur, on_delete=models.CASCADE, null=True)
-    dataset = models.ForeignKey(DataSet, on_delete=models.CASCADE, null=True)
-    count_write = models.IntegerField(default=0)
-    statut = models.CharField(
-        max_length=20,
-        choices=StatutDataSet.choices,
-        default=StatutDataSet.BROUILLON,
-
-    )
-    date_creation = models.DateTimeField(null=True)
-    soumis = models.BooleanField(default=False)
-    valide = models.BooleanField(default=False)
-    date_soumission = models.DateTimeField(null=True)
-
-
 
 
 
@@ -3937,3 +3935,102 @@ class JournalModification(models.Model):
 
     def __str__(self):
         return f"{self.date:%d/%m/%Y %H:%M} — {self.nom_utilisateur} — {self.get_action_display()} {self.modele} #{self.objet_id}"
+
+
+
+
+
+
+POURCENT = [MinValueValidator(0), MaxValueValidator(100)]
+
+class JalonOperation(models.Model):
+    # ---- champs existants (noms conservés) ----
+    operation = models.ForeignKey(Operation, on_delete=models.SET_NULL, null=True)
+    taux_planifiee = models.DecimalField(max_digits=5, decimal_places=2, null=True, validators=POURCENT)  # était IntegerField
+    date_delais = models.DateField(null=True)
+    institution = models.ForeignKey(Institution, on_delete=models.SET_NULL, null=True)
+    personnel = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True)
+    nom = models.CharField(max_length=255, null=True)
+
+    # ---- 1. ordre et version du plan (garder le plan initial) ----
+    ordre = models.PositiveSmallIntegerField(default=1)            # 1er, 2e, 3e jalon…
+    version_plan = models.PositiveSmallIntegerField(default=1)     # 1 = plan initial, 2 = 1re révision…
+    actif = models.BooleanField(default=True)                      # False = jalon remplacé par une révision
+
+    # ---- 2. réalisé saisi par le responsable (R) ----
+    taux_realise = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, validators=POURCENT)
+    date_constat = models.DateField(null=True, blank=True)         # date à laquelle on a mesuré l'avancement
+    commentaire = models.TextField(blank=True, default='')
+    justificatif = models.FileField(upload_to='jalons/%Y/%m/', null=True, blank=True)
+    saisi_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='jalons_saisis')
+    date_saisie = models.DateTimeField(null=True, blank=True)
+
+    # ---- 3. validation par l'approbateur (A) ----
+    EN_ATTENTE, VALIDE, REJETE = 'en_attente', 'valide', 'rejete'
+    VALIDATION = [(EN_ATTENTE, 'En attente de validation'), (VALIDE, 'Validé'), (REJETE, 'Rejeté')]
+    statut_validation = models.CharField(max_length=12, choices=VALIDATION, default=EN_ATTENTE)
+    valide_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='jalons_valides')
+    date_validation = models.DateTimeField(null=True, blank=True)
+    motif_rejet = models.TextField(blank=True, default='')
+
+    # ---- 4. alertes déjà envoyées (pour ne jamais les envoyer deux fois) ----
+    rappel_envoye_le = models.DateTimeField(null=True, blank=True)   # rappel 3 jours avant
+    alerte_envoyee_le = models.DateTimeField(null=True, blank=True)  # jalon dépassé sans saisie
+
+    cree_le = models.DateTimeField(auto_now_add=True, null=True)
+    modifie_le = models.DateTimeField(auto_now=True, null=True)
+
+    class Meta:
+        ordering = ['operation', 'version_plan', 'ordre']
+        indexes = [models.Index(fields=['operation', 'actif', 'date_delais']),
+                   models.Index(fields=['institution', 'date_delais'])]
+
+    @property
+    def est_valide(self):
+        return self.statut_validation == self.VALIDE and self.taux_realise is not None
+
+    @property
+    def ecart(self):
+        """Réalisé moins planifié, en points ; None tant que le réalisé n'est pas validé."""
+        if not self.est_valide or self.taux_planifiee is None:
+            return None
+        return self.taux_realise - self.taux_planifiee
+
+
+
+
+class DataSetJalon(models.Model):
+    jalon = models.ForeignKey(JalonOperation, on_delete=models.SET_NULL, null=True)
+    dataset = models.ForeignKey(DataSet, on_delete=models.SET_NULL, null=True)
+    count_write = models.IntegerField(default=0)
+    statut = models.CharField(
+        max_length=20,
+        choices=StatutDataSet.choices,
+        default=StatutDataSet.BROUILLON,
+
+    )
+    date_creation = models.DateTimeField(null=True)
+    soumis = models.BooleanField(default=False)
+    valide = models.BooleanField(default=False)
+    date_soumission = models.DateTimeField(null=True)
+
+
+
+class CommentaireJalon(models.Model):
+    SOUMISSION, VALIDATION, REJET, COMMENTAIRE = 'soumission', 'validation', 'rejet', 'commentaire'
+    NATURES = [(SOUMISSION, 'Déclaration du réalisé'), (VALIDATION, 'Validation'), (REJET, 'Rejet'), (COMMENTAIRE, 'Commentaire')]
+
+    jalon = models.ForeignKey(JalonOperation, on_delete=models.CASCADE, related_name='commentaires')
+    auteur = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='commentaires_jalons')
+    nature = models.CharField(max_length=12, choices=NATURES, default=COMMENTAIRE)
+    texte = models.TextField(blank=True, default='')
+    taux = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)   # taux déclaré au moment de l'échange
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['cree_le', 'id']
+        indexes = [models.Index(fields=['jalon', 'cree_le'])]
+        verbose_name = "échange sur un jalon"
+
+    def __str__(self):
+        return f"{self.get_nature_display()} · {self.jalon_id}"

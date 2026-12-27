@@ -1,0 +1,105 @@
+{% extends './index.html' %}
+{% block main %}
+<!-- Jalons en retard : jalons dépassés sans réalisé saisi. Vue : DetailRetard · relance → relancer_jalon -->
+<div class="max-w-6xl mx-auto py-6 px-4 sm:px-6 lg:px-8 jr">
+
+    <header class="jr-tete">
+        <div>
+            <p class="jr-fil"><a href="/">Accueil</a> <i class="fas fa-chevron-right"></i> Suivi des jalons</p>
+            <h1>Jalons en retard</h1>
+            <p class="jr-sous">Date dépassée et aucun avancement saisi : relancez le responsable ou ouvrez l'opération.</p>
+        </div>
+        <div class="jr-compte"><b>{{ nb_jalons }}</b><span>jalon{{ nb_jalons|pluralize }} en retard</span></div>
+    </header>
+
+    {% if jalons %}
+    <ol class="jr-liste">
+        {% for j in jalons %}
+        <li class="jr-ligne{% if j.jours_de_retard > 14 %} is-grave{% endif %}">
+            <span class="jr-jours"><b>{{ j.jours_de_retard }}</b> j</span>
+            <div class="jr-quoi">
+                <a class="jr-op" href="/detail-gantt/{{ j.operation_id }}/">{{ j.operation.nom }}</a>
+                <b class="jr-jalon">{{ j.nom|default:"Jalon sans nom" }}</b>
+                <span class="jr-meta"><i class="far fa-calendar"></i> Prévu le {{ j.date_delais|date:"d/m/Y" }} à {{ j.taux_planifiee|floatformat:"-1" }} %
+                    {% if j.responsable %} · <i class="far fa-user"></i> {{ j.responsable.prenom }} {{ j.responsable.nom }}{% endif %}
+                    {% if j.alerte_envoyee_le %} · dernière relance le {{ j.alerte_envoyee_le|date:"d/m/Y" }}{% endif %}</span>
+            </div>
+            <div class="jr-actions">
+                <a class="jr-btn jr-voir" href="/detail-gantt/{{ j.operation_id }}/#plan-jalons">Ouvrir</a>
+                {% if j.responsable.mail %}
+                <details class="jr-relance">
+                    <summary class="jr-btn jr-plein"><i class="fas fa-bell"></i> Relancer</summary>
+                    <form method="post" action="{% url 'relancer-jalon' j.id %}">
+                        {% csrf_token %}
+                        <label for="msg{{ j.id }}">Message ajouté au mail <small>(facultatif)</small></label>
+                        <textarea id="msg{{ j.id }}" name="message" rows="3" placeholder="Ex. : merci de saisir l'avancement avant vendredi."></textarea>
+                        <button type="submit" class="jr-btn jr-plein">Envoyer la relance à {{ j.responsable.prenom|default:j.responsable.nom }}</button>
+                    </form>
+                </details>
+                {% else %}
+                <span class="jr-sans-mail">Responsable sans adresse mail</span>
+                {% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ol>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="jr-pages" aria-label="Pagination">
+        {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}"><i class="fas fa-chevron-left"></i> Précédent</a>{% endif %}
+        <span>Page {{ page_obj.number }} sur {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Suivant <i class="fas fa-chevron-right"></i></a>{% endif %}
+    </nav>
+    {% endif %}
+
+    {% else %}
+    <div class="jr-vide">
+        <i class="fas fa-circle-check"></i>
+        <b>Aucun jalon en retard</b>
+        <span>Tous les jalons passés ont un avancement saisi.</span>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+    .jr { --nav: var(--nav-bg-color, #123A37); --ink: #0f1f1d; --muted: #5d6b69; --line: #e3e8e7; --low: #E53935; --mid: #F9A825; }
+    .jr-tete { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; padding: 1.6rem 1.9rem; border-radius: 22px;
+               background: var(--nav); color: #fff; box-shadow: 0 24px 48px -30px rgba(10,30,28,.65); }
+    .jr-fil { margin: 0; font-size: .78rem; color: rgba(255,255,255,.6); } .jr-fil a { color: inherit; text-decoration: none; } .jr-fil i { font-size: .6rem; margin: 0 .3rem; }
+    .jr-tete h1 { margin: .25rem 0 0; font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+    .jr-sous { margin: .4rem 0 0; font-size: .88rem; color: rgba(255,255,255,.75); }
+    .jr-compte { text-align: right; } .jr-compte b { display: block; font-size: 3rem; font-weight: 800; line-height: 1; color: #ff8a80; font-variant-numeric: tabular-nums; }
+    .jr-compte span { font-size: .78rem; color: rgba(255,255,255,.65); }
+
+    .jr-liste { list-style: none; margin: 1.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
+    .jr-ligne { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr) auto; gap: 1.1rem; align-items: center; padding: 1rem 1.2rem;
+                background: #fff; border: 1px solid var(--line); border-radius: 18px; }
+    .jr-jours { display: grid; place-items: center; width: 4.2rem; height: 4.2rem; border-radius: 16px; background: #fff4dc; color: #8a5a00; font-size: .78rem; font-weight: 700; text-align: center; line-height: 1.1; }
+    .jr-jours b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+    .jr-ligne.is-grave .jr-jours { background: #fdeceb; color: #c62828; }
+    .jr-op { font-size: .78rem; font-weight: 700; color: var(--nav); text-decoration: none; } .jr-op:hover { text-decoration: underline; }
+    .jr-jalon { display: block; margin-top: .15rem; font-size: 1rem; color: var(--ink); }
+    .jr-meta { display: block; margin-top: .25rem; font-size: .76rem; color: var(--muted); }
+    .jr-actions { display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+    .jr-btn { display: inline-flex; align-items: center; gap: .45rem; padding: .6rem 1rem; border-radius: 12px; border: 1px solid var(--line); font-size: .82rem; font-weight: 700;
+              cursor: pointer; list-style: none; text-decoration: none; }
+    .jr-btn::-webkit-details-marker { display: none; }
+    .jr-voir { background: #fff; color: var(--ink); } .jr-voir:hover { border-color: var(--nav); }
+    .jr-plein { background: var(--nav); border-color: var(--nav); color: #fff; } .jr-plein:hover { filter: brightness(1.12); }
+    .jr-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--nav) 35%, transparent); outline-offset: 2px; }
+    .jr-relance { position: relative; }
+    .jr-relance form { position: absolute; right: 0; top: calc(100% + .5rem); z-index: 5; width: 19rem; padding: .9rem; border-radius: 16px; background: #fff;
+                       border: 1px solid var(--line); box-shadow: 0 18px 40px -20px rgba(15,31,29,.45); display: flex; flex-direction: column; gap: .4rem; }
+    .jr-relance label { font-size: .76rem; font-weight: 700; color: var(--muted); } .jr-relance small { font-weight: 500; }
+    .jr-relance textarea { border: 1px solid var(--line); border-radius: 12px; padding: .55rem .7rem; font-size: .85rem; resize: vertical; }
+    .jr-relance textarea:focus { outline: none; border-color: var(--nav); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nav) 18%, transparent); }
+    .jr-sans-mail { font-size: .76rem; color: var(--muted); padding: .6rem 0; }
+    .jr-vide { display: flex; flex-direction: column; align-items: center; gap: .35rem; margin-top: 1.5rem; padding: 3rem 1.5rem; text-align: center;
+               background: #fff; border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); font-size: .88rem; }
+    .jr-vide i { font-size: 1.8rem; color: #43A047; margin-bottom: .3rem; } .jr-vide b { color: var(--ink); font-size: 1.05rem; }
+    .jr-pages { display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1.2rem; font-size: .84rem; color: var(--muted); }
+    .jr-pages a { padding: .45rem .9rem; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; font-weight: 600; }
+    @media (max-width: 760px) { .jr-ligne { grid-template-columns: 3.6rem minmax(0, 1fr); } .jr-jours { width: 3.6rem; height: 3.6rem; }
+                                .jr-actions { grid-column: 1 / -1; justify-content: flex-start; } .jr-relance form { left: 0; right: auto; } }
+</style>
+{% endblock %}

@@ -218,7 +218,7 @@ REFERENCEMENT = {
 }
 
 # ------------------------------------------------------------------ e-mail
-# ← corrigé : le mot de passe était écrit en clair ici (et donc sur GitHub).
+← corrigé : le mot de passe était écrit en clair ici (et donc sur GitHub).
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '465'))
@@ -227,6 +227,9 @@ EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER)
 
+
+# EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+# DEFAULT_FROM_EMAIL = "noreply@example.com"
 # ------------------------------------------------------------------ clés de services externes
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 METABASE_SECRET_KEY = os.getenv('METABASE_SECRET_KEY')     # à utiliser dans views.py à la place de la clé écrite en dur

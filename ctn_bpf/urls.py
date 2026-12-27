@@ -9,6 +9,8 @@ from graphene_django.views import GraphQLView
 from rest_framework import routers
 from . import journal_modifications
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from .vue_save_jalons import save_jalons
+
 router = routers.SimpleRouter()
 
 router.register('operation', views.OperationViewSet, basename='operation')
@@ -31,7 +33,7 @@ urlpatterns = [
    path('journal/', journal_modifications.page_journal, name='journal'),
    path('accounts/', include('allauth.urls')),
    path('', include('ctn_bpf.urls-iso')),
-
+   path('save_jalons/', save_jalons, name='save_jalons'),
    path('login/', obtain_auth_token, name='login'),
    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
 
@@ -356,9 +358,7 @@ gestionnaire_url_patterns = [
 
    path('alert-supression/<int:id>/', views.alert_supression, name="alert-supression"),
 
-   path('transactions/<int:id>/', views.transactions, name='transactions'),
 
-   path('valid-transaction/', views.ValidTransaction, name='valid-transaction'),
 
    path('sans-institution/', views.sans_institution, name='sans-institution'),
 
@@ -446,7 +446,6 @@ gestionnaire_url_patterns = [
    
    path('update-planification/', views.EditPlanification, name='update-planification'),
    
-   path('update_transaction/<int:id>/', views.UpdateTransaction, name='update_transaction'),
    
    path('api/champs-par-entite/', views.champs_par_entite, name='champs_par_entite'),
    
@@ -466,7 +465,6 @@ gestionnaire_url_patterns = [
 
    path('check-orgunits/',views.check_orgunits, name='check-orgunits'),
 
-   path('supprimer-transaction/<int:id>/', views.supprimer_transaction, name='supprimer-transaction'),
    path('microplan-operations/', views.microplan_operations, name='microplan-operations'),
 
    path('final-import-data/', views.final_import_data, name='final-import-data'),
@@ -506,7 +504,6 @@ gestionnaire_url_patterns = [
 
    path('completude-collecte/<int:id>/', views.completude_collecte, name='completude_collecte'),
 
-   path('count_transaction_a_valider/', views.count_transaction_a_valider,name='count_transaction_a_valider')
    
 ]  
 ajax_urls_patterns = [
@@ -588,13 +585,11 @@ filter_urls = [
    path('grub_form/<int:id>/',views.grub_form,name='grub_form'),
    path('gantt_planification/',views.gantt_planification,name='gantt_planification'),
 
-   path('relancer_transaction/<int:transaction_id>/',views.send_mail_relance, name='send-mail'),
 
    path('count_operation_retard/', views.count_operation_retard, name='count_operation_retard'),
 
    path('retard-personnel/', views.retard_personnel, name='retard-personnel'),
 
-   path('details-retard-transaction/', views.retard_transaction_personnel, name='details-retard-transaction'),
 
    path('save_operation/', views.save_operation, name='save_operation'),
 

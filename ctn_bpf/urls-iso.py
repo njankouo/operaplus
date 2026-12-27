@@ -200,10 +200,6 @@ urlpatterns = [
 
   path('upload/entity/', views.upload_entity, name='upload-entity'),
 
-  path('transaction/<int:id>/', views.transaction, name='transaction'),
-
-  path('validation_transaction/', views.validation_transaction, name='validation_transaction'),
-
   path('search/tache/', views.search_tache, name='search-tache'),
 
   #path('edit_entities/<int:id>/', views.edit_entities, name='edit_entities'),
@@ -211,14 +207,6 @@ urlpatterns = [
   path('add_ponderation/', views.add_ponderation, name='add_ponderation'),
 
   path('validation_ponderation_operation/',views.validation_ponderation_operation, name='validation_ponderation_operation'),
-
-  path('count_transaction/', views.count_transaction, name='count_transaction'),
-
-  path('send-transaction/<int:id>/', views.send_transaction, name='send-transaction'),
-
-  path('save_transaction/',views.save_transaction, name='save_transaction'),
-
-  path('api/transactions/<int:operation_id>/', views.get_transaction_data, name='transaction-data'),
 
   path('planification/',views.planification,name='planification'),
 
@@ -233,8 +221,6 @@ urlpatterns = [
   path('structure_planification/', views.structure_planification,name='structure_planification'),
 
   path('planification_all_operations/', views.planification_all_operations, name='planification_all_operations'),
-
-  path('add_transaction/', views.add_transaction, name='add_transaction'),
 
   path('gest_dashboard_data/',views.gest_dashboard_data,name='gest_dashboard_data'),
 
@@ -285,7 +271,6 @@ urlpatterns = [
   
   path('up_to_date_entity/', views.up_to_date_entity, name='up_to_date_entity'),
   
-  path('transaction-rapport/', views.save_transaction_ajax, name='transaction-rapport'),
   path('performance_technique/', views.performance_technique, name='performance_technique'),
   path('performance-evolutive/', views.PerformanceEvolutive, name='performance_evolutive'),
   path('update-tet/', views.update_entity_performance, name='update-tet'),
@@ -301,6 +286,16 @@ urlpatterns = [
   path('filters_sous_categorie/', views.filters_sous_categorie, name='filters_sous_categorie'),
 
   path('async_tache_retard/', views.async_tache_retard, name='async_tache_retard'),
+
+  # ---- Jalons : modifier le plan, saisir le réalisé (R), valider (A), retards et relances ----
+  path('modifier-jalon/<int:id>/', views.modifier_jalon, name='modifier-jalon'),
+  path('saisir-realise/<int:id>/', views.saisir_realise, name='saisir-realise'),
+  path('valider-jalon/<int:id>/', views.valider_jalon, name='valider-jalon'),
+  path('commenter-jalon/<int:id>/', views.commenter_jalon, name='commenter-jalon'),   # fil d'échanges d'un jalon
+  path('recalculer-avancement/', views.recalculer_avancement_vue, name='recalculer-avancement'),   # bouton admin de l'accueil
+  path('jalons-a-valider/', views.jalons_a_valider, name='jalons-a-valider'),
+  path('relancer-jalon/<int:id>/', views.relancer_jalon, name='relancer-jalon'),
+  path('api/jalons/synthese/', views.jalons_synthese, name='jalons-synthese'),
 
   
 

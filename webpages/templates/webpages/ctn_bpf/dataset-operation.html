@@ -5,11 +5,11 @@
 {% block main %}
 <!-- ===================== ASSOCIER DES FORMULAIRES : refonte =====================
      Chaque formulaire coché demande « À quoi s'applique-t-il ? » : à la tâche (rempli une fois pour la tâche)
-     ou aux transactions (rempli à chaque déclaration). Champ envoyé : portee_<id du formulaire> = "tache" | "transaction".
+     ou aux jalons (rempli à chaque jalon du plan). Champ envoyé : portee_<id du formulaire> = "tache" | "jalon".
      Inchangés : l'action save-dataset-operation, operation, datasets, associated_dataset_ids,
      et vos ids / classes (selection-counter, select-all-btn, deselect-all-btn, dataset-card, dataset-checkbox).
      Facultatif côté vue : datasets_tache_ids (liste des formulaires déjà rattachés à la tâche) pour pré-cocher « Tâche »,
-     nb_transactions (nombre de transactions de l'opération), datasets_verrouilles_ids (formulaires ayant des fiches déjà remplies). -->
+     nb_jalons (nombre de jalons actifs de l'opération), datasets_verrouilles_ids (formulaires ayant des fiches déjà remplies). -->
 <style>
     .lm-af { --ok: var(--sbx-ok, #2A8A7D); --line: var(--lm-line, rgba(15,23,42,.08)); --ink: var(--lm-ink, #0b1220); --mute: var(--lm-mute, #5b6475);
              --dom: var(--lm-dom, #1e293b); --acc: var(--lm-acc, #4361ee); --ease: var(--lm-ease, ease); --tache: #4F7BE8; --trans: var(--sbx-warn, #E48B0C); }
@@ -81,6 +81,13 @@
     .lm-af-retire { display: none; padding: 0 18px 14px 72px; font-size: 12px; font-weight: 600; color: var(--trans); }
     .lm-af .dataset-card[data-verrou]:not(.lm-coche) .lm-af-retire { display: block; }
     @media (max-width: 767px) { .lm-af-retire { padding-left: 18px; } }
+    .lm-af-alerte { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; font-size: 13px; color: var(--ink);
+                    background: color-mix(in srgb, var(--trans) 9%, #fff); border: 1px solid color-mix(in srgb, var(--trans) 30%, #fff); }
+    .lm-af-alerte > i { color: var(--trans); font-size: 16px; flex-shrink: 0; }
+    .lm-af-alerte span { flex: 1; line-height: 1.45; }
+    .lm-af-alerte a { flex-shrink: 0; padding: 8px 14px; border-radius: 12px; background: var(--trans); color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .lm-af-alerte a:hover { filter: brightness(1.08); }
+    @media (max-width: 767px) { .lm-af-alerte { flex-wrap: wrap; } }
     .lm-af-rien { margin: 0; padding: 24px; text-align: center; font-size: 13px; color: var(--mute); background: #fff; border: 1px dashed var(--line); border-radius: 20px; }
 
     /* Barre d'enregistrement collée en bas */
@@ -141,9 +148,18 @@
     <div class="lm-af-portees">
         <div style="--c: var(--tache)"><span class="ic"><i class="fa-solid fa-clipboard-list"></i></span>
             <span><b>Appliqué à la tâche</b><small>Rempli une seule fois pour l'ensemble de la tâche (ex. rapport d'activité, PV de réunion).</small></span></div>
-        <div style="--c: var(--trans)"><span class="ic"><i class="fa-solid fa-arrow-right-arrow-left"></i></span>
-            <span><b>Appliqué aux transactions</b><small>Rempli à chaque transaction déclarée, comme source de la valeur (ex. fiche de collecte, registre).</small></span></div>
+        <div style="--c: var(--trans)"><span class="ic"><i class="fa-solid fa-flag"></i></span>
+            <span><b>Appliqué aux jalons</b><small>Rempli à chaque jalon du plan, comme preuve de l'avancement constaté (ex. fiche de collecte, registre).</small></span></div>
     </div>
+
+    {% if nb_jalons == 0 %}
+    <!-- Pas encore de jalons : les formulaires « Jalons » n'auraient aucune fiche à créer -->
+    <div class="lm-af-alerte" role="note">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <span><b>Cette tâche n'a pas encore de jalons.</b> Les formulaires appliqués aux jalons ne pourront pas être enregistrés tant que le plan n'existe pas.</span>
+        <a href="/detail-gantt/{{ operation.id }}/#plan-jalons">Planifier les jalons</a>
+    </div>
+    {% endif %}
 
     <form method="POST" action="{% url 'save-dataset-operation' %}" class="space-y-6" id="lmAfForm">
         {% csrf_token %}
@@ -194,7 +210,7 @@
                         <p>Ce formulaire s'applique à :</p>
                         <div class="lm-af-choix">
                             <label style="--c: var(--tache)"><input type="radio" name="portee_{{ item.id }}" value="tache" {% if item.id in datasets_tache_ids %}checked{% endif %}><span><i class="fa-solid fa-clipboard-list"></i>La tâche</span></label>
-                            <label style="--c: var(--trans)"><input type="radio" name="portee_{{ item.id }}" value="transaction" {% if not item.id in datasets_tache_ids %}checked{% endif %}><span><i class="fa-solid fa-arrow-right-arrow-left"></i>Les transactions</span></label>
+                            <label style="--c: var(--trans)"><input type="radio" name="portee_{{ item.id }}" value="jalon" {% if not item.id in datasets_tache_ids %}checked{% endif %}><span><i class="fa-solid fa-flag"></i>Les jalons</span></label>
                         </div>
                         <span class="lm-af-aide" data-aide></span>
                     </fieldset>
@@ -229,17 +245,18 @@
 
 </div>
 
-<!-- Script d'interactivité : compteur, recherche, question « tâche ou transactions » -->
+<!-- Script d'interactivité : compteur, recherche, question « tâche ou jalons » -->
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     var checkboxes = document.querySelectorAll('.dataset-checkbox');
     var counterDisplay = document.getElementById('selection-counter');
     var resume = document.getElementById('lmAfResume'), cherche = document.getElementById('lmAfCherche'), rien = document.getElementById('lmAfRien');
-    var NB_TX = parseInt('{{ nb_transactions|default:"" }}', 10);
+    var NB_JALONS = parseInt('{{ nb_jalons|default_if_none:"" }}', 10);
     var AIDE = { tache: 'Rempli une seule fois pour la tâche.',
-                 transaction: 'Rempli à chaque transaction déclarée' + (isNaN(NB_TX) ? '.' : ' : une fiche pour chacune des ' + NB_TX + ' transaction' + (NB_TX > 1 ? 's' : '') + ' existante' + (NB_TX > 1 ? 's' : '') + ', puis pour les suivantes.') };
+                 jalon: NB_JALONS === 0 ? 'Aucun jalon planifié : planifiez d\'abord les jalons de la tâche.'
+                            : 'Rempli à chaque jalon' + (isNaN(NB_JALONS) ? '.' : ' : une fiche pour chacun des ' + NB_JALONS + ' jalon' + (NB_JALONS > 1 ? 's' : '') + ' du plan, puis pour ceux ajoutés en cas de replanification.') };
     var BASCULE = 'Déjà rempli : les réponses existantes sont conservées, mais ne seront plus affichées à ce niveau.';
-    var NOM = { tache: 'Tâche', transaction: 'Transactions' };
+    var NOM = { tache: 'Tâche', jalon: 'Jalons' };
 
     function updateCounter() {
         var nb = 0, nbT = 0, nbX = 0;
@@ -251,16 +268,16 @@ document.addEventListener('DOMContentLoaded', function () {
             radios.forEach(function (r) { r.disabled = !cb.checked; r.required = cb.checked; });
             if (cb.checked) {
                 nb++; var p = choix ? choix.value : '';
-                if (p === 'tache') nbT++; else if (p === 'transaction') nbX++;
+                if (p === 'tache') nbT++; else if (p === 'jalon') nbX++;
                 etiq.hidden = !p; etiq.textContent = p ? NOM[p] : '';
                 etiq.style.setProperty('--c', p === 'tache' ? 'var(--tache)' : 'var(--trans)');
                 var aide = card.querySelector('[data-aide]'), initial = card.dataset.porteeInitiale, bascule = card.hasAttribute('data-verrou') && initial && p && p !== initial;
                 aide.textContent = bascule ? BASCULE : (p ? AIDE[p] : 'Choisissez une option.');
-                aide.classList.toggle('attention', !!bascule);
+                aide.classList.toggle('attention', !!bascule || (p === 'jalon' && NB_JALONS === 0));
             } else { etiq.hidden = true; }
         });
         counterDisplay.textContent = nb + ' formulaire' + (nb > 1 ? 's' : '') + ' sélectionné' + (nb > 1 ? 's' : '');
-        if (resume) resume.innerHTML = nb ? '<b>' + nb + '</b> sélectionné' + (nb > 1 ? 's' : '') + ' · <span class="t">' + nbT + ' à la tâche</span> · <span class="x">' + nbX + ' aux transactions</span>' : 'Aucun formulaire sélectionné';
+        if (resume) resume.innerHTML = nb ? '<b>' + nb + '</b> sélectionné' + (nb > 1 ? 's' : '') + ' · <span class="t">' + nbT + ' à la tâche</span> · <span class="x">' + nbX + ' aux jalons</span>' : 'Aucun formulaire sélectionné';
     }
     function filtrer() {
         var q = (cherche.value || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), vus = 0;

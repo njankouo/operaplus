@@ -1,0 +1,133 @@
+{% extends './index.html' %}
+{% block main %}
+<!-- Réalisés à valider : l'approbateur (A) valide ou rejette l'avancement saisi sur chaque jalon.
+     Vue : jalons_a_valider · formulaires → valider_jalon (decision = valide | rejete, motif_rejet) -->
+<div class="max-w-6xl mx-auto py-6 px-4 sm:px-6 lg:px-8 jv">
+
+    <header class="jv-tete">
+        <div>
+            <p class="jv-fil"><a href="/">Accueil</a> <i class="fas fa-chevron-right"></i> Suivi des jalons</p>
+            <h1>Réalisés à valider</h1>
+            <p class="jv-sous">L'avancement déclaré par chaque responsable ne compte qu'une fois validé.</p>
+        </div>
+        <div class="jv-compte"><b>{{ nb_jalons }}</b><span>en attente</span></div>
+    </header>
+
+    {% if jalons %}
+    <ol class="jv-liste">
+        {% for j in jalons %}
+        <li class="jv-ligne">
+            <div class="jv-quoi">
+                <a class="jv-op" href="/detail-gantt/{{ j.operation_id }}/">{{ j.operation.nom }}</a>
+                <b class="jv-jalon">{{ j.nom|default:"Jalon sans nom" }}</b>
+                <span class="jv-meta"><i class="far fa-calendar"></i> Jalon du {{ j.date_delais|date:"d/m/Y" }} · constaté le {{ j.date_constat|date:"d/m/Y" }}
+                    {% if j.saisi_par %} · saisi par {{ j.saisi_par.prenom }} {{ j.saisi_par.nom }}{% endif %}</span>
+                {% if j.commentaire %}<p class="jv-com"><i class="far fa-comment"></i> {{ j.commentaire }}</p>{% endif %}
+                {% if j.justificatif %}<a class="jv-pj" href="{{ j.justificatif.url }}" target="_blank" rel="noopener"><i class="fas fa-paperclip"></i> Justificatif</a>{% endif %}
+            </div>
+
+            <div class="jv-chiffres" aria-label="Réalisé {{ j.pct_css }} %, prévu {{ j.prevu_css }} %">
+                <div class="jv-nombres">
+                    <span><b>{{ j.taux_realise|floatformat:"-1" }} %</b> réalisé</span>
+                    <span>prévu {{ j.taux_planifiee|floatformat:"-1" }} %{% if j.ecart_prevu is not None %} · <em class="{% if j.ecart_prevu < 0 %}neg{% else %}pos{% endif %}">{% if j.ecart_prevu > 0 %}+{% endif %}{{ j.ecart_prevu|floatformat:"-1" }} pts</em>{% endif %}</span>
+                </div>
+                <div class="jv-barre"><i class="jv-barre-reel" style="width: {{ j.pct_css }}%"></i><i class="jv-barre-prevu" style="left: {{ j.prevu_css }}%"></i></div>
+            </div>
+
+            <div class="jv-actions">
+                {% if j.est_ma_saisie %}
+                    <p class="jv-moi">Votre propre saisie : un autre approbateur doit la valider.</p>
+                {% else %}
+                <form method="post" action="{% url 'valider-jalon' j.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="decision" value="valide">
+                    <input type="text" name="commentaire_validation" maxlength="2000" class="jv-com" placeholder="Commentaire (facultatif)" aria-label="Commentaire de validation">
+                    <button type="submit" class="jv-btn jv-ok"><i class="fas fa-check"></i> Valider</button>
+                </form>
+                <details class="jv-rejet">
+                    <summary class="jv-btn jv-non"><i class="fas fa-rotate-left"></i> Rejeter</summary>
+                    <form method="post" action="{% url 'valider-jalon' j.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="rejete">
+                        <label for="motif{{ j.id }}">Motif du rejet</label>
+                        <textarea id="motif{{ j.id }}" name="motif_rejet" rows="3" required placeholder="Ex. : le justificatif ne couvre pas la zone Nord."></textarea>
+                        <label for="com{{ j.id }}">Commentaire <small>(facultatif)</small></label>
+                        <textarea id="com{{ j.id }}" name="commentaire_validation" rows="2" placeholder="Conseil pour la prochaine déclaration…"></textarea>
+                        <button type="submit" class="jv-btn jv-non-plein">Confirmer le rejet</button>
+                    </form>
+                </details>
+                {% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ol>
+
+    {% if jalons.paginator.num_pages > 1 %}
+    <nav class="jv-pages" aria-label="Pagination">
+        {% if jalons.has_previous %}<a href="?page={{ jalons.previous_page_number }}"><i class="fas fa-chevron-left"></i> Précédent</a>{% endif %}
+        <span>Page {{ jalons.number }} sur {{ jalons.paginator.num_pages }}</span>
+        {% if jalons.has_next %}<a href="?page={{ jalons.next_page_number }}">Suivant <i class="fas fa-chevron-right"></i></a>{% endif %}
+    </nav>
+    {% endif %}
+
+    {% else %}
+    <div class="jv-vide">
+        <i class="fas fa-circle-check"></i>
+        <b>Rien à valider</b>
+        <span>Les nouveaux réalisés saisis sur vos opérations apparaîtront ici.</span>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+    .jv { --nav: var(--nav-bg-color, #123A37); --ink: #0f1f1d; --muted: #5d6b69; --line: #e3e8e7; --ok: #43A047; --low: #E53935; }
+    .jv-tete { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; padding: 1.6rem 1.9rem; border-radius: 22px;
+               background: var(--nav); color: #fff; box-shadow: 0 24px 48px -30px rgba(10,30,28,.65); }
+    .jv-fil { margin: 0; font-size: .78rem; color: rgba(255,255,255,.6); } .jv-fil a { color: inherit; text-decoration: none; } .jv-fil i { font-size: .6rem; margin: 0 .3rem; }
+    .jv-tete h1 { margin: .25rem 0 0; font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+    .jv-sous { margin: .4rem 0 0; font-size: .88rem; color: rgba(255,255,255,.75); }
+    .jv-compte { text-align: right; } .jv-compte b { display: block; font-size: 3rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .jv-compte span { font-size: .78rem; color: rgba(255,255,255,.65); }
+
+    .jv-liste { list-style: none; margin: 1.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .8rem; }
+    .jv-ligne { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 1fr) auto; gap: 1.2rem 1.6rem; align-items: center; padding: 1.1rem 1.3rem;
+                background: #fff; border: 1px solid var(--line); border-radius: 18px; }
+    .jv-op { font-size: .78rem; font-weight: 700; color: var(--nav); text-decoration: none; } .jv-op:hover { text-decoration: underline; }
+    .jv-jalon { display: block; margin-top: .15rem; font-size: 1rem; color: var(--ink); }
+    .jv-meta { display: block; margin-top: .25rem; font-size: .76rem; color: var(--muted); }
+    .jv-com { margin: .5rem 0 0; font-size: .82rem; color: var(--ink); } .jv-com i { color: var(--muted); margin-right: .3rem; }
+    .jv-pj { display: inline-flex; align-items: center; gap: .35rem; margin-top: .4rem; font-size: .78rem; font-weight: 700; color: var(--nav); }
+    .jv-nombres { display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; color: var(--muted); margin-bottom: .45rem; flex-wrap: wrap; }
+    .jv-nombres b { font-size: 1.15rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .jv-nombres em { font-style: normal; font-weight: 700; } .jv-nombres .neg { color: var(--low); } .jv-nombres .pos { color: #2e7d32; }
+    .jv-barre { position: relative; height: 10px; border-radius: 5px; background: #eef2f1; }
+    .jv-barre-reel { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--nav); }
+    .jv-barre-prevu { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
+    .jv-actions { display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+    .jv-btn { display: inline-flex; align-items: center; gap: .45rem; padding: .6rem 1rem; border-radius: 12px; border: 1px solid transparent; font-size: .82rem; font-weight: 700; cursor: pointer; list-style: none; }
+    .jv-btn::-webkit-details-marker { display: none; }
+    .jv-ok { background: var(--ok); color: #fff; } .jv-ok:hover { filter: brightness(1.08); }
+    .jv-non { background: #fff; color: var(--low); border-color: #f3c7c5; } .jv-non:hover { background: #fdeceb; }
+    .jv-non-plein { background: var(--low); color: #fff; margin-top: .5rem; }
+    .jv-rejet { position: relative; }
+    .jv-rejet form { position: absolute; right: 0; top: calc(100% + .5rem); z-index: 5; width: 18rem; padding: .9rem; border-radius: 16px; background: #fff;
+                     border: 1px solid var(--line); box-shadow: 0 18px 40px -20px rgba(15,31,29,.45); display: flex; flex-direction: column; gap: .35rem; }
+    .jv-rejet label { font-size: .76rem; font-weight: 700; color: var(--muted); }
+    .jv-rejet textarea { border: 1px solid var(--line); border-radius: 12px; padding: .55rem .7rem; font-size: .85rem; resize: vertical; }
+    .jv-rejet textarea:focus { outline: none; border-color: var(--low); box-shadow: 0 0 0 3px rgba(229,57,53,.15); }
+    .jv-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--nav) 35%, transparent); outline-offset: 2px; }
+    .jv-moi { margin: 0; max-width: 14rem; font-size: .78rem; color: var(--muted); text-align: right; }
+    .jv-vide { display: flex; flex-direction: column; align-items: center; gap: .35rem; margin-top: 1.5rem; padding: 3rem 1.5rem; text-align: center;
+               background: #fff; border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); font-size: .88rem; }
+    .jv-vide i { font-size: 1.8rem; color: var(--ok); margin-bottom: .3rem; } .jv-vide b { color: var(--ink); font-size: 1.05rem; }
+    .jv-pages { display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1.2rem; font-size: .84rem; color: var(--muted); }
+    .jv-pages a { padding: .45rem .9rem; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; font-weight: 600; }
+    @media (max-width: 900px) { .jv-ligne { grid-template-columns: 1fr; } .jv-actions { justify-content: flex-start; } .jv-moi { text-align: left; } .jv-rejet form { left: 0; right: auto; } }
+    .jv-com { height: 36px; min-width: 0; flex: 1; border: 1px solid #d0d5dd; border-radius: 10px; padding: 0 10px; font: inherit; font-size: 12.5px; margin-right: 6px; }
+    .jv-actions form:first-of-type { display: flex; align-items: center; }
+</style>
+<!-- ← ajout : prévient le radar des jalons des autres onglets -->
+<script>document.addEventListener('submit', function (e) {
+    if (/\/(saisir-realise|valider-jalon)\//.test(e.target.getAttribute('action') || '')) { try { localStorage.setItem('operaplus-jalons-maj', String(Date.now())); } catch (x) {} }
+}, true);</script>
+{% endblock %}

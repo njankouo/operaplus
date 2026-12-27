@@ -2053,6 +2053,263 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     </div>
 </a>
 
+
+<!-- ===== Tampon dateur (ajout) : « où » (le workspace) et « quand » (les molettes) côte à côte.
+     Molette de gauche = période, molette de droite = année. Clic sur ▲ ▼, molette de la souris ou flèches du clavier :
+     le tampon roule, puis toutes les pages se recalculent à cette date. ===== -->
+{% if periodes_json %}
+{{ periodes_json|json_script:"pdData" }}
+<div class="pd{% if vue_passee %} passe{% endif %}" id="pdTampon"{% if vue_passee %} data-actif{% endif %}
+     data-choisi="{{ periode_choisie.id|default:'' }}" data-date="{% if date_observee %}{{ date_observee|date:'j M' }}{% endif %}" data-date-an="{% if date_observee %}{{ date_observee|date:'Y' }}{% endif %}"
+     data-an-auj="{% now 'Y' %}" role="group" aria-label="Date des chiffres affichés">
+    <span class="pd-etiq" aria-hidden="true">{% if vue_passee %}Vue au{% else %}Direct{% endif %}</span>
+    <div class="pd-molette" data-m="periode" tabindex="0" role="spinbutton" aria-label="Période">
+        <button type="button" class="pd-cran" data-pas="-1" aria-label="Période précédente" tabindex="-1"><i class="fa-solid fa-caret-up"></i></button>
+        <div class="pd-fenetre"><span class="pd-v pd-av"></span><span class="pd-v pd-cur"></span><span class="pd-v pd-ap"></span></div>
+        <button type="button" class="pd-cran" data-pas="1" aria-label="Période suivante" tabindex="-1"><i class="fa-solid fa-caret-down"></i></button>
+    </div>
+    <div class="pd-molette pd-an" data-m="annee" tabindex="0" role="spinbutton" aria-label="Année">
+        <button type="button" class="pd-cran" data-pas="-1" aria-label="Année précédente" tabindex="-1"><i class="fa-solid fa-caret-up"></i></button>
+        <div class="pd-fenetre"><span class="pd-v pd-av"></span><span class="pd-v pd-cur"></span><span class="pd-v pd-ap"></span></div>
+        <button type="button" class="pd-cran" data-pas="1" aria-label="Année suivante" tabindex="-1"><i class="fa-solid fa-caret-down"></i></button>
+    </div>
+    <button type="button" class="pd-outil" data-pd-fenetre title="Ouvrir la fenêtre de choix des dates" aria-haspopup="dialog"><i class="fa-regular fa-calendar-days"></i></button>
+    {% if vue_passee %}<a class="pd-outil pd-auj" href="?periode_obs=tout" title="Revenir à aujourd'hui"><i class="fa-solid fa-location-crosshairs"></i></a>{% endif %}
+    {% if peut_recalculer %}
+    <form method="post" action="/recalculer-avancement/" class="pd-recalc">{% csrf_token %}
+        <button type="submit" class="pd-outil" title="Recalculer l'avancement enregistré de toute l'institution"><i class="fa-solid fa-rotate"></i></button>
+    </form>
+    {% endif %}
+    <span class="pd-info" id="pdInfo" role="status" aria-live="polite"></span>
+</div>
+<style>
+    .pd { --d: var(--nav-bg-color, #123A37); position: relative; display: inline-flex; align-items: center; gap: 4px; margin-left: 14px; margin-right: auto; flex: none;
+          height: 46px; padding: 3px 5px 3px 8px; border-radius: 14px; background: var(--d); box-shadow: inset 0 -2px 0 rgba(0,0,0,.25), 0 8px 18px -12px var(--d); color: #fff; }
+    .pd-etiq { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 8.5px; font-weight: 800; letter-spacing: .08em; opacity: .7; margin-right: 3px; white-space: nowrap; }
+    .pd:not(.passe) .pd-etiq::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #4ade80; margin-bottom: 4px; box-shadow: 0 0 0 2px rgba(74,222,128,.3); }
+    /* une molette : un tambour cranté dans une fenêtre */
+    .pd-molette { position: relative; display: flex; flex-direction: column; align-items: stretch; width: 76px; height: 40px; border-radius: 9px; outline: none; cursor: ns-resize;
+                  background: repeating-linear-gradient(180deg, #f6f8f7 0 3px, #e9eeec 3px 4px); box-shadow: inset 0 2px 4px rgba(0,0,0,.18), inset 0 -2px 4px rgba(0,0,0,.12); color: #0f172a; overflow: hidden; }
+    .pd-an { width: 62px; }
+    .pd-molette:focus-visible { box-shadow: inset 0 2px 4px rgba(0,0,0,.18), 0 0 0 2px #fff, 0 0 0 4px color-mix(in srgb, var(--d) 60%, #fff); }
+    .pd-fenetre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 32%, #000 68%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 32%, #000 68%, transparent 100%); }
+    .pd-v { display: block; width: 100%; text-align: center; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; font-variant-numeric: tabular-nums; }
+    .pd-cur { font-size: 13px; font-weight: 800; letter-spacing: -.01em; margin: 2px 0; }
+    .pd-av, .pd-ap { font-size: 9.5px; font-weight: 700; color: #64748b; }
+    .pd-fenetre.roule-bas { animation: pdBas .28s cubic-bezier(.3,1.4,.5,1); } .pd-fenetre.roule-haut { animation: pdHaut .28s cubic-bezier(.3,1.4,.5,1); }
+    @keyframes pdBas { from { transform: translateY(12px); } } @keyframes pdHaut { from { transform: translateY(-12px); } }
+    .pd-cran { position: absolute; left: 0; right: 0; height: 50%; z-index: 2; border: 0; background: none; color: transparent; cursor: pointer; font-size: 10px; display: flex; justify-content: flex-end; padding: 0 4px; }
+    .pd-cran[data-pas="-1"] { top: 0; align-items: flex-start; } .pd-cran[data-pas="1"] { bottom: 0; align-items: flex-end; }
+    .pd-molette:hover .pd-cran, .pd-molette:focus-visible .pd-cran { color: color-mix(in srgb, var(--d) 70%, #64748b); }
+    .pd-cran:hover { background: color-mix(in srgb, var(--d) 7%, transparent); }
+    .pd.attente .pd-molette { animation: pdAttente .9s ease-in-out infinite; }
+    @keyframes pdAttente { 50% { filter: brightness(.9); } }
+    .pd-outil { position: relative; width: 30px; height: 30px; border-radius: 9px; display: inline-grid; place-items: center; border: 0; background: rgba(255,255,255,.1); color: #fff;
+                font-size: 12px; cursor: pointer; text-decoration: none; transition: background .15s; }
+    .pd-outil:hover { background: rgba(255,255,255,.22); }
+    .pd-outil input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+    .pd-auj { background: #fff; color: var(--d); } .pd-auj:hover { background: #f1f5f9; }
+    .pd-recalc { margin: 0; display: inline-flex; } .pd-recalc button:disabled i { animation: pdTourne 1s linear infinite; }
+    @keyframes pdTourne { to { transform: rotate(360deg); } }
+    .pd-info { position: absolute; top: calc(100% + 6px); left: 10px; z-index: 61; padding: 5px 9px; border-radius: 8px; background: #0f172a; color: #fff; font-size: 11px; font-weight: 600;
+               white-space: nowrap; opacity: 0; transform: translateY(-3px); transition: opacity .15s, transform .15s; pointer-events: none; }
+    .pd-info.on { opacity: 1; transform: none; }
+    @media (max-width: 640px) { .pd { margin-left: 8px; padding-left: 4px; gap: 3px; } .pd-etiq, .pd-recalc { display: none; } .pd-molette { width: 58px; } .pd-an { width: 52px; } .pd-v { padding: 0 9px; } }
+    @media (max-width: 460px) { html:has(#pdTampon) .op-ws-txt { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .pd-fenetre.roule-bas, .pd-fenetre.roule-haut, .pd.attente .pd-molette { animation: none; } }
+</style>
+<script>
+(function () {
+    var T = document.getElementById('pdTampon'), src = document.getElementById('pdData'); if (!T || !src) return;
+    var P = JSON.parse(src.textContent || '[]'); if (!P.length) return;
+    var anAuj = +T.dataset.anAuj, choisi = +T.dataset.choisi || null, info = document.getElementById('pdInfo');
+    var annees = P.map(function (p) { return p.an; }).filter(function (a, i, t) { return a != null && t.indexOf(a) === i; }).sort();
+    /* règle : la période en cours = « aujourd'hui » ; les périodes à venir n'ont pas encore de chiffres */
+    var iCours = P.findIndex(function (p) { return p.cours; });
+    var dernier = -1; P.forEach(function (p, k) { if (!p.cours && !p.avenir) dernier = k; });   /* dernière période terminée */
+    var i = choisi ? P.findIndex(function (p) { return p.id === choisi; }) : -1;               /* -1 = aujourd'hui (ou date libre) */
+    if (i > dernier) i = -1;
+    var depart = i, minuteur = null;
+    var court = function (k) { return k < 0 || k > dernier ? '' : P[k].lib.replace(/\s*\d{4}$/, ''); };
+
+    function etiquettes() {
+        var mp = T.querySelector('[data-m=periode]'), ma = T.querySelector('[data-m=annee]');
+        var libre = i < 0 && T.dataset.date, an = i < 0 ? (libre ? +T.dataset.dateAn : anAuj) : P[i].an;
+        mp.querySelector('.pd-av').textContent = i < 0 ? (libre ? '' : court(dernier)) : court(i - 1);
+        var enCours = iCours >= 0 ? P[iCours].lib.replace(/\s*\d{4}$/, '') : 'Auj.';
+        mp.querySelector('.pd-cur').textContent = i < 0 ? (libre ? T.dataset.date : enCours) : court(i);
+        mp.querySelector('.pd-ap').textContent = i < 0 ? '' : (i === dernier ? enCours : court(i + 1));
+        var ka = annees.indexOf(an);
+        ma.querySelector('.pd-av').textContent = ka > 0 ? annees[ka - 1] : '';
+        ma.querySelector('.pd-cur').textContent = an || '';
+        ma.querySelector('.pd-ap').textContent = ka >= 0 && ka < annees.length - 1 && annees[ka + 1] <= anAuj ? annees[ka + 1] : '';
+        mp.setAttribute('aria-valuetext', i < 0 ? (libre ? 'Date libre ' + T.dataset.date : "Aujourd'hui") : P[i].lib);
+        ma.setAttribute('aria-valuetext', String(an || ''));
+        mp.title = i < 0 ? "Chiffres d'aujourd'hui · roulez vers le haut pour remonter le temps" : P[i].lib + (P[i].du ? ' · du ' + P[i].du + ' au ' + P[i].au : '');
+    }
+    function rouler(m, sens) {
+        var f = T.querySelector('[data-m=' + m + '] .pd-fenetre'); f.classList.remove('roule-bas', 'roule-haut'); void f.offsetWidth;
+        f.classList.add(sens > 0 ? 'roule-bas' : 'roule-haut');
+    }
+    function annoncer(t) { info.textContent = t; info.classList.add('on'); clearTimeout(info._t); info._t = setTimeout(function () { info.classList.remove('on'); }, 1600); }
+    function aller() {                         /* on laisse rouler, puis on recharge une seule fois */
+        clearTimeout(minuteur);
+        if (i === depart && !(i < 0 && T.dataset.date)) { T.classList.remove('attente'); return; }
+        T.classList.add('attente');
+        minuteur = setTimeout(function () { location.search = i < 0 ? '?periode_obs=tout' : '?periode_obs=' + P[i].id; }, 650);
+    }
+    function poser(n, sens, m) {
+        if (n > dernier) n = -1;
+        i = n; rouler('periode', sens); if (m === 'annee') rouler('annee', sens);
+        etiquettes(); annoncer(i < 0 ? "Aujourd'hui" : P[i].lib + (P[i].au ? ' · au ' + P[i].au : '')); aller();
+    }
+    function pasPeriode(s) {
+        if (i < 0) {                                                   /* depuis aujourd'hui */
+            if (s > 0) { annoncer("Vous êtes déjà sur aujourd'hui"); return; }
+            if (dernier < 0) { annoncer('Aucune période terminée'); return; }
+            return poser(dernier, s);
+        }
+        if (i + s < 0) { annoncer('Première période'); return; }
+        poser(i + s, s);
+    }
+    function pasAnnee(s) {
+        var an = i < 0 ? (T.dataset.date ? +T.dataset.dateAn : anAuj) : P[i].an, ka = annees.indexOf(an);
+        ka = ka < 0 ? (s < 0 ? annees.filter(function (a) { return a < an; }).length - 1 : annees.length) : ka + s;
+        if (ka < 0) { annoncer('Aucune période plus ancienne'); return; }
+        if (ka >= annees.length || annees[ka] > anAuj) { if (i < 0) { annoncer("Vous êtes déjà sur aujourd'hui"); return; } return poser(-1, s, 'annee'); }
+        var cible = annees[ka], rang = i >= 0 ? P.filter(function (p) { return p.an === P[i].an; }).indexOf(P[i]) : 0;
+        var dans = P.filter(function (p) { return p.an === cible; }), p = dans[Math.min(Math.max(rang, 0), dans.length - 1)];
+        poser(P.indexOf(p), s, 'annee');
+    }
+    T.addEventListener('click', function (e) {
+        var b = e.target.closest('.pd-cran'); if (!b) return;
+        var m = b.closest('.pd-molette').dataset.m; (m === 'annee' ? pasAnnee : pasPeriode)(+b.dataset.pas);
+    });
+    T.querySelectorAll('.pd-molette').forEach(function (mo) {
+        mo.addEventListener('wheel', function (e) { e.preventDefault(); (mo.dataset.m === 'annee' ? pasAnnee : pasPeriode)(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+        mo.addEventListener('keydown', function (e) {
+            var s = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!s) return;
+            e.preventDefault(); (mo.dataset.m === 'annee' ? pasAnnee : pasPeriode)(s);
+        });
+        var y0 = null;                                   /* glisser au doigt */
+        mo.addEventListener('touchstart', function (e) { y0 = e.touches[0].clientY; }, { passive: true });
+        mo.addEventListener('touchmove', function (e) {
+            if (y0 === null) return; var dy = e.touches[0].clientY - y0;
+            if (Math.abs(dy) > 18) { e.preventDefault(); (mo.dataset.m === 'annee' ? pasAnnee : pasPeriode)(dy < 0 ? 1 : -1); y0 = e.touches[0].clientY; }
+        }, { passive: false });
+    });
+    var r = T.querySelector('.pd-recalc'); if (r) r.addEventListener('submit', function () { r.querySelector('button').disabled = true; });
+    etiquettes();
+})();
+</script>
+<div class="pdf" id="pdFenetre" role="dialog" aria-modal="true" aria-labelledby="pdfTitre" hidden>
+    <div class="pdf-voile" data-pdf-fermer></div>
+    <section class="pdf-boite">
+        <header class="pdf-tete">
+            <span class="pdf-ic" aria-hidden="true"><i class="fa-regular fa-calendar-days"></i></span>
+            <div><h3 id="pdfTitre">À quelle date voulez-vous voir les chiffres ?</h3>
+                <p>Actuellement : <b>{% if periode_choisie %}{{ periode_choisie.nicename|default:periode_choisie.nom }}{% elif date_observee %}le {{ date_observee|date:"j F Y" }}{% else %}en direct{% endif %}</b>, chiffres arrêtés au {{ date_reference|date:"j F Y" }}. Le choix s'applique à toutes les pages.</p></div>
+            <button type="button" class="pdf-fermer" data-pdf-fermer aria-label="Fermer (Échap)"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="pdf-corps">
+            <nav class="pdf-annees" id="pdfAnnees" aria-label="Années"></nav>
+            <div class="pdf-grille" id="pdfGrille"></div>
+        </div>
+        <form method="get" class="pdf-date" action="">
+            <label for="pdfDateChamp"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i><span><b>Une date précise</b><small>par exemple le jour d'une revue ou d'une mission</small></span></label>
+            <input type="date" id="pdfDateChamp" name="date_obs" max="{{ aujourdhui_iso }}" value="{% if date_observee %}{{ date_observee|date:'Y-m-d' }}{% endif %}" required>
+            <button type="submit">Voir à cette date</button>
+        </form>
+        <footer class="pdf-pied">
+            <a href="?periode_obs=tout" class="pdf-direct{% if not vue_passee %} on{% endif %}"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i>Revenir au direct (aujourd'hui)</a>
+            {% if peut_recalculer %}<form method="post" action="/recalculer-avancement/" class="pdf-recalc">{% csrf_token %}<button type="submit"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Recalculer l'institution</button></form>{% endif %}
+        </footer>
+    </section>
+</div>
+<style>
+    .pdf { --d: var(--nav-bg-color, #123A37); position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .pdf[hidden] { display: none; }
+    .pdf-voile { position: absolute; inset: 0; background: rgba(15,23,42,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: pdfV .2s ease both; }
+    @keyframes pdfV { from { opacity: 0; } }
+    .pdf-boite { position: relative; width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; border-radius: 22px; background: #fff; overflow: hidden;
+                 box-shadow: 0 40px 80px -30px rgba(15,23,42,.6); animation: pdfB .25s cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes pdfB { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+    .pdf-tete { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 14px; border-bottom: 1px solid #eef2f6; }
+    .pdf-ic { width: 42px; height: 42px; flex: none; border-radius: 13px; display: grid; place-items: center; background: var(--d); color: #fff; font-size: 17px; }
+    .pdf-tete div { flex: 1; min-width: 0; } .pdf-tete h3 { margin: 0; font-size: 17px; font-weight: 800; color: #0f172a; letter-spacing: -.01em; }
+    .pdf-tete p { margin: 3px 0 0; font-size: 12.5px; color: #64748b; } .pdf-tete p b { color: #0f172a; }
+    .pdf-fermer { width: 36px; height: 36px; flex: none; border-radius: 11px; border: 1px solid #e2e8f0; background: #fff; color: #475569; cursor: pointer; }
+    .pdf-corps { display: grid; grid-template-columns: 96px 1fr; min-height: 0; flex: 1; overflow: hidden; }
+    .pdf-annees { display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; border-right: 1px solid #eef2f6; background: #f8fafc; overflow-y: auto; }
+    .pdf-annees button { position: relative; height: 38px; border: 0; border-radius: 11px; background: none; font: inherit; font-size: 14px; font-weight: 800; color: #475569; cursor: pointer; flex: none; }
+    .pdf-annees button:hover { background: #eef2f6; }
+    .pdf-annees button.on { background: var(--d); color: #fff; }
+    .pdf-annees button i { position: absolute; top: 7px; right: 9px; width: 6px; height: 6px; border-radius: 50%; background: #22a06b; }
+    .pdf-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; padding: 14px; overflow-y: auto; }
+    .pdf-p { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 13px; border-radius: 14px; border: 1px solid #e2e8f0; background: #fff; text-decoration: none; color: #0f172a;
+             transition: border-color .15s, transform .15s, box-shadow .2s; }
+    .pdf-p b { font-size: 14.5px; font-weight: 800; } .pdf-p small { font-size: 11.5px; color: #64748b; font-weight: 600; }
+    .pdf-p em { margin-top: 4px; align-self: flex-start; font-style: normal; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: #f1f5f9; color: #475569; }
+    a.pdf-p:hover { border-color: var(--d); transform: translateY(-2px); box-shadow: 0 12px 22px -16px var(--d); }
+    a.pdf-p:focus-visible, .pdf-annees button:focus-visible, .pdf-fermer:focus-visible { outline: 2px solid var(--d); outline-offset: 2px; }
+    .pdf-p.cours { border-color: color-mix(in srgb, #22a06b 45%, #fff); background: color-mix(in srgb, #22a06b 6%, #fff); } .pdf-p.cours em { background: #dcfce7; color: #15803d; }
+    .pdf-p.on { background: var(--d); border-color: var(--d); color: #fff; } .pdf-p.on small { color: rgba(255,255,255,.75); } .pdf-p.on em { background: rgba(255,255,255,.18); color: #fff; }
+    .pdf-p.avenir { background: repeating-linear-gradient(135deg, #fff 0 8px, #f6f7f9 8px 16px); color: #94a3b8; cursor: not-allowed; } .pdf-p.avenir small { color: #b0b9c6; }
+    .pdf-vide { grid-column: 1 / -1; padding: 28px 10px; text-align: center; color: #64748b; font-size: 13px; }
+    .pdf-date { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; padding: 12px 18px; border-top: 1px solid #eef2f6; background: #fbfcfd; }
+    .pdf-date label { display: flex; align-items: center; gap: 10px; margin-right: auto; } .pdf-date label i { color: var(--d); font-size: 16px; }
+    .pdf-date label span { display: flex; flex-direction: column; line-height: 1.25; } .pdf-date label b { font-size: 13px; color: #0f172a; } .pdf-date label small { font-size: 11.5px; color: #64748b; }
+    .pdf-date input { height: 38px; border: 1px solid #d0d5dd; border-radius: 11px; padding: 0 10px; font: inherit; font-size: 13px; }
+    .pdf-date input:focus { outline: none; border-color: var(--d); box-shadow: 0 0 0 3px color-mix(in srgb, var(--d) 14%, transparent); }
+    .pdf-date button, .pdf-recalc button { height: 38px; padding: 0 16px; border-radius: 11px; border: 0; background: var(--d); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .pdf-pied { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 18px 16px; }
+    .pdf-direct { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 11px; border: 1px solid #bbf7d0; background: #f0fdf4; color: #15803d; font-size: 13px; font-weight: 700; text-decoration: none; }
+    .pdf-direct.on { opacity: .6; pointer-events: none; }
+    .pdf-recalc { margin: 0; } .pdf-recalc button { background: #fff; color: #334155; border: 1px solid #e2e8f0; display: inline-flex; align-items: center; gap: 8px; }
+    @media (max-width: 560px) { .pdf-corps { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .pdf-annees { flex-direction: row; border-right: 0; border-bottom: 1px solid #eef2f6; overflow-x: auto; }
+                                .pdf-annees button { padding: 0 14px; } .pdf-grille { grid-template-columns: 1fr 1fr; } }
+    @media (prefers-reduced-motion: reduce) { .pdf-voile, .pdf-boite { animation: none; } }
+</style>
+<script>
+(function () {
+    var F = document.getElementById('pdFenetre'), src = document.getElementById('pdData'); if (!F || !src) return;
+    document.body.appendChild(F);                     /* hors de la barre du haut (son flou crée un cadre qui piégerait la fenêtre) */
+    var P = JSON.parse(src.textContent || '[]'), T = document.getElementById('pdTampon'), choisi = T ? +T.dataset.choisi || null : null;
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var annees = P.map(function (p) { return p.an; }).filter(function (a, i, t) { return a != null && t.indexOf(a) === i; }).sort(function (a, b) { return b - a; });
+    var cours = P.filter(function (p) { return p.cours; })[0], sel = (P.filter(function (p) { return p.id === choisi; })[0] || cours || P[P.length - 1] || {}).an;
+    var dernierFocus = null;
+    function annees_() {
+        document.getElementById('pdfAnnees').innerHTML = annees.map(function (a) {
+            var c = P.some(function (p) { return p.an === a && p.cours; });
+            return '<button type="button" data-an="' + a + '" class="' + (a === sel ? 'on' : '') + '">' + a + (c ? '<i aria-hidden="true"></i>' : '') + '</button>';
+        }).join('');
+    }
+    function grille() {
+        var ps = P.filter(function (p) { return p.an === sel; });
+        document.getElementById('pdfGrille').innerHTML = ps.length ? ps.map(function (p) {
+            var on = p.id === choisi, etat = p.avenir ? 'avenir' : p.cours ? 'cours' : 'passee';
+            var badge = p.avenir ? 'À venir' : p.cours ? (choisi ? 'En cours · le direct' : 'Affichée · le direct') : (on ? 'Affichée' : 'Terminée');
+            var corps = '<b>' + esc(p.lib) + '</b>' + (p.du ? '<small>' + esc(p.du) + ' → ' + esc(p.au) + '</small>' : '') + '<em>' + badge + '</em>';
+            return p.avenir ? '<div class="pdf-p avenir" title="Pas encore de chiffres">' + corps + '</div>'
+                            : '<a class="pdf-p ' + etat + (on ? ' on' : '') + '" href="' + (p.cours ? '?periode_obs=tout' : '?periode_obs=' + p.id) + '">' + corps + '</a>';
+        }).join('') : '<p class="pdf-vide">Aucune période activée pour cette année.</p>';
+    }
+    function ouvrir(source) { dernierFocus = source || document.activeElement; annees_(); grille(); F.hidden = false; document.documentElement.style.overflow = 'hidden';
+                              var f = F.querySelector('.pdf-p.on, .pdf-p.cours, a.pdf-p, .pdf-annees .on'); if (f) f.focus(); }
+    function fermer() { if (F.hidden) return; F.hidden = true; document.documentElement.style.overflow = ''; if (dernierFocus && dernierFocus.focus) dernierFocus.focus(); }
+    document.addEventListener('click', function (e) {
+        var o = e.target.closest('[data-pd-fenetre]'); if (o) { e.preventDefault(); ouvrir(o); return; }
+        if (e.target.closest('[data-pdf-fermer]')) fermer();
+        var a = e.target.closest('.pdf-annees button'); if (a) { sel = +a.dataset.an; annees_(); grille(); }
+    });
+    document.addEventListener('keydown', function (e) { if (!F.hidden && e.key === 'Escape') fermer(); });
+    var r = F.querySelector('.pdf-recalc'); if (r) r.addEventListener('submit', function () { r.querySelector('button').disabled = true; });
+})();
+</script>
+{% endif %}
+
 <!-- ===== En-tête workspace : affichage mobile (ajout) ===== -->
 <style>
     .op-ws { min-width: 0; max-width: 100%; }
@@ -2110,17 +2367,14 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
 <script>
 (function () {
     var a = document.getElementById('lmA'); if (!a || a.dataset.ok) return; a.dataset.ok = '1';
-    fetch('/count_transaction_a_valider/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) {
-            var tot = d ? parseInt(d.total, 10) || 0 : 0, att = d ? parseInt(d.a_valider, 10) || 0 : 0;
-            if (!tot) return;                                                    /* aucune transaction : bouton inchangé */
-            var tx = document.getElementById('lmTx'), badge = document.getElementById('lmTxBadge');
-            tx.textContent = tot + ' transaction' + (tot > 1 ? 's' : ''); tx.hidden = false;   /* ← corrigé : transactions validées */
-            badge.hidden = false;   /* ← corrigé : point lumineux sur la tuile dès qu'il y a des transactions */
-            a.title = 'Responsable de la validation — ' + tot + ' transaction' + (tot > 1 ? 's' : '') + ' validée' + (tot > 1 ? 's' : '');
-        })
-        .catch(function () {});
+    /* réalisés de jalons en attente de validation : calculés par basis() (compteurs_jalons) */
+    var att = parseInt('{{ jalons_a_valider|default:0 }}', 10) || 0;
+    if (!att) return;                                                        /* rien à valider : bouton inchangé */
+    var tx = document.getElementById('lmTx'), badge = document.getElementById('lmTxBadge');
+    tx.textContent = att + ' jalon' + (att > 1 ? 's' : ''); tx.hidden = false;
+    badge.hidden = false;                                                    /* point lumineux sur la tuile */
+    a.href = '/jalons-a-valider/';
+    a.title = 'Responsable de la validation — ' + att + ' réalisé' + (att > 1 ? 's' : '') + ' de jalon à valider';
 })();
 </script>
 
@@ -2159,6 +2413,8 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
         <header><b>Notifications</b><span id="lmNotifTotal">Rien en attente</span></header>
         <div class="lm-notif-liste">
             {% include './partials/notif_ligne.html' with lien="/tache-retards/" valeur=urgent titre="En retard" detail="Tâches dont l'échéance est dépassée" icone="fa-triangle-exclamation" teinte="var(--sbx-danger, #E35A33)" %}
+            {% include './partials/notif_ligne.html' with lien="/details-retard/" valeur=jalons_delay titre="Jalons en retard" detail="Jalons dépassés sans avancement saisi" icone="fa-flag" teinte="var(--sbx-danger, #E35A33)" %}
+            {% include './partials/notif_ligne.html' with lien="/jalons-a-valider/" valeur=jalons_a_valider titre="Réalisés à valider" detail="Avancements déclarés sur les jalons" icone="fa-flag-checkered" teinte="#4F7BE8" %}
             {% include './partials/notif_ligne.html' with lien="/alert_notifs/0/0/" source=".count_to_done2" titre="À exécuter" detail="Vos tâches en tant que Responsable (R)" icone="fa-list-check" teinte="var(--sbx-warn, #E48B0C)" %}
             {% include './partials/notif_ligne.html' with lien="/accountable/" source="#accountable_operation" titre="À valider" detail="Déclarations à approuver (A)" icone="fa-circle-check" teinte="#4F7BE8" %}
             {% include './partials/notif_ligne.html' with lien="/tache_consulted/" source="#regroup_consulted" titre="Avis attendus" detail="Opérations où vous êtes consulté (C)" icone="fa-comments" teinte="var(--sbx-ok, #2A8A7D)" %}
@@ -2176,39 +2432,7 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
 
                 {% load i18n %}
 
-<div class="relative inline-block text-left group">
-    
-    <button type="button" class="w-11 h-11 flex items-center justify-center border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition-all focus:outline-none">
-        <i class="fa-solid fa-globe"></i>
-    </button>
-
-    <div class="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg hidden group-hover:block z-50 overflow-hidden">
-        
-        <form action="{% url 'set_language' %}" method="post" class="py-1">
-            {% csrf_token %}
-            <input name="next" type="hidden" value="{{ request.get_full_path }}">
-            
-            {% get_current_language as LANGUAGE_CODE %}
-            {% get_available_languages as LANGUAGES %}
-            {% get_language_info_list for LANGUAGES as languages %}
-            
-            {% for language in languages %}
-                <button type="submit" 
-                        name="language" 
-                        value="{{ language.code }}"
-                        class="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 flex items-center justify-between transition-colors {% if language.code == LANGUAGE_CODE %}bg-slate-50 font-medium text-indigo-600{% endif %}">
-                    
-                    <span>{{ language.name_local|capfirst }}</span>
-                    
-                    <span class="text-xs uppercase {% if language.code == LANGUAGE_CODE %}text-indigo-500{% else %}text-slate-400{% endif %}">
-                        {{ language.code }}
-                    </span>
-                </button>
-            {% endfor %}
-        </form>
-
-    </div>
-</div>
+<!-- ← retiré : sélecteur de langue (icône globe) -->
                 <div class="relative z-[100]">
                 <button id="profileDropdownBtn" class="flex items-center gap-3 outline-none group">
     <div class="text-right hidden sm:block">
@@ -2331,9 +2555,34 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
 </div>
 <!-- Conteneur des alertes flottantes -->
 
-{%include './alert/alert-retard.html'%}
 
-{%include './alert/retard-institution.html'%}
+    {% if date_reference %}<a class="pd-cachet{% if not vue_passee %} direct{% endif %}{% if rien_a_cette_date %} vide{% endif %}" href="?periode_obs=tout" data-pd-fenetre aria-haspopup="dialog"
+       title="{% if vue_passee %}Vue d'archive · cliquer pour choisir une autre date{% else %}Chiffres en direct · cliquer pour choisir une autre date{% endif %}">
+        <span class="pd-c-haut">{% if vue_passee %}Vue d'archive{% else %}En direct{% endif %}</span>
+        <b>{% if periode_choisie %}{{ periode_choisie.nicename|default:periode_choisie.nom }}{% elif date_observee %}{{ date_observee|date:"j M Y" }}{% elif periode_en_cours %}{{ periode_en_cours.libelle }}{% else %}Aujourd'hui{% endif %}</b>
+        <span class="pd-c-bas">{% if rien_a_cette_date %}rien de constaté à cette date{% else %}au {{ date_reference|date:"d.m.Y" }}{% endif %}</span>
+        <em><i class="fa-regular fa-calendar-days" aria-hidden="true"></i> Choisir une autre date</em>
+    </a>
+    <style>
+        .pd-cachet { --d: var(--nav-bg-color, #123A37); position: fixed; z-index: 45; top: 86px; right: 26px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+                     min-width: 128px; padding: 7px 14px 6px; border: 3px double var(--d); border-radius: 10px; color: var(--d); text-decoration: none; text-align: center;
+                     background: color-mix(in srgb, #fff 82%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+                     transform: rotate(-6deg); transition: transform .25s cubic-bezier(.3,1.4,.5,1), box-shadow .2s; animation: pdFrappe .45s cubic-bezier(.3,1.6,.5,1) both;
+                     -webkit-mask-image: radial-gradient(circle at 25% 35%, #000 62%, rgba(0,0,0,.82) 63%, #000 80%); mask-image: radial-gradient(circle at 25% 35%, #000 62%, rgba(0,0,0,.82) 63%, #000 80%); }
+        .pd-cachet.vide { --d: #b45309; }
+        .pd-cachet.direct { --d: #15803d; }
+        .pd-c-haut { font-size: 8.5px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
+        .pd-cachet b { font-size: 17px; font-weight: 900; letter-spacing: .02em; line-height: 1.1; text-transform: uppercase; }
+        .pd-c-bas { font-size: 10px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+        .pd-cachet em { max-height: 0; overflow: hidden; font-style: normal; font-size: 10.5px; font-weight: 800; transition: max-height .2s, margin .2s; }
+        .pd-cachet:hover, .pd-cachet:focus-visible { transform: rotate(0); box-shadow: 0 14px 30px -18px var(--d); -webkit-mask-image: none; mask-image: none; outline: none; }
+        .pd-cachet:hover em, .pd-cachet:focus-visible em { max-height: 20px; margin-top: 3px; }
+        @keyframes pdFrappe { 0% { opacity: 0; transform: rotate(-16deg) scale(1.9); } 70% { opacity: 1; transform: rotate(-5deg) scale(.95); } 100% { transform: rotate(-6deg) scale(1); } }
+        @media (max-width: 640px) { .pd-cachet { top: auto; bottom: 14px; right: auto; left: 12px; min-width: 0; padding: 5px 10px; } .pd-cachet b { font-size: 13px; } }
+        @media (prefers-reduced-motion: reduce) { .pd-cachet { animation: none; } }
+        @media print { .pd-cachet { position: static; display: inline-flex; margin: 0 0 8px; } }
+    </style>{% endif %}
+
     <div class="w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-8 flex-1">
             {%block main%}
  {% if request.user.personnel.is_process %}        
@@ -2363,16 +2612,16 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
                     </span>
                     Indicateurs de Performance Opérationnelle
                 </h2>
-                <p class="text-[11px] text-slate-500 font-medium">Données en temps réel — Cliquez sur un segment pour filtrer.</p>
+                <p class="text-[11px] text-slate-500 font-medium">{% if vue_passee %}{% if periode_choisie %}Période « {{ periode_choisie.nicename|default:periode_choisie.nom|default:'choisie' }} »{% else %}Situation{% endif %} · avancement recalculé au {{ date_reference|date:"d/m/Y" }}{% if avancement_declare_index is not None %} (déclaré {{ avancement_declare_index|floatformat:'1' }} %){% endif %}{% else %}Données en temps réel — Cliquez sur un segment pour filtrer.{% endif %}</p>
             </div>
             
             <div class="w-full sm:w-48">
                 <div class="flex justify-between items-end mb-1">
                     <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Avancement</span>
-                    <span class="text-[10px] font-black text-indigo-600">{{actual_institution.process_valid|floatformat:'2'}}%</span>
+                    <span class="text-[10px] font-black text-indigo-600">{% if avancement_index is not None %}{{ avancement_index|floatformat:'2' }}{% else %}{{actual_institution.process_valid|floatformat:'2'}}{% endif %}%</span>
                 </div>
                 <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                    <div class="h-full bg-gradient-to-r from-violet-500 to-indigo-600 rounded-full shadow-lg" style="width: {{actual_institution.process_valid|floatformat:'2'}}%;"></div>
+                    <div class="h-full bg-gradient-to-r from-violet-500 to-indigo-600 rounded-full shadow-lg" style="width: {% if avancement_index_css %}{{ avancement_index_css }}{% else %}{{actual_institution.process_valid|stringformat:'.2f'}}{% endif %}%;"></div>
                 </div>
             </div>
         </div>
@@ -2527,8 +2776,9 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     var CLE = 'lm-kp-{{ request.user.personnel.id|default:request.user.id|default:"0" }}', auj = new Date().toISOString().slice(0, 10), st = null, ref = null, refJour = null;
     try { st = JSON.parse(localStorage.getItem(CLE) || 'null'); } catch (e) {}
     if (st && st.vals) { if (st.jour === auj) { ref = st.ref; refJour = st.refJour; } else { ref = st.vals; refJour = st.jour; } }
-    try { localStorage.setItem(CLE, JSON.stringify({ jour: auj, vals: n, ref: ref, refJour: refJour })); } catch (e) {}
-    if (ref) {
+    var surPeriode = !!document.querySelector('.pd[data-actif]');   /* période ou date passée choisie */   /* ← ajout : une période passée ne se compare pas à hier */
+    if (!surPeriode) { try { localStorage.setItem(CLE, JSON.stringify({ jour: auj, vals: n, ref: ref, refJour: refJour })); } catch (e) {} }
+    if (ref && !surPeriode) {
         var depuis = refJour ? refJour.split('-').reverse().slice(0, 2).join('/') : '';
         var sens = { '/tache-valide/': 1, '/tache-retards/': -1 };   /* + validées = bien ; + retards = mal ; le reste est neutre */
         tete.querySelectorAll('.grid > a').forEach(function (a) {
@@ -3590,7 +3840,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var td = r.querySelectorAll('td'), nom = r.getAttribute('data-name') || '', per = td[0] && td[0].querySelector('div:last-child') ? td[0].querySelector('div:last-child').textContent.trim() : '';
             lignes.push([r._g ? r._g.nom : '', nom, per].concat(ROLES.map(function (k) { return NOMS[r._ids[k]] || (td[ROLES.indexOf(k) + 1] ? td[ROLES.indexOf(k) + 1].textContent.trim() : ''); }), [r._sansR || r._sansA ? (r._sansR && r._sansA ? 'Sans R ni A' : r._sansR ? 'Sans R' : 'Sans A') : 'OK']));
         });
-        var blob = new Blob(['﻿' + lignes.map(function (l) { return l.map(esc).join(';'); }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        var blob = new Blob(['' + lignes.map(function (l) { return l.map(esc).join(';'); }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = 'matrice-raci-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -5314,7 +5564,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     rate: null // La racine n'a pas de taux, elle prendra les couleurs par défaut
                 },
                 {% for enti in this_entities %}
-                    {% for line in enti.m_entity_type.lines %}
+                    {% for line in enti.lignes_chaine|default:enti.m_entity_type.lines %}{# ← lignes recalculées à la période observée #}
                     {
                         key: {{ line.id }},
                         name: "{{ line.m_nom|escapejs }}",
@@ -6637,6 +6887,9 @@ document.addEventListener("DOMContentLoaded", getData);
     })();
 </script>
 <!-- ===================== FIN LIQUID MORPH ===================== -->
+
+<!-- ===== Tiroir des jalons (ajout) : ruban au bord droit de l'écran, sur toutes les pages ===== -->
+{% include './partials/radar_jalons.html' %}
 
 <!-- ===================== HORS CONNEXION (ajout, juste avant </body> de index.html) =====================
      1. Installe le service worker : sans réseau, la page /hors-ligne/ remplace l'écran du navigateur.

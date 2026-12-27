@@ -1,0 +1,579 @@
+<!-- ===================== TIROIR DES JALONS =====================
+     À placer dans templates/partials/radar_jalons.html ; inclus UNE fois dans index.html, hors du bloc main
+     (juste avant le bloc « HORS CONNEXION », en bas de la page).
+     Ruban fixé au bord droit (toutes les pages) → tiroir : chiffres, agenda cliquable, alertes, et « Mes jalons »
+     avec soumission rapide sans quitter la page. Raccourci clavier : J.
+     Données : GET /api/jalons/synthese/ · soumission : POST /saisir-realise/<id>/ (réponse JSON). -->
+{% if actual_institution %}
+<section class="rj" id="rjRadar" aria-label="Jalons">
+    <span hidden id="rjJeton">{% csrf_token %}</span>
+
+    <button type="button" class="rj-ruban{% if jalons_delay %} is-alerte{% endif %}" id="rjRuban" aria-expanded="false" aria-controls="rjTiroir"
+            title="Jalons (touche J) : {{ jalons_delay|default:0 }} en retard, {{ jalons_a_valider|default:0 }} à valider">
+        <span class="rj-ruban-ic" aria-hidden="true"><i class="fa-solid fa-flag"></i></span>
+        <span class="rj-ruban-n is-retard"><b id="rjRubanRetard">{{ jalons_delay|default:0 }}</b><small>retard</small></span>
+        <span class="rj-ruban-n is-valider"><b id="rjRubanValider">{{ jalons_a_valider|default:0 }}</b><small>à valider</small></span>
+        <span class="rj-ruban-pouls" id="rjRubanPouls" aria-hidden="true"></span>
+        <span class="rj-ruban-mot" aria-hidden="true">Jalons</span>
+        <span class="rj-sr">Ouvrir le tiroir des jalons</span>
+    </button>
+
+    <div class="rj-voile" id="rjVoile" hidden></div>
+    <aside class="rj-tiroir" id="rjTiroir" role="dialog" aria-modal="true" aria-labelledby="rjTitre" hidden>
+        <header class="rj-tete">
+            <div>
+                <h3 id="rjTitre">Radar des jalons</h3>
+                <p id="rjSous">Chargement…</p>
+            </div>
+            <div class="rj-tete-actions">
+                <button type="button" class="rj-icone" id="rjRafraichir" title="Actualiser" aria-label="Actualiser"><i class="fa-solid fa-rotate"></i></button>
+                <button type="button" class="rj-icone" id="rjFermer" title="Fermer (Échap)" aria-label="Fermer le tiroir"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </header>
+
+        <div class="rj-corps" id="rjCorps">
+            <section class="rj-pilote" aria-label="Chiffres des jalons">
+                <div class="rj-ligne-haute">
+                    <div class="rj-jauge" role="img" id="rjJauge" aria-label="Part des jalons tenus">
+                        <svg viewBox="0 0 220 128" aria-hidden="true">
+                            <path class="rj-arc-fond" d="M 18 118 A 92 92 0 0 1 202 118"/>
+                            <path class="rj-arc-val" id="rjArc" d="M 18 118 A 92 92 0 0 1 202 118" pathLength="100" stroke-dasharray="0 100"/>
+                        </svg>
+                        <div class="rj-jauge-txt"><b id="rjTaux">–</b><span>jalons tenus</span><small id="rjTenus"></small></div>
+                    </div>
+                    <div class="rj-compteurs">
+                        <button type="button" class="rj-c is-retard" data-filtre="retard"><b data-k="en_retard">–</b><span>en retard</span></button>
+                        <a href="/jalons-a-valider/" class="rj-c is-valider"><b data-k="a_valider">–</b><span>à valider</span></a>
+                        <button type="button" class="rj-c is-corriger" data-filtre="rejete"><b data-k="a_corriger">–</b><span>à corriger</span></button>
+                        <button type="button" class="rj-c is-semaine" data-filtre="semaine"><b data-k="semaine">–</b><span>sous 7 jours</span></button>
+                    </div>
+                </div>
+                <div class="rj-pouls">
+                    <div class="rj-pouls-tete"><span>Les 14 prochains jours · cliquez sur un jour</span><span id="rjPoulsTotal"></span></div>
+                    <ol class="rj-jours" id="rjJours" aria-label="Jalons à échéance sur les 14 prochains jours"></ol>
+                    <div class="rj-jour-detail" id="rjJourDetail" hidden></div>
+                </div>
+            </section>
+
+            <nav class="rj-onglets" role="tablist" aria-label="Contenu du tiroir">
+                <button type="button" role="tab" class="rj-onglet on" id="rjOngletA" aria-selected="true" aria-controls="rjPanA" data-pan="A">
+                    <i class="fa-solid fa-bell"></i> Alertes <span class="rj-pastille" id="rjNbAlertes" hidden></span></button>
+                <button type="button" role="tab" class="rj-onglet" id="rjOngletM" aria-selected="false" aria-controls="rjPanM" data-pan="M">
+                    <i class="fa-solid fa-paper-plane"></i> Mes jalons <span class="rj-pastille neutre" id="rjNbMes" hidden></span></button>
+                <span class="rj-curseur-onglet" aria-hidden="true"></span>
+            </nav>
+
+            <section class="rj-pan" id="rjPanA" role="tabpanel" aria-labelledby="rjOngletA">
+                <ol class="rj-liste" id="rjListe" aria-live="polite"><li class="rj-squelette"></li><li class="rj-squelette"></li><li class="rj-squelette"></li></ol>
+                <p class="rj-masques" id="rjMasques" hidden></p>
+            </section>
+
+            <section class="rj-pan" id="rjPanM" role="tabpanel" aria-labelledby="rjOngletM" hidden>
+                <div class="rj-outils">
+                    <label class="rj-cherche"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                        <input type="search" id="rjCherche" placeholder="Rechercher une tâche ou un jalon…" autocomplete="off"></label>
+                    <div class="rj-filtres" role="group" aria-label="Filtrer mes jalons">
+                        <button type="button" class="on" data-f="tous">Tous</button>
+                        <button type="button" data-f="retard">En retard</button>
+                        <button type="button" data-f="rejete">Refusés</button>
+                        <button type="button" data-f="semaine">7 jours</button>
+                        <button type="button" data-f="attente">En validation</button>
+                    </div>
+                </div>
+                <ol class="rj-mes" id="rjMes" aria-live="polite"></ol>
+            </section>
+        </div>
+        <div class="rj-toast" id="rjToast" role="status" aria-live="polite" hidden></div>
+    </aside>
+</section>
+
+<style>
+    .rj { --rj-dom: var(--nav-bg-color, #123A37); --rj-retard: var(--sbx-danger, #E35A33); --rj-valider: #4F7BE8; --rj-corriger: var(--sbx-warn, #E48B0C);
+          --rj-ok: var(--sbx-ok, #2A8A7D); --rj-ink: #0f1f1d; --rj-mute: #5d6b69; --rj-line: #e3e8e7; --rj-doux: cubic-bezier(.2,.8,.2,1);
+          animation: none !important; transform: none !important; filter: none !important; }
+    .rj [hidden] { display: none !important; }
+    .rj-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    /* ---- ruban ---- */
+    .rj-ruban { position: fixed; right: 0; top: 50%; z-index: 1900; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px;
+                width: 52px; padding: 12px 0 14px; border: 0; border-radius: 18px 0 0 18px; cursor: pointer; color: #fff; background: var(--rj-dom);
+                box-shadow: -10px 14px 34px -14px rgba(10,30,28,.65); transition: width .3s var(--rj-doux), box-shadow .3s; font: inherit; }
+    .rj-ruban:hover, .rj-ruban:focus-visible { width: 62px; box-shadow: -14px 18px 40px -14px rgba(10,30,28,.75); }
+    .rj-ruban:focus-visible { outline: 3px solid color-mix(in srgb, var(--rj-dom) 40%, transparent); outline-offset: 3px; }
+    .rj-ruban-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 13px; background: rgba(255,255,255,.12); }
+    .rj-ruban-n { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+    .rj-ruban-n b { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: transform .3s var(--rj-doux); }
+    .rj-ruban-n b.bouge { transform: scale(1.35); }
+    .rj-ruban-n small { margin-top: 3px; font-size: 8.5px; font-weight: 700; color: rgba(255,255,255,.6); }
+    .rj-ruban-n.is-retard b { color: #ffb4a6; } .rj-ruban-n.is-valider b { color: #b9cbff; }
+    .rj-ruban:not(.is-alerte) .rj-ruban-n.is-retard b { color: #fff; opacity: .55; }
+    .rj-ruban.is-alerte .rj-ruban-ic { background: var(--rj-retard); animation: rjBattement 2.6s ease-in-out infinite; }
+    @keyframes rjBattement { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--rj-retard) 60%, transparent); } 50% { box-shadow: 0 0 0 7px transparent; } }
+    .rj-ruban-pouls { display: flex; flex-direction: column; gap: 3px; align-items: center; width: 100%; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.12); border-bottom: 1px solid rgba(255,255,255,.12); }
+    .rj-ruban-pouls i { display: block; height: 3px; border-radius: 2px; background: rgba(255,255,255,.18); width: 8px; transition: width .5s var(--rj-doux); }
+    .rj-ruban-pouls i.on { background: #fff; } .rj-ruban-pouls i.max { background: #ffd27a; } .rj-ruban-pouls i.auj { box-shadow: -4px 0 0 -1px #ffd27a; }
+    .rj-ruban-mot { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: rgba(255,255,255,.55); }
+
+    /* ---- tiroir ---- */
+    .rj-voile { position: fixed; inset: 0; z-index: 1950; background: rgba(8,20,18,.32); backdrop-filter: blur(3px); animation: rjFondu .25s ease both; }
+    .rj-tiroir { position: fixed; top: 12px; right: 12px; bottom: 12px; z-index: 2000; width: min(480px, calc(100vw - 24px)); display: flex; flex-direction: column;
+                 border-radius: 26px; background: #f5f7f6; box-shadow: -30px 0 70px -30px rgba(8,20,18,.55); overflow: hidden; animation: rjEntre .4s var(--rj-doux) both; }
+    @keyframes rjEntre { from { transform: translateX(calc(100% + 24px)); } }
+    @keyframes rjFondu { from { opacity: 0; } }
+    .rj-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 20px 0; color: #fff; background: var(--rj-dom); }
+    .rj-tete h3 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+    .rj-tete p { margin: 3px 0 0; font-size: 12px; color: rgba(255,255,255,.62); }
+    .rj-tete-actions { display: flex; gap: 6px; }
+    .rj-icone { width: 36px; height: 36px; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; transition: background .2s; }
+    .rj-icone:hover { background: rgba(255,255,255,.18); }
+    .rj-icone.tourne i { animation: rjTourne .8s linear infinite; }
+    @keyframes rjTourne { to { transform: rotate(360deg); } }
+    .rj-corps { flex: 1; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+
+    .rj-pilote { padding: 8px 20px 18px; color: #fff; background: var(--rj-dom); border-radius: 0 0 26px 26px; }
+    .rj-ligne-haute { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 14px; align-items: center; }
+    .rj-jauge { position: relative; width: 170px; }
+    .rj-jauge svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .rj-arc-fond, .rj-arc-val { fill: none; stroke-width: 16; stroke-linecap: round; }
+    .rj-arc-fond { stroke: rgba(255,255,255,.12); }
+    .rj-arc-val { stroke: var(--rj-ton, #fff); transition: stroke-dasharray 1.2s var(--rj-doux), stroke .4s; }
+    .rj-jauge-txt { position: absolute; left: 0; right: 0; bottom: -4px; text-align: center; }
+    .rj-jauge-txt b { display: block; font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .rj-jauge-txt b small { display: inline; font-size: 14px; opacity: .7; margin-left: 1px; }
+    .rj-jauge-txt span { display: block; margin-top: 3px; font-size: 11px; color: rgba(255,255,255,.7); }
+    .rj-jauge-txt > small { display: block; font-size: 10.5px; color: rgba(255,255,255,.5); }
+    .rj-compteurs { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .rj-c { position: relative; display: block; padding: 9px 10px 8px; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; text-align: left; text-decoration: none;
+            color: #fff; background: rgba(255,255,255,.07); cursor: pointer; font: inherit; transition: background .2s, transform .2s var(--rj-doux); }
+    .rj-c::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); }
+    .rj-c:hover { background: rgba(255,255,255,.14); transform: translateY(-1px); }
+    .rj-c:focus-visible { outline: 3px solid rgba(255,255,255,.5); outline-offset: 2px; }
+    .rj-c b { display: block; font-size: 22px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .rj-c span { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; color: rgba(255,255,255,.72); }
+    .rj-c.is-retard { --c: var(--rj-retard); } .rj-c.is-valider { --c: var(--rj-valider); } .rj-c.is-corriger { --c: var(--rj-corriger); } .rj-c.is-semaine { --c: #fff; }
+    .rj-c.is-alerte b { color: #ffb4a6; }
+
+    .rj-pouls { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.12); }
+    .rj-pouls-tete { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; color: rgba(255,255,255,.7); margin-bottom: 8px; }
+    .rj-jours { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; align-items: end; }
+    .rj-jours li { display: flex; }
+    .rj-j { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+    .rj-j-barre { position: relative; width: 100%; height: 46px; border-radius: 7px; background: rgba(255,255,255,.06); display: flex; align-items: flex-end; overflow: hidden; transition: background .2s; }
+    .rj-j:hover .rj-j-barre { background: rgba(255,255,255,.12); }
+    .rj-j-barre i { display: block; width: 100%; border-radius: 7px; background: rgba(255,255,255,.3); transform-origin: bottom; animation: rjMonte .7s var(--rj-doux) both; }
+    .rj-j.is-vide .rj-j-barre i { background: transparent; }
+    .rj-j-nb { position: absolute; left: 0; right: 0; top: 5px; text-align: center; font-size: 11px; font-weight: 800; color: #fff; }
+    .rj-j.is-vide .rj-j-nb { display: none; }
+    .rj-j-jour { font-size: 9.5px; line-height: 1.15; text-align: center; color: rgba(255,255,255,.6); font-variant-numeric: tabular-nums; }
+    .rj-j-jour b { display: block; font-size: 11px; color: #fff; }
+    .rj-j.is-we .rj-j-jour { opacity: .55; }
+    .rj-j.is-auj .rj-j-barre { box-shadow: 0 0 0 2px rgba(255,255,255,.7); }
+    .rj-j.is-max .rj-j-barre i { background: #ffd27a; } .rj-j.is-max .rj-j-nb { color: var(--rj-dom); }
+    .rj-j.choisi .rj-j-barre { box-shadow: 0 0 0 2px #ffd27a; background: rgba(255,210,122,.14); }
+    .rj-j:focus-visible .rj-j-barre { box-shadow: 0 0 0 2px #ffd27a; }
+    @keyframes rjMonte { from { transform: scaleY(0); } }
+    .rj-jour-detail { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.08); font-size: 12px; animation: rjFondu .25s ease both; }
+    .rj-jour-detail b { display: block; margin-bottom: 4px; font-size: 12px; }
+    .rj-jour-detail ul { margin: 0; padding-left: 16px; color: rgba(255,255,255,.8); line-height: 1.55; }
+
+    /* onglets avec curseur glissant */
+    .rj-onglets { position: relative; display: grid; grid-template-columns: 1fr 1fr; margin: 14px 16px 0; padding: 4px; border-radius: 14px; background: #e8eeec; }
+    .rj-onglet { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 8px; border: 0; border-radius: 10px;
+                 background: none; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--rj-mute); cursor: pointer; transition: color .25s; }
+    .rj-onglet.on { color: var(--rj-ink); }
+    .rj-onglet:focus-visible { outline: 2px solid var(--rj-dom); outline-offset: -2px; }
+    .rj-curseur-onglet { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 10px; background: #fff;
+                         box-shadow: 0 2px 8px -2px rgba(15,31,29,.18); transition: transform .35s var(--rj-doux); }
+    .rj-onglets.droite .rj-curseur-onglet { transform: translateX(100%); }
+    .rj-pastille { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; font-size: 11px; font-weight: 800; color: #fff; background: var(--rj-retard); }
+    .rj-pastille.neutre { background: var(--rj-dom); }
+
+    .rj-pan { padding: 12px 16px 24px; animation: rjFondu .25s ease both; }
+    .rj-liste, .rj-mes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .rj-a { --c: var(--rj-mute); position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 11px;
+            border-radius: 16px; background: #fff; border: 1px solid var(--rj-line); border-left: 4px solid var(--c); transition: transform .3s var(--rj-doux), opacity .3s; }
+    .rj-a.part { transform: translateX(40px); opacity: 0; }
+    .rj-a.is-retard { --c: var(--rj-retard); } .rj-a.is-rejete { --c: var(--rj-corriger); } .rj-a.is-a_valider { --c: var(--rj-valider); } .rj-a.is-bientot { --c: var(--rj-ok); }
+    .rj-a-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, #fff); }
+    .rj-a-txt { min-width: 0; }
+    .rj-a-op { display: block; font-size: 11px; font-weight: 700; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-jalon { display: block; font-size: 13.5px; font-weight: 800; color: var(--rj-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-detail { display: block; font-size: 12px; color: var(--rj-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-a-actions { display: flex; align-items: center; gap: 4px; }
+    .rj-a-btn { padding: 7px 11px; border: 0; border-radius: 11px; font: inherit; font-size: 12px; font-weight: 800; text-decoration: none; color: #fff; background: var(--c); white-space: nowrap; cursor: pointer; }
+    .rj-a-btn:hover { filter: brightness(1.08); }
+    .rj-a-masquer { width: 26px; height: 26px; border: 0; border-radius: 8px; background: none; color: #98a2b3; cursor: pointer; }
+    .rj-a-masquer:hover { background: #f1f4f3; color: var(--rj-ink); }
+    .rj-masques { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--rj-mute); }
+    .rj-masques button { border: 0; background: none; font: inherit; font-weight: 700; color: var(--rj-dom); cursor: pointer; text-decoration: underline; }
+    .rj-vide { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 10px; text-align: center; color: var(--rj-mute); font-size: 13px;
+               background: #fff; border: 1px dashed var(--rj-line); border-radius: 16px; list-style: none; }
+    .rj-vide i { font-size: 24px; color: var(--rj-ok); } .rj-vide b { color: var(--rj-ink); font-size: 15px; }
+    .rj-squelette { height: 58px; border-radius: 16px; background: linear-gradient(90deg, #e9eeec 25%, #f4f7f6 50%, #e9eeec 75%); background-size: 200% 100%; animation: rjOnde 1.3s linear infinite; }
+    @keyframes rjOnde { to { background-position: -200% 0; } }
+
+    /* mes jalons */
+    .rj-outils { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+    .rj-cherche { position: relative; }
+    .rj-cherche i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--rj-mute); }
+    .rj-cherche input { width: 100%; height: 38px; padding: 0 12px 0 34px; border: 1px solid var(--rj-line); border-radius: 12px; background: #fff; font: inherit; font-size: 13px; color: var(--rj-ink); outline: none; transition: border-color .2s, box-shadow .2s; }
+    .rj-cherche input:focus { border-color: var(--rj-dom); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rj-dom) 14%, transparent); }
+    .rj-filtres { display: flex; flex-wrap: wrap; gap: 5px; }
+    .rj-filtres button { padding: 5px 11px; border: 1px solid var(--rj-line); border-radius: 99px; background: #fff; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--rj-mute); cursor: pointer; transition: all .2s; }
+    .rj-filtres button.on { color: #fff; background: var(--rj-dom); border-color: var(--rj-dom); }
+    .rj-m { --c: var(--rj-dom); border-radius: 16px; background: #fff; border: 1px solid var(--rj-line); overflow: hidden; transition: box-shadow .25s, border-color .25s; }
+    .rj-m.is-retard { --c: var(--rj-retard); } .rj-m.is-rejete { --c: var(--rj-corriger); } .rj-m.is-en_attente { --c: var(--rj-valider); }
+    .rj-m.ouvert { border-color: color-mix(in srgb, var(--c) 40%, #fff); box-shadow: 0 14px 30px -22px color-mix(in srgb, var(--c) 80%, #000); }
+    .rj-m.envoye { animation: rjEnvoye .6s var(--rj-doux); }
+    @keyframes rjEnvoye { 40% { transform: scale(1.02); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rj-ok) 30%, transparent); } }
+    .rj-m-tete { width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 11px; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+    .rj-m-date { width: 44px; height: 44px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+                 color: var(--c); background: color-mix(in srgb, var(--c) 10%, #fff); }
+    .rj-m-date b { font-size: 17px; font-weight: 800; } .rj-m-date span { margin-top: 2px; font-size: 9.5px; font-weight: 700; text-transform: uppercase; }
+    .rj-m-txt { min-width: 0; }
+    .rj-m-txt small { display: block; font-size: 11px; font-weight: 700; color: var(--rj-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-m-txt b { display: block; font-size: 13.5px; font-weight: 800; color: var(--rj-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-m-txt em { display: block; font-size: 11.5px; font-style: normal; font-weight: 600; color: var(--c); }
+    .rj-m-fleche { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: var(--c); background: color-mix(in srgb, var(--c) 10%, #fff); transition: transform .3s var(--rj-doux); }
+    .rj-m.ouvert .rj-m-fleche { transform: rotate(90deg); }
+    .rj-m-corps { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s var(--rj-doux); }
+    .rj-m.ouvert .rj-m-corps { grid-template-rows: 1fr; }
+    .rj-m-corps > div { overflow: hidden; }
+    .rj-m-form { padding: 2px 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .rj-m-motif { margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 12px; color: #8e1c1c; background: #fdeceb; }
+    .rj-m-fiches { display: flex; flex-direction: column; gap: 5px; }
+    .rj-m-fiches a { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--c) 40%, #fff); text-decoration: none; font-size: 12px; color: #344054; }
+    .rj-m-fiches a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .rj-m-fiches a em { font-style: normal; font-weight: 800; font-size: 11px; color: var(--c); }
+    .rj-m-fiches a.remplie { border-style: solid; border-color: var(--rj-line); } .rj-m-fiches a.remplie i, .rj-m-fiches a.remplie em { color: var(--rj-ok); }
+    .rj-taux { display: flex; align-items: center; gap: 12px; }
+    .rj-taux input[type=range] { flex: 1; accent-color: var(--c); }
+    .rj-taux output { min-width: 70px; text-align: right; font-size: 24px; font-weight: 800; color: var(--rj-ink); font-variant-numeric: tabular-nums; }
+    .rj-taux-reperes { display: flex; justify-content: space-between; margin-top: -6px; font-size: 10.5px; color: var(--rj-mute); }
+    .rj-taux-reperes button { padding: 2px 7px; border: 1px solid var(--rj-line); border-radius: 7px; background: #fff; font: inherit; font-size: 10.5px; font-weight: 700; color: var(--rj-mute); cursor: pointer; }
+    .rj-taux-reperes button:hover { border-color: var(--c); color: var(--c); }
+    .rj-m-ligne { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .rj-m-ligne label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 700; color: var(--rj-mute); }
+    .rj-m-ligne input, .rj-m-ligne textarea { border: 1px solid var(--rj-line); border-radius: 11px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--rj-ink); background: #f8faf9; }
+    .rj-m-ligne input:focus, .rj-m-ligne textarea:focus { outline: none; border-color: var(--c); background: #fff; }
+    .rj-m-envoyer { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; border: 0; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; color: #fff; background: var(--c); transition: filter .2s; }
+    .rj-m-envoyer:hover { filter: brightness(1.08); } .rj-m-envoyer:disabled { opacity: .6; cursor: progress; }
+    .rj-m-erreur { margin: 0; font-size: 12px; font-weight: 600; color: #b42318; }
+    .rj-m-lien { font-size: 11.5px; font-weight: 700; color: var(--rj-dom); text-decoration: none; text-align: center; } .rj-m-lien:hover { text-decoration: underline; }
+
+    .rj-toast { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px;
+                color: #fff; background: #10201e; box-shadow: 0 18px 40px -16px rgba(0,0,0,.5); font-size: 13px; font-weight: 600; animation: rjToast .35s var(--rj-doux) both; }
+    .rj-toast i { color: #7ee2b8; } .rj-toast.erreur i { color: #ff9d8a; }
+    @keyframes rjToast { from { opacity: 0; transform: translateY(14px); } }
+
+    @media (max-width: 640px) {
+        .rj-ruban { top: auto; bottom: 96px; transform: none; width: 46px; gap: 8px; padding: 10px 0; }
+        .rj-ruban:hover, .rj-ruban:focus-visible { width: 46px; }
+        .rj-ruban-pouls, .rj-ruban-mot { display: none; }
+        .rj-tiroir { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(100vh - 50px); animation-name: rjMonteTiroir; }
+        @keyframes rjMonteTiroir { from { transform: translateY(105%); } }
+        .rj-ligne-haute { grid-template-columns: 1fr; justify-items: center; } .rj-compteurs { width: 100%; grid-template-columns: repeat(4, 1fr); }
+        .rj-c { text-align: center; padding: 8px 4px; } .rj-c span { font-size: 10px; }
+        .rj-a { grid-template-columns: 30px minmax(0, 1fr); } .rj-a-actions { grid-column: 2; }
+    }
+    @media print { .rj { display: none !important; } }
+    @media (prefers-reduced-motion: reduce) { .rj *, .rj-tiroir, .rj-voile { animation: none !important; transition: none !important; } }
+    html.sbx-dark .rj-tiroir { background: #12161d; } html.sbx-dark .rj-a, html.sbx-dark .rj-m, html.sbx-dark .rj-vide, html.sbx-dark .rj-cherche input { background: #181c25; border-color: rgba(255,255,255,.08); }
+    html.sbx-dark .rj-a-jalon, html.sbx-dark .rj-m-txt b, html.sbx-dark .rj-onglet.on { color: #f1f5f9; } html.sbx-dark .rj-onglets { background: #1e2430; } html.sbx-dark .rj-curseur-onglet { background: #2a3140; }
+    /* ← ajout : jalon déclaré = verrouillé */
+    .rj-m.is-verrou { background: repeating-linear-gradient(135deg, #f4f5f7 0 9px, #eceef1 9px 18px) !important; border-style: dashed !important; border-color: #cfd4db !important; }
+    .rj-m.is-verrou .rj-m-tete { cursor: not-allowed; }
+    .rj-m.is-verrou .rj-m-date, .rj-m.is-verrou .rj-m-txt { filter: grayscale(1); opacity: .55; }
+    .rj-m-cadenas { flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #344054; color: #fff; font-size: 12px; box-shadow: 0 6px 14px -6px rgba(16,24,40,.6); }
+</style>
+
+<script>
+(function () {
+    var radar = document.getElementById('rjRadar'); if (!radar || radar.dataset.ok) return; radar.dataset.ok = '1';
+    /* hors de tout conteneur animé : sinon « position: fixed » suit la page au lieu de l'écran */
+    if (radar.parentNode !== document.body) document.body.appendChild(radar);
+
+    var $ = function (id) { return document.getElementById(id); };
+    var ruban = $('rjRuban'), tiroir = $('rjTiroir'), voile = $('rjVoile');
+    var jeton = (radar.querySelector('#rjJeton input') || {}).value || '';
+    var CLE = 'rj-{{ request.user.personnel.id|default:"0" }}';
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var fr = function (x) { return (Math.round(x * 10) / 10).toLocaleString('fr-FR'); };
+    var ICONES = { retard: 'fa-triangle-exclamation', rejete: 'fa-rotate-left', a_valider: 'fa-circle-check', bientot: 'fa-hourglass-half' };
+    var JOURS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'], MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    var donnees = null, chargement = null, majLe = null, filtre = 'tous', idsJour = null, minuteur = null;
+    var auj = new Date(); auj.setHours(0, 0, 0, 0);
+    var isoAuj = auj.getFullYear() + '-' + String(auj.getMonth() + 1).padStart(2, '0') + '-' + String(auj.getDate()).padStart(2, '0');
+
+    /* ---- mémoire locale (alertes masquées jusqu'à demain) ---- */
+    function lire() { try { return JSON.parse(localStorage.getItem(CLE) || '{}'); } catch (e) { return {}; } }
+    function ecrire(o) { try { localStorage.setItem(CLE, JSON.stringify(o)); } catch (e) {} }
+    function masquees() { var o = lire(), m = (o.masque && o.masque.jour === isoAuj) ? o.masque.ids : []; return m || []; }
+
+    function charger(force) {
+        if (force) chargement = null;
+        if (!chargement) chargement = fetch('/api/jalons/synthese/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+            .then(function (d) { if (!d || !d.ok) throw 0; donnees = d; majLe = new Date(); majRuban(d); return d; });
+        return chargement;
+    }
+
+    function animerNombre(el, v) {
+        if (!el) return; var avant = parseInt(el.textContent, 10) || 0; el.textContent = v;
+        if (avant !== v) { el.classList.add('bouge'); setTimeout(function () { el.classList.remove('bouge'); }, 320); }
+    }
+    function majRuban(d) {
+        var s = d.stats, max = Math.max.apply(null, d.agenda.map(function (j) { return j.nb; }).concat([1]));
+        animerNombre($('rjRubanRetard'), s.en_retard); animerNombre($('rjRubanValider'), s.a_valider);
+        ruban.classList.toggle('is-alerte', s.en_retard > 0);
+        ruban.title = 'Jalons (touche J) : ' + s.en_retard + ' en retard, ' + s.a_valider + ' à valider';
+        $('rjRubanPouls').innerHTML = d.agenda.map(function (j, i) {
+            return '<i class="' + (j.nb ? 'on' : '') + (j.nb && j.nb === max ? ' max' : '') + (i === 0 ? ' auj' : '') + '" style="width:' + (j.nb ? 10 + Math.round(j.nb * 18 / max) : 8) + 'px"></i>';
+        }).join('');
+    }
+
+    function dateCourte(iso) { var d = new Date(iso + 'T00:00:00'); return { j: String(d.getDate()).padStart(2, '0'), m: MOIS[d.getMonth()] }; }
+    function situation(m) {
+        if (m.statut === 'rejete') return ['rejete', 'Refusé' + (m.motif ? ' : ' + m.motif : '')];
+        if (m.statut === 'en_attente') return ['en_attente', 'Déclaré ' + fr(m.realise) + ' % · verrouillé jusqu’à la décision'];
+        if (m.jours < 0) return ['retard', 'En retard de ' + (-m.jours) + ' j'];
+        if (m.jours === 0) return ['auj', "Échéance aujourd'hui"];
+        return ['avenir', 'Dans ' + m.jours + ' j · soumettable dès maintenant'];
+    }
+
+    /* ---- dessin complet ---- */
+    function dessiner(d) {
+        var s = d.stats;
+        $('rjSous').textContent = (s.total ? s.total + ' jalons actifs · ' + s.echus + ' échus' : 'Aucun jalon planifié') + ' · à jour ' + heure();
+        var t = s.taux_tenus, arc = $('rjArc');
+        if (t === null || t === undefined) { $('rjTaux').textContent = '–'; $('rjTenus').textContent = 'aucun jalon échu'; arc.setAttribute('stroke-dasharray', '0 100'); }
+        else {
+            $('rjTaux').innerHTML = fr(t) + '<small>%</small>'; $('rjTenus').textContent = s.tenus + ' sur ' + s.echus;
+            radar.style.setProperty('--rj-ton', t >= 80 ? '#7ee2b8' : t >= 50 ? '#ffd27a' : '#ff9d8a');
+            requestAnimationFrame(function () { requestAnimationFrame(function () { arc.setAttribute('stroke-dasharray', Math.max(0.5, t) + ' 100'); }); });
+        }
+        radar.querySelectorAll('.rj-c b[data-k]').forEach(function (b) {
+            var v = s[b.dataset.k] || 0; b.textContent = v.toLocaleString('fr-FR');
+            b.parentNode.classList.toggle('is-alerte', v > 0 && (b.dataset.k === 'en_retard' || b.dataset.k === 'a_corriger'));
+        });
+        dessinerAgenda(d); dessinerAlertes(d); dessinerMes(d);
+    }
+    function heure() { return majLe ? majLe.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''; }
+
+    function dessinerAgenda(d) {
+        var max = Math.max.apply(null, d.agenda.map(function (j) { return j.nb; }).concat([1])), total = 0;
+        $('rjJours').innerHTML = d.agenda.map(function (j, i) {
+            var dt = new Date(j.date + 'T00:00:00'), we = dt.getDay() === 0 || dt.getDay() === 6, h = j.nb ? Math.max(18, Math.round(j.nb * 100 / max)) : 0;
+            total += j.nb;
+            var lib = dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) + ' : ' + (j.nb ? j.nb + ' jalon' + (j.nb > 1 ? 's' : '') : 'aucun jalon');
+            return '<li><button type="button" class="rj-j' + (j.nb ? '' : ' is-vide') + (j.nb && j.nb === max ? ' is-max' : '') + (we ? ' is-we' : '') + (i === 0 ? ' is-auj' : '') +
+                   '" data-i="' + i + '" aria-label="' + esc(lib) + '" title="' + esc(lib) + '">' +
+                   '<span class="rj-j-barre"><i style="height:' + h + '%; animation-delay:' + (i * 35) + 'ms"></i><span class="rj-j-nb">' + j.nb + '</span></span>' +
+                   '<span class="rj-j-jour">' + (i === 0 ? 'Auj.' : JOURS[dt.getDay()]) + '<b>' + dt.getDate() + '</b></span></button></li>';
+        }).join('');
+        $('rjJours').style.gridTemplateColumns = 'repeat(14, minmax(0, 1fr))';
+        $('rjPoulsTotal').textContent = total ? total + ' échéance' + (total > 1 ? 's' : '') : 'aucune échéance';
+    }
+    $('rjJours').addEventListener('click', function (e) {
+        var b = e.target.closest('.rj-j'); if (!b || !donnees) return;
+        var j = donnees.agenda[+b.dataset.i], det = $('rjJourDetail'), deja = b.classList.contains('choisi');
+        $('rjJours').querySelectorAll('.rj-j.choisi').forEach(function (x) { x.classList.remove('choisi'); });
+        if (deja) { det.hidden = true; idsJour = null; dessinerMes(donnees); return; }
+        b.classList.add('choisi');
+        var dt = new Date(j.date + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+        det.innerHTML = '<b>' + esc(dt.charAt(0).toUpperCase() + dt.slice(1)) + '</b>' + (j.nb ? '<ul>' + j.jalons.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
+                        (j.nb > j.jalons.length ? '<li>…</li>' : '') + '</ul>' : '<span>Aucune échéance ce jour-là.</span>');
+        det.hidden = false;
+        idsJour = j.ids && j.ids.length ? j.ids : null;
+        if (idsJour) { dessinerMes(donnees); }
+    });
+
+    function dessinerAlertes(d) {
+        var cachees = masquees(), vis = d.alertes.filter(function (a) { return cachees.indexOf(a.type + a.id) < 0; });
+        var badge = $('rjNbAlertes'); badge.hidden = !vis.length; badge.textContent = vis.length;
+        $('rjListe').innerHTML = vis.length ? vis.map(function (a) {
+            var action = a.type === 'a_valider' ? '<a class="rj-a-btn" href="' + esc(a.lien) + '">Valider</a>'
+                                                : '<button type="button" class="rj-a-btn" data-soumettre="' + a.id + '">' + esc(a.action) + '</button>';
+            return '<li class="rj-a is-' + esc(a.type) + '" data-cle="' + esc(a.type + a.id) + '"><span class="rj-a-ic" aria-hidden="true"><i class="fa-solid ' + (ICONES[a.type] || 'fa-flag') + '"></i></span>' +
+                   '<span class="rj-a-txt"><span class="rj-a-op">' + esc(a.operation) + '</span><span class="rj-a-jalon">' + esc(a.jalon) + '</span>' +
+                   '<span class="rj-a-detail" title="' + esc(a.texte) + '">' + esc(a.texte) + '</span></span>' +
+                   '<span class="rj-a-actions">' + action + '<button type="button" class="rj-a-masquer" data-masquer title="Masquer jusqu’à demain" aria-label="Masquer jusqu’à demain"><i class="fa-solid fa-xmark"></i></button></span></li>';
+        }).join('') : '<li class="rj-vide"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><b>Rien à signaler</b><span>Aucun jalon ne demande votre action aujourd’hui.</span></li>';
+        var nbCache = d.alertes.length - vis.length, p = $('rjMasques');
+        p.hidden = !nbCache; p.innerHTML = nbCache + ' alerte' + (nbCache > 1 ? 's masquées' : ' masquée') + " jusqu'à demain · <button type=\"button\" data-reafficher>Réafficher</button>";
+    }
+    $('rjListe').addEventListener('click', function (e) {
+        var m = e.target.closest('[data-masquer]');
+        if (m) {
+            var li = m.closest('.rj-a'), o = lire(); o.masque = { jour: isoAuj, ids: masquees().concat([li.dataset.cle]) }; ecrire(o);
+            li.classList.add('part'); setTimeout(function () { dessinerAlertes(donnees); }, 280); return;
+        }
+        var s = e.target.closest('[data-soumettre]'); if (s) ouvrirJalon(+s.dataset.soumettre);
+    });
+    $('rjMasques').addEventListener('click', function (e) { if (e.target.closest('[data-reafficher]')) { var o = lire(); delete o.masque; ecrire(o); dessinerAlertes(donnees); } });
+
+    /* ---- mes jalons : liste filtrable + soumission rapide ---- */
+    function correspond(m) {
+        var q = ($('rjCherche').value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (q && (m.operation + ' ' + m.nom).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(q) < 0) return false;
+        if (idsJour && idsJour.indexOf(m.id) < 0) return false;
+        var e = situation(m)[0];
+        if (filtre === 'retard') return e === 'retard';
+        if (filtre === 'rejete') return e === 'rejete';
+        if (filtre === 'attente') return e === 'en_attente';
+        if (filtre === 'semaine') return m.jours >= 0 && m.jours <= 6 && m.statut === 'vide';
+        return true;
+    }
+    function dessinerMes(d) {
+        var liste = (d.mes_jalons || []).filter(correspond), nb = $('rjNbMes');
+        var aFaire = (d.mes_jalons || []).filter(function (m) { return m.statut !== 'en_attente'; }).length;
+        nb.hidden = !aFaire; nb.textContent = aFaire;
+        if (!d.peut_soumettre) { $('rjMes').innerHTML = '<li class="rj-vide"><b>Aucun profil de responsable</b><span>Seul un responsable de jalon peut soumettre un avancement.</span></li>'; return; }
+        $('rjMes').innerHTML = liste.length ? liste.map(function (m) {
+            var e = situation(m), dc = dateCourte(m.date), v = m.realise !== null ? m.realise : m.prevu;
+            var cls = e[0] === 'auj' ? 'avenir' : e[0];
+            if (m.statut === 'en_attente') {        /* déclaré → gris, cadenas, plus cliquable */
+                return '<li class="rj-m is-en_attente is-verrou" data-id="' + m.id + '" title="Déclaré : verrouillé jusqu’à la décision du validateur">' +
+                    '<button type="button" class="rj-m-tete" disabled aria-disabled="true"><span class="rj-m-date"><b>' + dc.j + '</b><span>' + dc.m + '</span></span>' +
+                    '<span class="rj-m-txt"><small>' + esc(m.operation) + '</small><b>' + esc(m.nom) + '</b><em>' + esc(e[1]) + '</em></span>' +
+                    '<span class="rj-m-cadenas" aria-hidden="true"><i class="fa-solid fa-lock"></i></span></button></li>';
+            }
+            return '<li class="rj-m is-' + cls + '" data-id="' + m.id + '">' +
+                '<button type="button" class="rj-m-tete" aria-expanded="false"><span class="rj-m-date"><b>' + dc.j + '</b><span>' + dc.m + '</span></span>' +
+                '<span class="rj-m-txt"><small>' + esc(m.operation) + '</small><b>' + esc(m.nom) + '</b><em>' + esc(e[1]) + '</em></span>' +
+                '<span class="rj-m-fleche" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span></button>' +
+                '<div class="rj-m-corps"><div><form class="rj-m-form" data-id="' + m.id + '">' +
+                (m.statut === 'rejete' && m.motif ? '<p class="rj-m-motif"><b>Refusé :</b> ' + esc(m.motif) + '</p>' : '') +
+                (m.fiches.length ? '<div class="rj-m-fiches">' + m.fiches.map(function (f) {
+                    return '<a class="' + (f.remplie ? 'remplie' : '') + '" href="' + esc(f.lien) + '"><i class="fa-regular ' + (f.remplie ? 'fa-circle-check' : 'fa-file-lines') + '"></i><span>' + esc(f.nom) + '</span><em>' + (f.remplie ? 'Revoir' : 'Remplir') + '</em></a>';
+                }).join('') + '</div>' : '') +
+                '<div class="rj-taux"><input type="range" min="0" max="100" step="0.5" value="' + v + '" name="curseur" aria-label="Taux réalisé"><output>' + fr(v) + ' %</output></div>' +
+                '<div class="rj-taux-reperes"><button type="button" data-v="' + m.prevu + '">Prévu ' + fr(m.prevu) + ' %</button><button type="button" data-v="100">Terminé 100 %</button></div>' +
+                '<div class="rj-m-ligne"><input type="hidden" name="taux_realise" value="' + v + '">' +
+                '<label>Date du constat<input type="date" name="date_constat" value="' + isoAuj + '" max="' + isoAuj + '" required></label>' +
+                '<label>Commentaire <small>(obligatoire si le réalisé baisse)</small><textarea name="commentaire" rows="2" placeholder="Ce qui a été fait, difficultés…"></textarea></label></div>' +
+                '<p class="rj-m-erreur" hidden></p>' +
+                '<button type="submit" class="rj-m-envoyer"><i class="fa-solid fa-paper-plane"></i> Soumettre ce jalon</button>' +
+                '<a class="rj-m-lien" href="' + esc(m.lien) + '">Ajouter un justificatif sur la page du plan</a>' +
+                '</form></div></div></li>';
+        }).join('') : '<li class="rj-vide"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><b>Rien dans cette sélection</b><span>Changez de filtre ou de jour.</span></li>';
+    }
+    $('rjMes').addEventListener('click', function (e) {
+        var t = e.target.closest('.rj-m-tete');
+        if (t) {
+            var li = t.parentNode, deja = li.classList.contains('ouvert');
+            $('rjMes').querySelectorAll('.rj-m.ouvert').forEach(function (x) { x.classList.remove('ouvert'); x.querySelector('.rj-m-tete').setAttribute('aria-expanded', 'false'); });
+            if (!deja) { li.classList.add('ouvert'); t.setAttribute('aria-expanded', 'true'); }
+            return;
+        }
+        var r = e.target.closest('.rj-taux-reperes button');
+        if (r) { var f = r.closest('form'); poserTaux(f, parseFloat(r.dataset.v)); }
+    });
+    function poserTaux(f, v) { f.curseur.value = v; f.taux_realise.value = v; f.querySelector('output').textContent = fr(v) + ' %'; }
+    $('rjMes').addEventListener('input', function (e) { if (e.target.name === 'curseur') poserTaux(e.target.form, parseFloat(e.target.value)); });
+    $('rjMes').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var f = e.target, btn = f.querySelector('.rj-m-envoyer'), err = f.querySelector('.rj-m-erreur'), donneesF = new FormData(f);
+        donneesF.delete('curseur'); donneesF.append('csrfmiddlewaretoken', jeton);
+        btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Envoi…'; err.hidden = true;
+        fetch('/saisir-realise/' + f.dataset.id + '/', { method: 'POST', body: donneesF, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': jeton } })
+            .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Réponse inattendue du serveur.' }; }); })
+            .then(function (rep) {
+                if (!rep.ok) throw rep.message || 'Envoi impossible.';
+                var li = f.closest('.rj-m'); li.classList.add('envoye');
+                toast(rep.message || 'Jalon soumis.');
+                setTimeout(function () { charger(true).then(dessiner); }, 500);
+                try { localStorage.setItem('operaplus-jalons-maj', String(Date.now())); } catch (e) {}
+            })
+            .catch(function (m) { err.textContent = typeof m === 'string' ? m : 'Envoi impossible, vérifiez la connexion.'; err.hidden = false; btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Soumettre ce jalon'; });
+    });
+    $('rjCherche').addEventListener('input', function () { if (donnees) dessinerMes(donnees); });
+    radar.querySelector('.rj-filtres').addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return; choisirFiltre(b.dataset.f);
+    });
+    function choisirFiltre(f) {
+        filtre = f; radar.querySelectorAll('.rj-filtres button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === f); });
+        if (donnees) dessinerMes(donnees);
+    }
+    function ouvrirJalon(id) {
+        montrerPan('M'); choisirFiltre('tous'); idsJour = null; $('rjCherche').value = ''; dessinerMes(donnees);
+        var li = $('rjMes').querySelector('.rj-m[data-id="' + id + '"]');
+        if (li) { li.querySelector('.rj-m-tete').click(); setTimeout(function () { li.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); }
+    }
+    /* compteurs du haut = raccourcis vers « Mes jalons » filtrés */
+    radar.querySelectorAll('.rj-c[data-filtre]').forEach(function (b) { b.addEventListener('click', function () { montrerPan('M'); choisirFiltre(b.dataset.filtre); }); });
+
+    /* ---- onglets ---- */
+    function montrerPan(p) {
+        $('rjPanA').hidden = p !== 'A'; $('rjPanM').hidden = p !== 'M';
+        $('rjOngletA').classList.toggle('on', p === 'A'); $('rjOngletM').classList.toggle('on', p === 'M');
+        $('rjOngletA').setAttribute('aria-selected', p === 'A'); $('rjOngletM').setAttribute('aria-selected', p === 'M');
+        radar.querySelector('.rj-onglets').classList.toggle('droite', p === 'M');
+        try { var o = lire(); o.pan = p; ecrire(o); } catch (e) {}
+    }
+    radar.querySelectorAll('.rj-onglet').forEach(function (b) { b.addEventListener('click', function () { montrerPan(b.dataset.pan); }); });
+
+    function toast(msg, erreur) {
+        var t = $('rjToast'); t.className = 'rj-toast' + (erreur ? ' erreur' : '');
+        t.innerHTML = '<i class="fa-solid ' + (erreur ? 'fa-circle-exclamation' : 'fa-circle-check') + '"></i><span>' + esc(msg) + '</span>'; t.hidden = false;
+        clearTimeout(t._m); t._m = setTimeout(function () { t.hidden = true; }, 3800);
+    }
+
+    /* ---- ouverture, fermeture, raccourci, actualisation ---- */
+    function ouvrir() {
+        tiroir.hidden = false; voile.hidden = false; ruban.setAttribute('aria-expanded', 'true');
+        document.documentElement.style.overflow = 'hidden'; $('rjFermer').focus();
+        montrerPan(lire().pan || 'A');
+        charger().then(dessiner).catch(erreurChargement);
+        clearInterval(minuteur); minuteur = setInterval(function () { charger(true).then(dessiner).catch(function () {}); }, 5 * 60 * 1000);
+    }
+    function fermer() {
+        if (tiroir.hidden) return;
+        tiroir.hidden = true; voile.hidden = true; ruban.setAttribute('aria-expanded', 'false');
+        document.documentElement.style.overflow = ''; clearInterval(minuteur); ruban.focus();
+    }
+    function erreurChargement() {
+        $('rjSous').textContent = 'Données indisponibles pour le moment.'; chargement = null;
+        $('rjListe').innerHTML = '<li class="rj-vide"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true" style="color:#94a3b8"></i><b>Impossible de charger les jalons</b><span>Cliquez sur ↻ pour réessayer.</span></li>';
+    }
+    ruban.addEventListener('click', function () { tiroir.hidden ? ouvrir() : fermer(); });
+    $('rjFermer').addEventListener('click', fermer);
+    voile.addEventListener('click', fermer);
+    $('rjRafraichir').addEventListener('click', function () {
+        var b = this; b.classList.add('tourne');
+        charger(true).then(function (d) { dessiner(d); toast('Jalons actualisés.'); }).catch(erreurChargement).then(function () { b.classList.remove('tourne'); });
+    });
+    document.addEventListener('keydown', function (e) {
+        var saisie = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || (e.target && e.target.isContentEditable);
+        if ((e.key === 'j' || e.key === 'J') && !saisie && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); tiroir.hidden ? ouvrir() : fermer(); return; }
+        if (e.key === 'Escape') fermer();
+        if (e.key === 'Tab' && !tiroir.hidden) {
+            var f = [].filter.call(tiroir.querySelectorAll('a, button, input, textarea'), function (x) { return x.offsetParent !== null && !x.disabled; });
+            if (!f.length) return;
+            if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+            else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+        }
+    });
+    (window.requestIdleCallback || function (f) { setTimeout(f, 1200); })(function () { charger().catch(function () { chargement = null; }); });
+
+    /* ---- temps réel : toute soumission / validation / rejet fait bouger le radar tout de suite ----
+       • même page : window.dispatchEvent(new CustomEvent('jalons:change'))  (ou window.jalonsChange())
+       • autres onglets : la clé localStorage « operaplus-jalons-maj » change
+       • retour sur l'onglet après plus d'une minute : actualisation */
+    var dernierSignal = 0;
+    function actualiser() {
+        var t = Date.now(); if (t - dernierSignal < 400) return; dernierSignal = t;
+        charger(true).then(function (d) { if (!tiroir.hidden) dessiner(d); }).catch(function () { chargement = null; });
+    }
+    window.jalonsChange = function () {
+        try { localStorage.setItem('operaplus-jalons-maj', String(Date.now())); } catch (e) {}
+        window.dispatchEvent(new CustomEvent('jalons:change'));
+    };
+    window.addEventListener('jalons:change', actualiser);
+    window.addEventListener('storage', function (e) { if (e.key === 'operaplus-jalons-maj') actualiser(); });
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && (!majLe || Date.now() - majLe.getTime() > 60000)) actualiser();
+    });
+})();
+</script>
+{% endif %}

@@ -1,4 +1,12 @@
 # -*- coding: utf-8 -*-
+# =====================================================================================================
+#  OPERAPLUS — vues.
+#  Le suivi des opérations se fait par JALONS (plus de « transactions ») : tout ce qui les concerne est
+#  regroupé dans la section « JALONS » à la fin de ce fichier (planification, saisie du réalisé,
+#  validation, retards, relances, page de pilotage, formulaires de collecte).
+#  Les compteurs du menu (opérations et jalons en retard, réalisés à valider) sont calculés une seule
+#  fois dans basis() → compteurs_jalons() : inutile de les recalculer dans chaque vue.
+# =====================================================================================================
 # Imports « * » en PREMIER : models.py exporte aussi « datetime » (la classe) ; les imports nommés
 # qui suivent doivent garder le dernier mot, comme dans le fichier d'origine (datetime = le module).
 from .serializers import *
@@ -139,6 +147,7 @@ import logging
 from django.views.decorators.cache import cache_page, cache_control, never_cache
 import re as _re
 from django_countries import countries
+from .vue_save_jalons import save_jalons, enregistrer_jalons_operation   # fonctions des jalons (module ctn_bpf/vue_save_jalons.py)
 def save_institution(request):
     lien = request.POST['lien']
     groupe=request.POST['groupe']
@@ -328,133 +337,6 @@ def roles(request):
 
 
 logger = logging.getLogger(__name__)
-
-
-@login_required
-def EditPlanification(request):
-    """
-    Met à jour la planification d'une opération et recrée les indicateurs de suivi
-    """
-    if request.method != 'POST':
-        return redirect(request.META.get('HTTP_REFERER', '/'))
-    
-    with db_transaction.atomic():
-        try:
-            # Récupération et validation des données du formulaire
-            operation_id = request.POST.get('operation')
-            date_debut_str = request.POST.get('date_debut')
-            date_echeance_str = request.POST.get('date_echeance')
-            frequence_str = request.POST.get('frequence', '').strip()
-            responsable_id = request.POST.get('responsable')
-            
-            if not all([operation_id, date_debut_str, date_echeance_str]):
-                dj_messages.error(request, "Tous les champs obligatoires doivent être remplis.")
-                return redirect(request.META.get('HTTP_REFERER', '/'))
-            
-            # Récupération de l'opération et du contexte
-            operation = get_object_or_404(Operation, id=operation_id)
-            context = basis(request)
-            actual_institution = context['actual_institution']
-            
-            # Conversion et validation des dates
-            try:
-                date_debut = datetime.datetime.strptime(date_debut_str, '%Y-%m-%d').date()
-                date_echeance = datetime.datetime.strptime(date_echeance_str, '%Y-%m-%d').date() 
-            except ValueError:
-                dj_messages.error(request, "Format de date invalide. Utilisez YYYY-MM-DD.")
-                return redirect(request.META.get('HTTP_REFERER', '/'))
-            
-            # Validation des dates
-            if date_debut > date_echeance:
-                dj_messages.error(request, "La date de début doit être antérieure à la date d'échéance.")
-                return redirect(request.META.get('HTTP_REFERER', '/'))
-            
-            # Calcul du nombre total de jours
-            total_jours = (date_echeance - date_debut).days + 1
-            nombre_etapes = 0
-            
-            # Mise à jour de l'opération
-            operation.date_debut = date_debut
-            operation.date_echeance = date_echeance
-            operation.nombre_jour = total_jours
-            operation.frequence = frequence_str
-            
-            operation.save()
-            
-            # Suppression des anciens indicateurs de suivi
-            IndicateurValeur.objects.filter(
-                operation=operation,
-                type_donnee='PREVISION',
-                institution=actual_institution
-            ).delete()
-            
-            # Création des nouveaux indicateurs si fréquence fournie
-            if frequence_str:
-                try:
-                    frequence = int(frequence_str)
-                    if frequence > 0 and frequence <= total_jours:
-                        nombre_etapes = (total_jours - 1) // frequence
-                        
-                        if nombre_etapes > 0:
-                            pourcentage_par_etape = 100.0 / nombre_etapes
-                            
-                            for i in range(nombre_etapes):
-                                # S'assurer que la date ne dépasse pas date_echeance
-                                date_transaction = min(
-                                    date_debut + timedelta(days=(i + 1) * frequence),
-                                    date_echeance
-                                )
-                                progression_cumulee = min(100.0, (i + 1) * pourcentage_par_etape)
-                                
-                                IndicateurValeur.objects.create(
-                                    operation=operation,
-                                    valeur=progression_cumulee,
-                                    type_donnee='PREVISION',
-                                    date_enregistrement=date_transaction,
-                                    institution=actual_institution,
-                                    personnel_id=responsable_id,  # Utilise l'ID directement
-                                    etat=False
-                                )
-                
-                except ValueError:
-                    logger.warning(f"Fréquence invalide fournie: {frequence_str}")
-            
-            # Message de succès
-            dj_messages.success(request, 
-                f"✅ Planification mise à jour avec succès! "
-                f"{total_jours} jour(s) total, {nombre_etapes} étape(s) de suivi créées."
-            )
-            
-        except Operation.DoesNotExist:
-            dj_messages.error(request, "❌ Opération non trouvée.")
-            logger.error(f"Opération {operation_id} non trouvée")
-        except Exception as e:
-            logger.error(f"Erreur lors de la mise à jour de la planification: {str(e)}", exc_info=True)
-            dj_messages.error(request, f"❌ Erreur lors de la mise à jour: {str(e)}")
-    
-    return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
-def UpdateTransaction(request, id ):
-    indicateur_valeur = IndicateurValeur.objects.get(id=int(id))
-    try:
-        nom = request.POST.get('nom')
-        
-        date_enregistrement = request.POST.get('date_enregistrement')
-        
-        valeur = request.POST.get('valeur')
-        
-        indicateur_valeur.nom = nom
-        indicateur_valeur.date_enregistrement = date_enregistrement
-        indicateur_valeur.valeur = valeur
-
-        indicateur_valeur.personnel = request.POST.get('personnel') if request.POST.get('personnel') else None
-        
-        indicateur_valeur.save()
-        dj_messages.success(request, 'Mise a jour reussie')
-    except Exception as e:
-        dj_messages.error(request, f'Erreur survenue aucour de la mise a jour: {e}')
-    return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
 def save_gestion(request):
@@ -731,7 +613,6 @@ def save_gestion(request):
             dj_messages.info(request,'Renseignez Les Champs Obligatoires')
 
 
-
         # indicateur_id = request.POST['indicateur_id']
         entity = DataSetValue(m_dataset=r_dataset, m_user=r_user, m_period_value=r_period1,
                               m_sub_period_value=r_period2)
@@ -811,181 +692,134 @@ def alert_notifs(request, search=None, tree=None, report=0):
     if not actual_institution:
         return redirect('/no_institution/')
     template = "alert_notifs.html"
-    operation_historic = IndicateurValeur.objects.order_by('date_enregistrement').filter(type_donnee="PREVISION")
-    count = {} 
-    count_indicateur = operation_historic.count()
-
-    count['count_indicateur'] = count_indicateur
-    maintenant = timezone.now()
-   
-
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt = maintenant, 
-        # personnel=request.user.personnel,
-        m_institution = actual_institution,
-        etat = 0
-    ).count()
-    context['operations_delay'] = operations_delay
-
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()
-
-    personnel=Personnel.objects.filter(actual_institution_id=context['actual_institution'])
-    context['personnel']=personnel
     perso = request.user.personnel
-    context['report'] = report
-    context['operation_historic'] = operation_historic
-    history = HistoricRACI.objects.all()
-        
-    context['history'] = history
-    structure = Structure.objects.filter(institution_id=context['actual_institution'])
-    context['structure'] = structure
-    periode_ok = PeriodeOk.objects.all()
-    context['periode_ok'] = periode_ok
-    repeat_mode = context["actual_institution"].repeat_mode
-    dataset=DataSet.objects.filter(m_institution_id = context['actual_institution'])
 
-    dataset_operation = DataSetOperation.objects.all()
-
-    context['dataset_operation'] = dataset_operation
-
-
-
-    personnels = request.user.personnel.mail
-
-    operation_transaction = IndicateurValeur.objects.filter(institution_id = context['actual_institution'], etat=True, etat_validation=False)
-
-
-
-
-    # operation_mail = Operation.objects.filter(accountable=personnels, m_institution_id = actual_institution)
-    #
-    # context['operation_mail'] = operation_mail
-
-
-    context['dataset']=dataset
-    if repeat_mode:
-        na_class = OperationDetails
-        if report == 0:
-            main_operations = Operation.objects.filter(personnel=perso.id,
-                                                       etat='0').order_by('priorite')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 1:
-            main_operations = na_class.objects.filter(m_operation__accountable=perso.id,
-                                                      etat='1')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 2:
-            main_operations = na_class.objects.filter(m_operation__consulted=perso.id,
-                                                      etat='1')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 3:
-            main_operations = na_class.objects.filter(m_operation__informed=perso.id,
-                                                      etat='2')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 100:
-            main_operations = na_class.objects.filter()
+    # Opérations à afficher selon le rôle RACI (toujours dans l'institution active)
+    if context["actual_institution"].repeat_mode and report != 0:
+        filtres = {1: {'m_operation__accountable': perso.id, 'etat': '1'},
+                   2: {'m_operation__consulted': perso.id, 'etat': '1'},
+                   3: {'m_operation__informed': perso.id, 'etat': '2'},
+                   100: {}}.get(report)
+        ids = OperationDetails.objects.filter(**filtres).values('m_operation_id') if filtres is not None else []
+        main_operations = Operation.objects.filter(id__in=ids)
     else:
-        na_class = Operation
-        if report == 0:
-            main_operations = na_class.objects.filter(personnel=perso.id,
-                                                      etat='0')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 1:
-            main_operations = na_class.objects.filter(accountable=perso.id,
-                                                      etat='1')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 2:
-            main_operations = na_class.objects.filter(consulted=perso.id,
-                                                      etat='0')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 3:
-            main_operations = na_class.objects.filter(informed=perso.id,
-                                                      etat='2')  # .values('m_institution','code','nom','id','date_creation')
-        elif report == 100:
-            main_operations = na_class.objects.filter()
-    bool(main_operations)
-    if repeat_mode and report != 0:
-        tmp = list()
-        for n in main_operations:
-            tmp.append(n.m_operation.id)
-        main_operations = Operation.objects.filter(id__in=tmp)
+        filtres = {0: {'personnel': perso.id, 'etat': '0'},
+                   1: {'accountable': perso.id, 'etat': '1'},
+                   2: {'consulted': perso.id, 'etat': '0'},
+                   3: {'informed': perso.id, 'etat': '2'},
+                   100: {}}.get(report)
+        main_operations = Operation.objects.filter(**filtres) if filtres is not None else Operation.objects.none()
+    main_operations = (main_operations.filter(m_institution=actual_institution)
+                       .select_related('m_institution').distinct().order_by('-date_creation'))
 
-    main_operations = main_operations.order_by('-date_creation')
-    if tree == '1':
-        entHidden = request.POST["entHidden"]
-        context["entHidden"] = entHidden.split("#")
-        main_operations = main_operations.filter(code__contains=entHidden)
-    tmp = list()
-    try:
-        n = InsitutionEntities.objects.filter(m_institution=context['actual_institution']).count()
-    except:
-        n = 0
+    if tree == '1' and request.POST.get('entHidden'):
+        main_operations = main_operations.filter(code__contains=request.POST['entHidden'])
 
-    for i in range(n):
-        tmp.append(set())
+    # Pagination sur la requête (plus de list() de toutes les opérations)
+    paginator_o = Paginator(main_operations, 10)
+    elements_page = paginator_o.get_page(request.GET.get('page'))
+    ids_page = [o.id for o in elements_page]
 
-    for o in main_operations:
-        if o.code != None:
-            o2 = o.code.split("#")
-            try:
-                for i in range(n):
-                    tmp[i].add(o2[i])
-            except:
-                pass
+    # Jalons par opération de la page : en attente de validation, total et validés
+    aujourd_hui = timezone.localdate()
+    jalons = (JalonOperation.objects.filter(operation_id__in=ids_page, actif=True)
+              .values('operation_id')
+              .annotate(attente=Count('id', filter=Q(statut_validation=JalonOperation.EN_ATTENTE, taux_realise__isnull=False)),
+                        total=Count('id'),
+                        valides=Count('id', filter=Q(statut_validation=JalonOperation.VALIDE, taux_realise__isnull=False)),
+                        retard=Count('id', filter=Q(date_delais__lt=aujourd_hui) & _non_realise()),
+                        rejetes=Count('id', filter=Q(statut_validation=JalonOperation.REJETE))))
+    par_op = {j['operation_id']: j for j in jalons}
+    context['counts_dict'] = {i: j['attente'] for i, j in par_op.items()}
 
-    ents = list()
-    for i in range(n):
-        try:
-            ents.append({
-                "hierachie": i,
-                'entities': Entity.objects.filter(id__in=list(tmp[i]))
-            })
-        except:
-            pass
-    context['ents'] = ents
-    context['n'] = n
+    # Formulaires rattachés aux jalons : par opération, chaque formulaire avec ses fiches remplies / à remplir
+    fiches = (DataSetJalon.objects.filter(jalon__operation_id__in=ids_page, jalon__actif=True)
+              .values('jalon__operation_id', 'dataset_id', 'dataset__m_name')
+              .annotate(fiches=Count('id'), remplies=Count('id', filter=Q(count_write__gt=0) | Q(soumis=True) | Q(valide=True)))
+              .order_by('dataset__m_name'))
+    formulaires_jalons = {}
+    for f in fiches:
+        formulaires_jalons.setdefault(f['jalon__operation_id'], []).append(
+            {'id': f['dataset_id'], 'nom': f['dataset__m_name'] or 'Formulaire sans nom', 'fiches': f['fiches'], 'remplies': f['remplies']})
 
-    main_operations2 = OperationRole.objects.filter(m_personnel=perso.id).values('m_operation')
-    context['main_operations2'] = main_operations2
-    # operations = perso.get_taches() #get_operations()
+    # Liste des jalons de chaque opération, avec leurs fiches à remplir et l'état en clair
+    MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+    fiches_par_jalon = {}
+    for f in (DataSetJalon.objects.filter(jalon__operation_id__in=ids_page, jalon__actif=True)
+              .select_related('dataset').order_by('dataset__m_name')):
+        fiches_par_jalon.setdefault(f.jalon_id, []).append({
+            'nom': f.dataset.m_name if f.dataset else 'Formulaire',
+            'remplie': bool(f.count_write or f.soumis or f.valide),
+            'lien': f"/detail-formulaire/{{op}}/{f.dataset_id}/?jalon={f.jalon_id}",
+        })
+    jalons_par_op = {}
+    for j in (JalonOperation.objects.filter(operation_id__in=ids_page, actif=True)
+              .order_by('operation_id', 'date_delais', 'ordre')):
+        liste = jalons_par_op.setdefault(j.operation_id, [])
+        statut = j.statut_validation if j.taux_realise is not None else 'vide'
+        jours = (j.date_delais - aujourd_hui).days if j.date_delais else 0
+        if statut == JalonOperation.VALIDE:
+            etat = 'valide'
+        elif statut == JalonOperation.EN_ATTENTE:
+            etat = 'en_attente'
+        elif statut == JalonOperation.REJETE:
+            etat = 'rejete'
+        elif jours < 0:
+            etat = 'retard'
+        elif jours == 0:
+            etat = 'a_soumettre'
+        else:
+            etat = 'avenir'
+        fiches = [dict(f, lien=f['lien'].replace('{op}', str(j.operation_id))) for f in fiches_par_jalon.get(j.id, [])]
+        liste.append({
+            'id': j.id, 'n': len(liste) + 1, 'nom': j.nom or '', 'date': j.date_delais.isoformat() if j.date_delais else '',
+            'date_fr': j.date_delais.strftime('%d/%m/%Y') if j.date_delais else '',
+            'jour': j.date_delais.strftime('%d') if j.date_delais else '–',
+            'mois': MOIS_COURTS[j.date_delais.month - 1] if j.date_delais else '',
+            'prevu': float(j.taux_planifiee or 0),
+            'realise': float(j.taux_realise) if j.taux_realise is not None else None,
+            'date_constat': j.date_constat.isoformat() if j.date_constat else '',
+            'statut': statut, 'etat': etat, 'jours': jours, 'retard_j': -jours if jours < 0 else 0,
+            'motif': j.motif_rejet or '', 'commentaire': j.commentaire or '',
+            # un jalon peut être soumis à tout moment, SAUF une fois déclaré : il est verrouillé jusqu'à la décision
+            'ouvert': etat not in ('en_attente', 'valide'), 'verrouille': etat == 'en_attente', 'fiches': fiches,
+            'fiches_a_remplir': sum(1 for f in fiches if not f['remplie']),
+        })
 
-    results = list()
-    results = list(main_operations)
-    """
-	for o in operations:
-		if o.progression() == 0 and o.rapported() in ['0',None] :
-			results.append(o)
-	"""
-    nb_total = IndicateurValeur.objects.filter(
-    type_donnee='PREVISION',
-    personnel=request.user.personnel,
-    
-    operation__m_institution_id=actual_institution
-    ).count()
+    def prochaine_etape(jalons):
+        """Le jalon sur lequel l'utilisateur doit agir maintenant (ou le prochain à venir)."""
+        for voulu in (('rejete',), ('retard',), ('a_soumettre',)):
+            for x in jalons:
+                if x['etat'] in voulu:
+                    return x
+        return next((x for x in jalons if x['etat'] == 'avenir'), None)
 
-        # 2. On récupère les comptes en une seule requête SQL
-    # On groupe par operation_id
-    counts = IndicateurValeur.objects.filter(
-        operation__in=results, etat=False
-    ).values('operation_id').annotate(total=Count('id'))
+    for operation in elements_page:
+        stats = par_op.get(operation.id, {})
+        operation.jalons_liste = jalons_par_op.get(operation.id, [])
+        operation.prochain_jalon = prochaine_etape(operation.jalons_liste)
+        operation.jalons_en_validation = sum(1 for x in operation.jalons_liste if x['etat'] == 'en_attente')
+        operation.has_dataset = operation.dataset.exists()
+        operation.nb_total = stats.get('total', 0)
+        operation.nb_completed = stats.get('valides', 0)
+        operation.nb_jalons = stats.get('total', 0)
+        operation.nb_jalons_retard = stats.get('retard', 0)
+        operation.nb_jalons_a_valider = stats.get('attente', 0)
+        operation.nb_jalons_rejetes = stats.get('rejetes', 0)
+        operation.pct_jalons_valides = round(operation.nb_completed * 100 / operation.nb_jalons) if operation.nb_jalons else 0
+        operation.formulaires_jalons = formulaires_jalons.get(operation.id, [])
 
-    # 3. On transforme le résultat en dictionnaire pour un accès ultra-rapide (O(1))
-    # Dictionnaire : {id_operation: total}
-    counts_dict = {item['operation_id']: item['total'] for item in counts}
-    context['counts_dict'] = counts_dict
+    # Formulaires liés : seulement ceux des opérations de la page
+    context['dataset_operation'] = (DataSetOperation.objects.filter(operation_id__in=ids_page)
+                                    .select_related('dataset'))
 
-    transaction_en_attente = IndicateurValeur.objects.filter(institution_id = actual_institution, etat=True).count() 
-    context['transaction_en_attente'] = transaction_en_attente
-
-
-   
-    paginator_o = Paginator(results, 10)
-    page_number_o = request.GET.get('page')
-    elements_page = paginator_o.get_page(page_number_o)
-    # oeuvres_date
+    context['report'] = report
     context['menu'] = 'aN'
     context['pages_o'] = elements_page
+    context['lines'] = elements_page
     context['num_pages'] = paginator_o.num_pages
+    context['nb_operations'] = paginator_o.count
     context['page_range'] = paginator_o.page_range
-
-    context['lines'] = context['pages_o']
-    context['operation_transaction'] = operation_transaction
-    # operations=Operation.objects.all()
-    for operation in context['pages_o']:
-        operation.has_dataset= operation.dataset.exists()
     return render(request, template, context)
 
 
@@ -1180,7 +1014,8 @@ def save_rapport(request):
     
 
     r_operation.etat = "1"
-    r_operation.niveau_execution_valide = niveau
+    # ← corrigé : la soumission ne valide rien. Avant : niveau_execution_valide = niveau, donc le déclaré était
+    #   compté comme validé, et une nouvelle soumission écrasait le dernier chiffre validé.
 
     if request.POST.get('finances', 0):
         try:
@@ -1191,7 +1026,6 @@ def save_rapport(request):
         r_operation.montant3 = 0
 
     r_operation.save()
-
 
 
     if request.method == "POST":
@@ -1379,6 +1213,8 @@ def valid_rapport(request):
         operation.etat = '2'
         operation.niveau_execution_valide = niveau_execution
         operation.statut = '1'
+        if hasattr(operation, 'date_validation'):
+            operation.date_validation = timezone.now()        # ← ajout : sert au recalcul « à une date »
         
         # Calcul du résultat d'exécution
         total_operation = (operation.ponderation * niveau_execution) / 100
@@ -1691,6 +1527,8 @@ def in_valid_rapport(request):
             operation.niveau_execution_valide = 0
             operation.resultat_niveau_execution_valide = 0
             operation.montant_valide = 0
+            if hasattr(operation, 'date_validation'):
+                operation.date_validation = None
             operation.save()
 
             ids_sources = [int(x) for x in request.POST.getlist('source_financement') if str(x).strip().isdigit()]
@@ -1761,8 +1599,6 @@ def profile(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
 
     if not actual_institution:
         return redirect('/no_institution/')
@@ -1805,8 +1641,6 @@ def operations_details(request, operation_id):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
 
     linked_dataset = operation.dataset.all()
     context['linked_dataset'] = linked_dataset
@@ -2111,9 +1945,6 @@ def duplicate_institution(request):
              institution_duplicate = request.POST.get('institution_duplicate')
 
 
-
-
-
              institution = Institution.objects.get(id=int(institution_duplicate))
              institution.save()
              dj_messages.succes(request, 'duplication reussie')
@@ -2276,7 +2107,6 @@ def edit_data(request, id):
         data_element.periode_fin = None
         data_element.parent = None
         data_element.define = False
-
 
 
     data_element.save()
@@ -2476,11 +2306,6 @@ def personnels(request, name=None, lis_peros=None):
         etat=0
     ).count()
 
-    context['transaction_delay'] = IndicateurValeur.objects.filter(
-        institution_id=institution,
-        date_enregistrement__lt=now,
-        etat_echeance=False
-    ).count()
 
     # =========================
     # 🎯 UI STATE & FILTERS
@@ -2667,6 +2492,17 @@ def _semaine_du_mois(jour):
     return (jour.day + premier.weekday() - 1) // 7 + 1
 
 
+def compteurs_jalons(institution, aujourd_hui=None):
+    """Compteurs du menu (page de base), calculés une seule fois dans basis() pour toutes les pages."""
+    aujourd_hui = aujourd_hui or timezone.localdate()
+    jalons = JalonOperation.objects.filter(operation__m_institution=institution, actif=True)
+    return {
+        'operations_delay': Operation.objects.filter(m_institution=institution, date_echeance__lt=aujourd_hui, etat=0).count(),
+        'jalons_delay': jalons.filter(_non_realise(), date_delais__lt=aujourd_hui).count(),   # un rejet repasse en retard
+        'jalons_a_valider': jalons.filter(taux_realise__isnull=False, statut_validation=JalonOperation.EN_ATTENTE).count(),
+    }
+
+
 def basis(request):
     permissions = list()
     actual_institution = None
@@ -2759,6 +2595,8 @@ def basis(request):
         context['this_week'] = _semaine_du_mois(context['this_period'])
         context['operations_modules'] = Aggregate.objects.filter(
             m_institution__id=actual_institution.id).select_related('m_institution').first()
+        context.update(compteurs_jalons(actual_institution))     # opérations et jalons en retard, réalisés à valider
+        context.update(contexte_periode(request, actual_institution, context))   # ← ajout : période observée (capsule du haut)
 
     else:
         context["institution"] = None
@@ -2996,8 +2834,6 @@ def index_log(request, nature):
         ).count()
         context['operations_delay'] = operations_delay
 
-        transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-        context['transaction_delay'] = transaction_delay.count()  
 
         planified = Operation.objects.filter(m_institution = actual_institution).count()
         context['planified'] = planified
@@ -3082,7 +2918,7 @@ def index_log(request, nature):
         context['page_range'] = paginator_o.page_range
         context['menu'] = 'l'
         context['top_entities'] = actual_institution.top_entity().lines()
-        context['this_entities'] = actual_institution.get_entities()
+        context['this_entities'] = entites_chaine(request, actual_institution)   # ← chaîne de résultats : valeurs de la période observée
 
          # ✅ TOUTES les EntityType tâches de l'institution + leurs Entity
         task_entity_types = EntityType.objects.filter(
@@ -3108,6 +2944,13 @@ def index_log(request, nature):
  
 
     })
+
+        # ← ajout : chiffres de la PÉRIODE observée (choisie dans la capsule du haut, gérée par basis()).
+        context.update(indicateurs_periode(actual_institution, context.get('periode_choisie'), date_obs=context.get('date_observee')))   # archive, planified, declared, valited, urgent…
+        r = resultats_periode(request, actual_institution)
+        if r is not None:                                    # tableau de bord des gestionnaires : valeurs à la date de la période
+            appliquer_periode([e['entity'] for e in elements], r)
+        context['rien_a_cette_date'] = bool(r is not None and not r['declare']['total'] and not r['declare']['fin_total'][0])
 
 
     return render(request, template, context)
@@ -3181,7 +3024,6 @@ def index(request, nature=-1):
 
     context['total_countries'] = total_countries
     
-
 
 
     return render(request, template, context)
@@ -3266,8 +3108,6 @@ def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, period
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
 
         
@@ -3366,7 +3206,6 @@ def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, period
         context['calculates_field'] = entity.calculates_field()
 
 
-
     if name != None:
         tmp = list()
         for l in lines:
@@ -3401,11 +3240,17 @@ def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, period
     paginator_o = Paginator(list(lines), 10)
     page_number_o = request.GET.get('page')
     elements_page = paginator_o.get_page(page_number_o)
+    # ← ajout : période observée → entités ET sous-éléments affichés avec leurs valeurs à la date de la période
+    r_periode = resultats_periode(request, actual_institution)
+    if r_periode is not None:
+        appliquer_periode(elements_page, r_periode, sous_elements=True)
+        context['rien_a_cette_date'] = not r_periode['declare']['total'] and not r_periode['declare']['fin_total'][0]
+        if context.get('base_val') is not None:
+            appliquer_periode([context['base_val']], r_periode)
     # oeuvres_date
     context['pages_o'] = elements_page
     context['num_pages'] = paginator_o.num_pages
     context['page_range'] = paginator_o.page_range
-
 
 
     if int(tmp_gest_val) > 0 and gest_id != 0 and sup_entity is not None:  # correctif (ajout) : garde-fou
@@ -3446,12 +3291,7 @@ def gestionnaire(request, gest_val, gest_id=0, name=None, structure=None, period
             entityd = Entity.objects.get(id=context['base_val'].id)
 
 
-
     # Optionnel : afficher les datasets pour vérification
-
-
-
-
 
 
             if entityd in context["my_entities"]:
@@ -3583,10 +3423,7 @@ def ges_taches(request, tache_id, arg_period=None, search=None):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
-
 
 
     context['roles'] = Role.objects.filter(actual_institution=context['actual_institution']).select_related(
@@ -3852,7 +3689,6 @@ def save_entity_value(request):
             entity.save()
 
 
-
             if children_count > 0:
                 existing_children_ids = existing_children.values_list('m_sub_entity_id', flat=True)
                 Entity.objects.filter(id__in=existing_children_ids).update(ponderation=new_ponderation)
@@ -3941,7 +3777,6 @@ def save_entity_value(request):
                 )
 
                 print(f'entite: {entity}')
-
 
 
                 if children_count > 0:
@@ -4213,7 +4048,6 @@ def operations_home(request, lvl=-1, arg_structure="#", periode="#", search="#",
     context['performances'] = performance_data
 
 
-
     paginator_o = Paginator(lines, 10)
     page_number_o = request.GET.get('page')
     elements_page = paginator_o.get_page(page_number_o)
@@ -4222,8 +4056,6 @@ def operations_home(request, lvl=-1, arg_structure="#", periode="#", search="#",
     context['num_pages'] = paginator_o.num_pages
     context['page_range'] = paginator_o.page_range
     
-    retard_transaction = IndicateurValeur.objects.filter(institution = actual_institution, personnel = request.user.personnel)
-    context['retard_transaction'] = retard_transaction
     maintenant = timezone.now()
     operations_delay = Operation.objects.filter(
         date_echeance__lt=maintenant, 
@@ -4250,10 +4082,6 @@ def operations_home(request, lvl=-1, arg_structure="#", periode="#", search="#",
     context['operation'] = operation
     planified = Operation.objects.filter(m_institution = actual_institution).count()
     context['planified'] = planified
-
-
-
-
 
 
    
@@ -4462,8 +4290,6 @@ def configurations(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()  
     periodes_a_saisir = actual_institution.get_periodes_disponibles()    
 
     context['periodes_a_saisir'] = periodes_a_saisir
@@ -4804,11 +4630,6 @@ def institutions(request, search=None):
         etat=0
     ).count()
 
-    context['transaction_delay'] = IndicateurValeur.objects.filter(
-        institution_id=actual_institution, 
-        date_enregistrement__lt=maintenant, 
-        etat_echeance=False
-    ).count()
 
     return render(request, template, context)
 
@@ -5546,7 +5367,7 @@ def chaine_indicateurs(request):
         return redirect('/no_institution/')
     context['menu'] = 'l'
     context['top_entities'] = actual_institution.top_entity().lines()
-    context['this_entities'] = actual_institution.get_entities()
+    context['this_entities'] = entites_chaine(request, actual_institution)   # ← idem : la page chaîne de résultats suit la période
     return render(request, template, context)
 
 
@@ -6360,11 +6181,8 @@ def taches_effectuee(request):
         m_institution = context['actual_institution'],
     ).count()
     context['operations_delay'] = operations_delay
-    operation_transaction = IndicateurValeur.objects.filter(institution_id = context['actual_institution'], etat=True, etat_validation=False)
 
 
-
-    context['operation_transaction'] = operation_transaction
     
 
     context['operation'] = operation  # Utilisation des résultats paginés
@@ -6515,8 +6333,6 @@ def edit_dataset(request, id):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
     template = "data_sets_edit.html"
     return render(request, template, context)
@@ -6634,8 +6450,6 @@ def archive_list(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
 
     template="tache_archive.html"
@@ -6745,136 +6559,6 @@ def _nb(x):
         return 0.0
 
 
-def save_transaction_ajax(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-
-    if request.method != "POST":
-        return redirect('/')
-
-    try:
-        # Validation des saisies
-        operation_id = request.POST.get('operation_id')
-        commentaire = request.POST.get('commentaire')
-        history = request.POST.get('history')
-
-        if not commentaire or not operation_id:
-            raise ValidationError("Le commentaire et l'ID d'opération sont obligatoires")
-
-        niveau_execution = request.POST.get('precision') or request.POST.get('niveau_execution')   # ← corrigé
-        if niveau_execution in (None, ''):
-            raise ValidationError("Choisissez un niveau d'avancement")
-        niveau_execution_float = _nb(str(niveau_execution).replace(',', '.'))
-        if not 0 <= niveau_execution_float <= 100:
-            raise ValidationError("L'avancement doit être compris entre 0 et 100 %")
-
-        # Récupération des données
-        operation = Operation.objects.get(id=int(operation_id))
-        file_uploaded = request.FILES.get('file')
-        date_now = datetime.datetime.now()
-        date_realisation = request.POST.get('date_realisation') or date_now                     # ← corrigé : '' → maintenant
-
-        with db_transaction.atomic():                                                                # ← corrigé : tout ou rien
-            indicateur_id = IndicateurValeur.objects.get(id=int(history))
-            indicateur_id.etat = True
-            indicateur_id.etat_echeance = True
-            indicateur_id.save()
-
-            # Enregistrement historique
-            HistoricRACI.objects.create(
-                mail=request.POST.get('email') or getattr(getattr(request.user, 'personnel', None), 'mail', '') or request.user.email,
-                m_date_realisation=date_now,
-                m_commentaire=commentaire,
-                m_operation_id=operation_id,
-                file=file_uploaded if file_uploaded else None,
-                institution=actual_institution,
-            )
-
-            # Enregistrement pièce jointe si présente
-            if file_uploaded:
-                OperationRapport.objects.create(
-                    piece_jointe=file_uploaded,
-                    commentaire=commentaire,
-                    operation_id=operation_id
-                )
-
-            # IndicateurValeur.objects.create(
-            #     operation=operation,
-            #     date_enregistrement=date_realisation,
-            #     type_donnee='DECLARATION',
-            #     valeur=niveau_execution_float,
-            #     etat=True,
-            #     commentaire=commentaire
-            # )
-
-            # Calcul et mise à jour opération
-            operation.niveau_execution = niveau_execution_float
-            operation.resultat_niveau_execution = round(_nb(operation.ponderation) * niveau_execution_float / 100, 2)
-            operation.save()
-
-            # 1. Mise à jour de la tâche directe
-            tache = operation.tache
-            total_tache = sum(_nb(op.resultat_niveau_execution) for op in Operation.objects.filter(tache=tache))
-            tache.resultat_niveau_execution = round(total_tache, 2)
-            tache.save()
-
-            # 2. Propagation dans la hiérarchie des entités supérieures
-            deja_vus = set()                                                                      # ← corrigé : pas de boucle infinie
-
-            def update_parent_entities(current_entity):
-                parent_relations = EntityHierachie.objects.filter(m_sub_entity=current_entity)
-
-                for relation in parent_relations:
-                    parent_entity = relation.m_sup_entity
-                    if not parent_entity or parent_entity.pk in deja_vus:
-                        continue
-                    deja_vus.add(parent_entity.pk)
-                    entite = parent_entity.m_type_entity
-
-                    child_relations = EntityHierachie.objects.filter(m_sup_entity=parent_entity)
-                    total_parent = sum(
-                        _nb(rel.m_sub_entity.resultat_niveau_execution) * _nb(rel.m_sub_entity.ponderation) / 100
-                        for rel in child_relations
-                        if rel.m_sub_entity is not None
-                    )
-                    parent_entity.resultat_niveau_execution = round(total_parent, 2)
-                    parent_entity.save()
-
-                    institution_entities = InsitutionEntities.objects.filter(
-                        m_entity_type=entite,
-                        m_institution=actual_institution,
-                        m_hierachie=0
-                    )
-                    if institution_entities.exists():
-                        related_entities = Entity.objects.filter(m_type_entity=entite).distinct()
-                        total_institution = sum(
-                            _nb(entity.resultat_niveau_execution) * _nb(entity.ponderation) / 100
-                            for entity in related_entities
-                        )
-                        actual_institution.process = round(total_institution, 2)
-                        actual_institution.save()
-
-                    update_parent_entities(parent_entity)
-
-            update_parent_entities(tache)
-
-        dj_messages.success(request, "Commentaire et résultats enregistrés avec succès")
-        return redirect('/alert_notifs/0/0/')
-
-    except ValidationError as e:
-        dj_messages.error(request, e.messages[0] if getattr(e, 'messages', None) else str(e))
-        logger.error(f"Validation error: {e}")
-        return redirect(request.META.get('HTTP_REFERER', '/'))
-    except (Operation.DoesNotExist, IndicateurValeur.DoesNotExist):
-        dj_messages.error(request, "Opération ou échéance introuvable")
-        logger.error("Operation / IndicateurValeur not found")
-        return redirect(request.META.get('HTTP_REFERER', '/'))
-    except Exception as e:
-        dj_messages.error(request, f"Erreur lors de l'enregistrement: {e}")
-        logger.error(f"Error saving data: {e}", exc_info=True)
-        return redirect(request.META.get('HTTP_REFERER', '/'))
-
-
 def file(request,id):
     upload_file=HistoricRACI.objects.get(id=id)
     response =HttpResponse(upload_file.file,content_type="application/force-download")
@@ -6954,8 +6638,6 @@ def edit_personnel(request,id):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
 
     template="personnel_edit.html"
@@ -6999,7 +6681,6 @@ def edit_form(request, id):
         return redirect('/personnels/')
 
 
-
 def NewPassword(request):
     template = 'verify/verify.html'
     return render(request, template)
@@ -7026,7 +6707,6 @@ def new_password(request):
     context = basis(request)
     template = "new_password.html"
     return render(request,template,context)
-
 
 
 def import_from_excel(request):
@@ -7385,8 +7065,6 @@ def archive_doc(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
 
     return render(request,template,context)
@@ -7996,8 +7674,6 @@ def actualite(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
     template ="actualite.html"
 
@@ -8025,7 +7701,7 @@ def valid_actualite(request):
             dj_messages.error(request, "Veuillez remplir tous les champs obligatoires.")
             return redirect('/actualite/')
 
-        # 3. Utilisation d'un bloc transaction pour garantir l'intégrité des données
+        # 3. Bloc atomique : tout est enregistré, ou rien
         with db_transaction.atomic():
             # .create() sauvegarde déjà l'objet, le .save() suivant est inutile
             Actualite.objects.create(
@@ -8584,7 +8260,6 @@ def groupe_element(request):
             # GroupeElement already exists, so don't save a new record
             dj_messages.error(request, 'Cette information existe déjà dans le groupe')
             return redirect('/dataelts/')
-
 
 
         except GroupeElement.DoesNotExist:
@@ -9407,17 +9082,31 @@ def save_value(request):
             recu = {'ecrites': 0, 'nouvelles': 0, 'modifiees': 0, 'inchangees': 0, 'effacees': 0, 'na': 0, 'pieces': 0,
                     'indicateurs': 0, 'ignorees': [], 'avertissements': []}
             # 2. Indicateurs (inchangé)
-            updt_datasetop = DataSetOperation.objects.filter(
-                dataset_id=dataset_id, 
-                operation_id=request.POST.get('operation_id'),
-
-            ).first()
-
-            if updt_datasetop:
-                updt_datasetop.count_write += 1
-                updt_datasetop.statut = "BROUILLON"
-                updt_datasetop.date_creation= datetime.datetime.now()
-                updt_datasetop.save()
+            # Fiche d'un JALON (lien « Remplir » du jalon : ?jalon=<id>) ou fiche de la TÂCHE
+            jalon_id = request.POST.get('jalon_id') or ''
+            if not jalon_id:                                    # formulaire ouvert depuis le lien du jalon
+                from urllib.parse import urlparse, parse_qs
+                jalon_id = (parse_qs(urlparse(request.META.get('HTTP_REFERER', '')).query).get('jalon') or [''])[0]
+            fiche_jalon = (DataSetJalon.objects.filter(
+                jalon_id=int(jalon_id), dataset_id=dataset_id,
+                jalon__operation_id=request.POST.get('operation_id') or 0,
+                jalon__operation__m_institution=context.get('actual_institution')).first()
+                if str(jalon_id).isdigit() else None)
+            if fiche_jalon:
+                fiche_jalon.count_write += 1
+                fiche_jalon.statut = StatutDataSet.BROUILLON
+                fiche_jalon.date_creation = timezone.now()
+                fiche_jalon.save(update_fields=['count_write', 'statut', 'date_creation'])
+            else:
+                updt_datasetop = DataSetOperation.objects.filter(
+                    dataset_id=dataset_id,
+                    operation_id=request.POST.get('operation_id'),
+                ).first()
+                if updt_datasetop:
+                    updt_datasetop.count_write += 1
+                    updt_datasetop.statut = "BROUILLON"
+                    updt_datasetop.date_creation = datetime.datetime.now()
+                    updt_datasetop.save()
 
 
             indicator_values = json.loads(request.POST.get('indicator-values', '{}') or '{}')
@@ -9895,8 +9584,6 @@ def file_duplik(request, id):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()    
 
     # ✅ TOUTES les EntityType tâches de l'institution + leurs Entity
     task_entity_types = EntityType.objects.filter(
@@ -11174,7 +10861,8 @@ def api_process(request):
 
     try:
         # Récupération de la valeur process directement depuis l'institution
-        process_value = Institution.objects.get(id=actual_institution.id).process
+        # ← ajout : suit la période choisie sur l'accueil (recalcul à sa date), sinon la valeur enregistrée
+        process_value = avancement_affiche(request, Institution.objects.get(id=actual_institution.id), valide=False)
 
         # Si process_value est None, on peut définir une valeur par défaut (0 par exemple)
         if process_value is None:
@@ -11208,7 +10896,8 @@ def api_process_valid(request):
 
     try:
         # Récupération de la valeur process directement depuis l'institution
-        process_value = Institution.objects.get(id=actual_institution.id).process_valid
+        # ← ajout : suit la période choisie sur l'accueil (recalcul à sa date), sinon la valeur enregistrée
+        process_value = avancement_affiche(request, Institution.objects.get(id=actual_institution.id), valide=True)
 
         # Si process_value est None, on peut définir une valeur par défaut (0 par exemple)
         if process_value is None:
@@ -11354,42 +11043,6 @@ def upload_entity(request):
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
-def transaction(request, id):
-
-   
-    operation = IndicateurValeur.objects.get(id=int(id))
-
-    context= basis(request)
-
-    actual_institution = context['actual_institution']
-
-    template = 'transaction.html'
-
-    context['operation'] = operation
-
-    rapport = OperationRapport.objects.all()
-
-    context['rapport'] = rapport
-
-    maintenant = timezone.now()
-   
-
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt = maintenant, 
-        # personnel=request.user.personnel,
-        m_institution = actual_institution,
-        etat = 0
-    ).count()
-    context['operations_delay'] = operations_delay
-
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
-
-
-
-    return render(request,template,context)
-
-
 def download_report(request, id):
     rapport = get_object_or_404(OperationRapport, id=id)
     file_path = rapport.piece_jointe.path
@@ -11449,121 +11102,6 @@ def _decimal(valeur):
     except (InvalidOperation, ValueError, TypeError):
         return None
     return d if d.is_finite() else None
-
-
-def validation_transaction(request):
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    retour = request.META.get('HTTP_REFERER') or '/accountable/'      # ← corrigé : on revient à la page d'où vient le formulaire
-                                                                      #   (avant : /validation-transaction, adresse sans « / » final et différente de /valid-transaction/)
-    if request.method != 'POST':
-        return redirect('/accountable/')
-
-    # ← corrigé : plus de getcontext().prec = 6 — ce réglage s'appliquait à TOUT le serveur
-    #   et arrondissait à 6 chiffres significatifs n'importe quel calcul Decimal (ex. 1 234 567 → 1 234 570).
-
-    personnel = getattr(request.user, 'personnel', None)
-    operation = request.POST.get('operations')
-    transaction_id = request.POST.get('transaction')                 # ← corrigé : ne masque plus « transaction » de Django
-    commentaire = request.POST.get('commentaire', '')
-    niveau_execution = _decimal(request.POST.get('niveau') or request.POST.get('precision') or 0)
-
-    if not operation or not transaction_id:
-        dj_messages.error(request, "Opération ou transaction manquante.")
-        return redirect(retour)
-    if niveau_execution is None:                                      # ← corrigé : « abc » levait InvalidOperation (non intercepté)
-        dj_messages.error(request, "Le niveau d'exécution doit être un nombre valide")
-        return redirect(retour)
-    if not Decimal('0') <= niveau_execution <= Decimal('100'):
-        dj_messages.error(request, "Le niveau d'exécution doit être compris entre 0 et 100")
-        return redirect(retour)
-
-    try:
-        # ← ajout : seul l'approbateur (A) de l'opération, dans l'institution active, peut valider
-        instance_operation = Operation.objects.select_related('tache').get(
-            id=operation, m_institution=actual_institution, accountable=personnel)
-        # ← ajout : la transaction doit appartenir à cette opération
-        indicateur_id = IndicateurValeur.objects.get(id=int(transaction_id), operation=instance_operation)
-    except Operation.DoesNotExist:
-        dj_messages.error(request, "Opération introuvable, ou vous n'en êtes pas l'approbateur.")
-        return redirect(retour)
-    except (IndicateurValeur.DoesNotExist, ValueError):              # ← corrigé : avant, HistoricRACI (sans rapport)
-        dj_messages.error(request, "La transaction spécifiée n'existe pas pour cette opération.")
-        return redirect(retour)
-
-    if indicateur_id.etat_validation:                                 # ← ajout : pas de double validation (double clic, retour arrière)
-        dj_messages.info(request, "Cette transaction a déjà été validée.")
-        return redirect(retour)
-
-    try:
-        with db_transaction.atomic():                                 # ← ajout : tout ou rien (pas de totaux à moitié mis à jour)
-            indicateur_id.etat_validation = True
-            indicateur_id.save()
-
-            # Calcul avec valeurs Decimal (votre formule)
-            ponderation = _decimal(instance_operation.ponderation) or Decimal('0')   # ← corrigé : None ou float faisait planter
-            total_operation = (ponderation * niveau_execution) / Decimal('100')
-
-            # Mise à jour de l'opération
-            instance_operation.niveau_execution_valide = niveau_execution
-            instance_operation.resultat_niveau_execution_valide = total_operation
-            instance_operation.save()
-
-            # 1. Mise à jour de la tâche directe
-            tache = instance_operation.tache
-            total_tache = sum(
-                Decimal(str(op.resultat_niveau_execution_valide or 0))
-                for op in Operation.objects.filter(tache=tache)
-            )
-            tache.resultat_niveau_execution_valide = total_tache
-            tache.save()
-
-            # 2. Propagation dans la hiérarchie (votre fonction, inchangée sauf select_related)
-            def update_parent_entities(current_entity):
-                parent_relations = EntityHierachie.objects.filter(m_sub_entity=current_entity).select_related('m_sup_entity')
-
-                for relation in parent_relations:
-                    parent_entity = relation.m_sup_entity
-                    entite = parent_entity.m_type_entity
-
-                    child_relations = EntityHierachie.objects.filter(m_sup_entity=parent_entity).select_related('m_sub_entity')  # ← ajout
-
-                    total_parent = sum(
-                        (Decimal(str(rel.m_sub_entity.resultat_niveau_execution_valide or 0)) *
-                         Decimal(str(rel.m_sub_entity.ponderation or 0))) / Decimal('100')
-                        for rel in child_relations
-                    )
-
-                    parent_entity.resultat_niveau_execution_valide = total_parent
-                    parent_entity.save()
-
-                    institution_entities = InsitutionEntities.objects.filter(
-                        m_entity_type=entite,
-                        m_institution=actual_institution,
-                        m_hierachie=0
-                    )
-
-                    if institution_entities.exists():
-                        related_entities = Entity.objects.filter(m_type_entity=entite).distinct()
-
-                        total_institution = sum(
-                            (Decimal(str(entity.resultat_niveau_execution_valide or 0)) *
-                             Decimal(str(entity.ponderation or 0))) / Decimal('100')
-                            for entity in related_entities
-                        )
-
-                        actual_institution.process_valid = total_institution
-                        actual_institution.save()
-
-                    update_parent_entities(parent_entity)
-
-            update_parent_entities(tache)
-    except Exception as e:
-        dj_messages.error(request, f"Erreur survenue lors de la validation : {e}. Rien n'a été modifié.")   # ← corrigé : grâce à atomic
-        return redirect(retour)
-
-    dj_messages.success(request, 'Validation réussie')
-    return redirect('/accountable/')
 
 
 def add_ponderation(request):
@@ -11664,16 +11202,6 @@ def validation_ponderation_operation(request):
     return redirect(request.META.get('HTTP_REFERER','/'))
 
 
-def count_transaction(request):
-    context = basis(request)
-    personnel = request.user.personnel.mail
-    actual_institution = context['actual_institution']
-    maintenant = timezone.now().date()
-    data = IndicateurValeur.objects.filter(personnel = request.user.personnel, etat_echeance = False, institution = actual_institution, date_enregistrement__lt = maintenant).count()
-
-    return JsonResponse({'data':data})
-
-
 def count_operation_retard(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -11693,166 +11221,6 @@ def count_operation_retard(request):
     return JsonResponse({'data': data})
 
 
-def send_transaction(request, id):
-    context = basis(request)
-    template ='transaction_valid.html'
-
-    historic = IndicateurValeur.objects.get(id =int(id))
-
-    context['historic']=historic
-
-    actual_institution = context.get('actual_institution')
-    maintenant = timezone.now()
-   
-
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt = maintenant, 
-        # personnel=request.user.personnel,
-        m_institution = actual_institution,
-        etat = 0
-    ).count()
-    context['operations_delay'] = operations_delay
-
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
-
-
-
-    return render(request, template, context)
-
-
-def save_transaction(request):
-    context = basis(request)
-    date_now = datetime.datetime.now()
-    actual_institution = context['actual_institution']
-
-    if request.method != "POST":
-        return redirect('/')
-
-    try:
-        # Validation des saisies
-        history_id = request.POST.get('history')
-        precision = request.POST.get('precision','')
-        commentaire = request.POST.get('commentaire')
-        operation_id = request.POST.get('operation_id')  # Récupération de l'ID de l'opération
-
-        if not commentaire or not history_id or not operation_id:
-            raise ValidationError("Le commentaire, l'ID d'opération et l'ID d'historique sont obligatoires.")
-
-        # Récupération des données
-        history = HistoricRACI.objects.get(id=int(history_id))
-
-        # Récupération de l'objet Operation avant de créer l'indicateur
-        operation_obj = Operation.objects.get(id=int(operation_id))
-
-        file_uploaded = request.FILES.get('file')
-
-        history.mail = request.POST.get('email')
-        # Note: Cette ligne pourrait causer un problème si date_realisation n'est pas un format de date valide.
-        history.date_soumission_transaction = date_now if request.POST.get(
-            'date_realisation') is None else request.POST.get('date_realisation')
-        history.m_commentaire = commentaire
-        history.etat_transaction = True
-        history.m_role = request.POST.get('role')
-        history.file = file_uploaded if file_uploaded else None
-        history.niveau_execution = precision if precision else request.POST.get('niveau_execution')
-
-        # Save the history first
-        history.save()
-
-        # Création de l'indicateur en utilisant l'objet Operation
-        indicateur = IndicateurValeur.objects.create(
-            operation=operation_obj,  # Correction ici : on utilise l'objet, pas l'ID
-            date_enregistrement=date_now if request.POST.get('date_realisation') is None else request.POST.get(
-                'date_realisation'),
-            type_donnee='DECLARATION',
-            valeur=precision if precision else request.POST.get('niveau_execution',0),
-        )
-        indicateur.save()
-
-        if file_uploaded:
-            OperationRapport.objects.create(
-                piece_jointe=file_uploaded,
-                commentaire=commentaire,
-                operation_id=history.id
-            )
-
-        dj_messages.success(request, 'Transaction Soumise avec succès')
-        return redirect('/alert_notifs/0/0/')
-
-    except HistoricRACI.DoesNotExist:
-        dj_messages.error(request, "L'opération historique spécifiée n'existe pas.")
-    except Operation.DoesNotExist:
-        dj_messages.error(request, "L'opération spécifiée n'existe pas.")
-    except ValidationError as e:
-        dj_messages.error(request, str(e))
-    except Exception as e:
-        dj_messages.error(request, f'Erreur de soumission : {str(e)}')
-
-    return redirect('/alert_notifs/0/0/')
-
-
-def get_transaction_data(request, operation_id):
-    try:
-        # Retrieve and sort transactions by date of record in chronological order.
-        transactions = IndicateurValeur.objects.filter(operation_id=operation_id).order_by('date_enregistrement')
-
-        # Check if any data exists.
-        if not transactions.exists():
-            return JsonResponse({
-                'error': 'Aucune donnée trouvée',
-                'categories': [],
-                'previsionnel': [],
-                'declarations': [],
-                'validations': []
-            })
-
-        # Use a dictionary to group data by unique date
-        data_by_date = {}
-        for t in transactions:
-            date_str = t.date_enregistrement.strftime('%Y-%m-%d')
-            if date_str not in data_by_date:
-                data_by_date[date_str] = {
-                    'previsionnel': None,
-                    'declarations': None,
-                    'validations': None
-                }
-
-            # Populate the correct data point for the date
-            if t.type_donnee == 'PREVISION':
-                data_by_date[date_str]['previsionnel'] = float(t.valeur)
-            elif t.type_donnee == 'DECLARATION':
-                data_by_date[date_str]['declarations'] = float(t.valeur)
-            elif t.type_donnee == 'VALIDATION':
-                data_by_date[date_str]['validations'] = float(t.valeur)
-
-        # Extract data from the dictionary into sorted lists
-        categories = list(data_by_date.keys())
-        previsionnel = [data_by_date[date]['previsionnel'] for date in categories]
-        declarations = [data_by_date[date]['declarations'] for date in categories]
-        validations = [data_by_date[date]['validations'] for date in categories]
-
-        # Format the data for the JSON response.
-        data = {
-            'categories': categories,
-            'previsionnel': previsionnel,
-            'declarations': declarations,
-            'validations': validations
-        }
-
-        return JsonResponse(data)
-
-    except Exception as e:
-        # Catch any unexpected errors and return a clean error message.
-        return JsonResponse({
-            'error': str(e),
-            'categories': [],
-            'previsionnel': [],
-            'declarations': [],
-            'validations': []
-        }, status=400)
-
-
 def planification(request):
     template = 'micro_planification.html'
     context = basis(request)
@@ -11860,7 +11228,6 @@ def planification(request):
     if not actual_institution:
         return redirect('/no_institution/')
     
-    transaction = HistoricRACI.objects.all()
 
 
     maintenant = timezone.now()
@@ -11874,10 +11241,7 @@ def planification(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
-
 
 
     context['actual_institution']=actual_institution
@@ -11926,15 +11290,14 @@ def planification_all_operations(request):
         context_data = basis(request)
         actual_institution = context_data.get('actual_institution')
 
-        # ATTENTION : Jamais de .all() sur 9M de lignes pour les transactions
-        # On ne prend que les transactions liées à ces 50 opérations spécifiques
+        # Jalons des seules opérations de la page (jamais de .all())
         operation_ids = [op.id for op in page_obj]
-        transaction = IndicateurValeur.objects.filter(operation_id__in=operation_ids)
+        jalons = JalonOperation.objects.filter(operation_id__in=operation_ids, actif=True).order_by('date_delais')
 
         context = {
             'structure': structure,
             'operations': page_obj, # On envoie l'objet page, pas le queryset brut
-            'transaction': transaction,
+            'jalons': jalons,
             'responsables': Personnel.objects.filter(actual_institution=actual_institution)
         }
 
@@ -12043,28 +11406,6 @@ def update_source_financement(request):
         except Exception as e:
             dj_messages.error(request, f'errur survenue aucour de la mise a jour:{e}')
     return redirect('/configurations_admin/')
-
-
-def add_transaction(request):
-    if request.method =='POST':
-        try:
-            date = request.POST['date']
-            niveaux=  request.POST['niveaux']
-            operation = request.POST['operation']
-            operation_ids = Operation.objects.get(id=int(operation))
-            
-            save_transaction = IndicateurValeur.objects.create(
-                operation=operation_ids,
-                date_enregistrement = date,
-                type_donnee = 'PREVISION',
-                valeur = niveaux
-            )
-            
-            save_transaction.save()
-        except Exception as e:
-            
-            return JsonResponse({"erreur survenue  au cour de l'enregistrement": str(e)}, status=500)
-    return redirect(request.META.get('HTTP_REFERER','/'))
 
 
 TET_SELECTEURS = {                                  # sélecteur → (champ activé, message, page)
@@ -13061,8 +12402,6 @@ def update_etape(request, id):
         numero_ordre = data.get('numero_ordre')
 
 
-
-
         etape.intitule = intitule
         etape.progression = progression
         etape.duree_faible = duree_faible
@@ -13230,7 +12569,6 @@ class LogoutView(APIView):
         response.delete_cookie(settings.SIMPLE_JWT['AUTH_COOKIE_REFRESH'])
 
         return response
-
 
 
 def MatrixRACI(request):
@@ -13924,8 +13262,6 @@ def liste_operations_retard(request):
     context['operation'] = operation
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
     
     template = 'operations-retards.html'
@@ -14140,105 +13476,6 @@ def no_institution(request):
     return render(request, template, context)
 
 
-def DetailRetard(request):
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-
-    if not actual_institution:
-        return no_institution(request)
-
-   
-    aujourdhui = timezone.now().date()
-    
-    # Récupération des objets avec leurs relations
-    transactions = IndicateurValeur.objects.filter(
-        institution=actual_institution, 
-        date_enregistrement__lt=timezone.now(),
-        etat_echeance = False
-    ).select_related('operation').distinct().order_by('-date_enregistrement', 'id')
-
-
-    p = Paginator(transactions, 10)  # creating a paginator object
-    # getting the desired page number from url
-    page_number = request.GET.get('page')
-    try:
-        page_obj = p.get_page(page_number)  # returns the desired page object
-    except PageNotAnInteger:
-        # if page_number is not an integer then assign the first page
-        page_obj = p.page(1)
-    except EmptyPage:
-        # if page is empty then return last page
-        page_obj = p.page(p.num_pages)
-
-    for t in transactions:
-       
-        date_enreg = t.date_enregistrement
-        if hasattr(date_enreg, 'date'):
-            date_enreg = date_enreg.date()
-            
-        delta = aujourdhui - date_enreg
-        t.jours_de_retard = delta.days
-    transaction_delay = IndicateurValeur.objects.filter(institution=actual_institution, date_enregistrement__lt = aujourdhui, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
-       
-
-    context['transactions'] = transactions
-    operations_delay = Operation.objects.filter(
-            date_echeance__lt = aujourdhui, 
-            personnel=request.user.personnel,
-            etat = 0,
-            etat_echeance = False
-        ).count()
-    context['page_obj'] = page_obj
-    template = 'delay-transaction.html'
-    return render(request, template, context)
-
-
-def send_mail_relance(request, transaction_id):
-    if request.method == "POST":
-        # 1. Récupération de la transaction
-        transaction = get_object_or_404(IndicateurValeur, id=transaction_id)
-        message_additionnel = request.POST.get('message', '')
-        email_destinataire = transaction.operation.personnel.mail
-
-        maintenant = timezone.now()
-
-        delais = transaction.date_enregistrement
-
-        retards = maintenant.date() - delais
-
-
-        # 2. Préparation du contexte pour le design
-        context = {
-            'responsable': transaction.operation.personnel.nom,
-            'operation_nom': transaction.operation.nom, # Ajustez selon votre modèle
-            'jours_retard': retards.days,
-            
-            'date_debut': transaction.date_enregistrement,
-            'message_perso': message_additionnel,
-            'site_url': "https://operaplus.org" 
-        }
-
-        # 3. Génération du contenu HTML
-        html_content = render_to_string('mails/send-relance.html', context)
-        text_content = strip_tags(html_content) # Version texte brut pour les vieux clients mail
-
-        # 4. Envoi du mail
-        subject = f"🔔 ALERTE SUIVI : Retard sur l'opération {transaction.operation}"
-        from_email = 'beininfo@operaplus.org'
-        
-        try:
-            msg = EmailMultiAlternatives(subject, text_content, from_email, [email_destinataire])
-            msg.attach_alternative(html_content, "text/html")
-            msg.send()
-            
-            dj_messages.success(request, f"La relance a bien été envoyée à {transaction.operation.personnel.nom}")
-        except Exception as e:
-            dj_messages.error(request, f"Erreur lors de l'envoi : {e}")
-
-    return redirect(request.META.get('HTTP_REFERER','/'))
-
-
 def retard_personnel(request):
     context = basis(request)
     template = 'tache-retard.html'
@@ -14259,62 +13496,7 @@ def retard_personnel(request):
     ).count()
     context['operations_delay'] = operations_delay
 
-    transaction_delay = IndicateurValeur.objects.filter(institution_id=actual_institution, date_enregistrement__lt = maintenant, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
    
-    return render(request, template, context)
-
-
-def retard_transaction_personnel(request):
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-
-    if not actual_institution:
-        return no_institution(request)
-
-   
-    aujourdhui = timezone.now().date()
-    
-    # Récupération des objets avec leurs relations
-    transactions = IndicateurValeur.objects.filter(personnel = request.user.personnel, etat_echeance = False, institution = actual_institution, date_enregistrement__lt = aujourdhui)
-
-
-   
-
-
-    p = Paginator(transactions, 10)  # creating a paginator object
-    # getting the desired page number from url
-    page_number = request.GET.get('page')
-    try:
-        page_obj = p.get_page(page_number)  # returns the desired page object
-    except PageNotAnInteger:
-        # if page_number is not an integer then assign the first page
-        page_obj = p.page(1)
-    except EmptyPage:
-        # if page is empty then return last page
-        page_obj = p.page(p.num_pages)
-
-    for t in transactions:
-       
-        date_enreg = t.date_enregistrement
-        if hasattr(date_enreg, 'date'):
-            date_enreg = date_enreg.date()
-            
-        delta = aujourdhui - date_enreg
-        t.jours_de_retard = delta.days
-    transaction_delay = IndicateurValeur.objects.filter(institution=actual_institution, date_enregistrement__lt = aujourdhui, etat_echeance = False).select_related('operation')
-    context['transaction_delay'] = transaction_delay.count()      
-       
-
-    context['transactions'] = transactions
-    operations_delay = Operation.objects.filter(
-            date_echeance__lt = aujourdhui, 
-            personnel=request.user.personnel,
-            etat = 0,
-            etat_echeance = False
-        ).count()
-    context['page_obj'] = page_obj
-    template = 'retard_transaction.html'
     return render(request, template, context)
 
 
@@ -14401,7 +13583,7 @@ def Search_Personnel(request):
 
 
 def soft_delete_institution(institution_id, request=None):
-    # corrigé : « request » n'existait pas ; l'erreur annulait la désactivation (rollback de la transaction)
+    # corrigé : « request » n'existait pas ; l'erreur annulait la désactivation (retour arrière du bloc atomique)
     try:
         with db_transaction.atomic():
             institution = Institution.objects.get(id=institution_id)
@@ -15147,7 +14329,11 @@ def _modifier(request, inst, nom, prenom, mail, tel, sexe, img):
 
     return personnel
 
-
+# =====================================================================================================
+#  save_operation — VOTRE version, inchangée, sauf deux points :
+#    · le bloc « Prévisions (Indicateurs) » qui créait les jalons est retiré : c'est désormais le rôle de save_jalons ;
+#    · la réponse AJAX renvoie aussi operation_id, pour enchaîner sur /save_jalons/.
+# =====================================================================================================
 def save_operation(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -15259,33 +14445,10 @@ def save_operation(request):
             data_to_send
         )
 
-        # Prévisions (Indicateurs)
-        frequence_str = request.POST.get('frequence', '').strip()
-        if frequence_str and date_debut and date_echeance_str:
-            try:
-                freq = int(frequence_str)
-                d1 = datetime.datetime.strptime(date_debut, '%Y-%m-%d').date()
-                d2 = datetime.datetime.strptime(date_echeance_str, '%Y-%m-%d').date()
-                days_diff = (d2 - d1).days
-                if freq > 0 and days_diff > 0:
-                    steps = (days_diff // freq) + 1
-                    percent_step = 100 / steps
-                    for i in range(steps):
-                        IndicateurValeur.objects.create(
-                            operation=operation,
-                            valeur=(i + 1) * percent_step,
-                            type_donnee='PREVISION',
-                            date_enregistrement=d1 + datetime.timedelta(days=(i + 1) * freq),
-                            institution=actual_institution,
-                            personnel=r_perso
-                        )
-            except ValueError:
-                pass
-
         send_operation_mail.delay(operation.id)
 
         if is_ajax:
-            return JsonResponse({'status': 'success', 'tache_id': r_tache.id})
+            return JsonResponse({'status': 'success', 'tache_id': r_tache.id, 'operation_id': operation.id})   # ← ajout : pour appeler /save_jalons/
         
         return redirect(f"/taches/{r_tache.id}/")
 
@@ -15295,132 +14458,13 @@ def save_operation(request):
         return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
-def count_transaction_and_tache_in_institution(request):
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-    maintenant = timezone.now()
-
-    # 1. Calcul des opérations
-    operations_delay = Operation.objects.filter(
-        date_echeance__lt=maintenant, 
-        m_institution=actual_institution,
-        etat=0
-    ).count()
-
-    # 2. Calcul des transactions (on prend directement le .count())
-    transaction_delay_count = IndicateurValeur.objects.filter(
-        institution_id=actual_institution, 
-        date_enregistrement__lt=maintenant, 
-        etat_echeance=False
-    ).count()
-    
-    # On retourne les deux entiers
-    return operations_delay, transaction_delay_count
-
-
 def alert_supression(request, id):
     template = "infos-delete-operation.html"
     
-    # Récupération de l'objet
-    operation = Operation.objects.get(id=int(id))
-
-    # APPEL DE LA MÉTHODE : On récupère les deux compteurs
-    ops_count, trans_count = count_transaction_and_tache_in_institution(request)
-
     context = basis(request)
-    context['operation'] = operation
-    context['operations_delay'] = ops_count # Ajouté pour être complet
-    context['transaction_delay'] = trans_count
+    context['operation'] = get_object_or_404(Operation, id=int(id), m_institution=context.get('actual_institution'))
 
     return render(request, template, context)
-
-
-def _pourcentage(valeur):
-    """Valeur stockée (Decimal à 12 décimales) → nombre propre entre 0 et 100."""
-    try:
-        v = float(Decimal(str(valeur)))
-    except (InvalidOperation, TypeError, ValueError):
-        return 0.0
-    return max(0.0, min(100.0, v))
-
-
-def _est_validee(t):
-    return bool(getattr(t, 'etat', None) or getattr(t, 'etat_validation', None))
-
-
-def detail_gantt(request, id):
-    template = 'datails_gantt.html'
-
-    ops_count, trans_count = count_transaction_and_tache_in_institution(request)
-
-    context = basis(request)
-    actual_institution = context['actual_institution']
-    operation = get_object_or_404(Operation, id=int(id))
-
-    context['operation'] = operation
-    context['operations_delay'] = ops_count
-    context['transaction_delay'] = trans_count
-    context['personnel'] = Personnel.objects.filter(actual_institution=actual_institution).order_by('nom')
-    context['total_duration'] = operation.nombre_jour or 1
-
-    operation_transaction = list(
-        IndicateurValeur.objects
-        .filter(institution=actual_institution, operation=operation)
-        .select_related('personnel')
-        .order_by('-date_enregistrement', '-id')
-    )
-    # Chiffres prêts à afficher : plus de « 62.500000000000 »
-    for t in operation_transaction:
-        t.pct = _pourcentage(t.valeur)
-        t.pct_css = f'{t.pct:.1f}'                     # pour style="width:…%" (point décimal, jamais de virgule)
-        t.est_valide = _est_validee(t)
-        t.niveau = 'ok' if t.pct >= 80 else 'mid' if t.pct >= 50 else 'low'
-    context['operation_transaction'] = operation_transaction
-
-    nb = len(operation_transaction)
-    nb_valides = sum(1 for t in operation_transaction if t.est_valide)
-    context['stats'] = {
-        'total': nb,
-        'validees': nb_valides,
-        'en_attente': nb - nb_valides,
-        'moyenne': round(sum(t.pct for t in operation_transaction) / nb, 1) if nb else 0,
-    }
-    # Données des graphiques (ordre chronologique)
-    chrono = sorted(operation_transaction, key=lambda t: (t.date_enregistrement is None, t.date_enregistrement, t.id))
-    par_responsable = {}
-    for t in operation_transaction:
-        nom = t.personnel.nom if getattr(t, 'personnel', None) else 'Non attribué'
-        r = par_responsable.setdefault(nom, {'nom': nom, 'validees': 0, 'attente': 0})
-        r['validees' if t.est_valide else 'attente'] += 1
-    context['graph_data'] = {
-        'points': [{
-            'date': t.date_enregistrement.isoformat() if t.date_enregistrement else None,
-            'valeur': round(t.pct, 1),
-            'valide': t.est_valide,
-            'nom': t.nom or 'Sans nom',
-        } for t in chrono if t.date_enregistrement],
-        'debut': operation.date_debut.isoformat() if getattr(operation, 'date_debut', None) else None,
-        'fin': operation.date_echeance.isoformat() if getattr(operation, 'date_echeance', None) else None,
-        'responsables': sorted(par_responsable.values(), key=lambda r: -(r['validees'] + r['attente'])),
-    }
-    return render(request, template, context)
-
-
-@require_POST
-def supprimer_transaction(request, id):
-    """Supprime une transaction en attente de l'institution courante, puis revient au détail de l'opération."""
-    actual_institution = basis(request)['actual_institution']
-    transaction = get_object_or_404(IndicateurValeur, id=int(id), institution=actual_institution)
-    retour = f'/detail-gantt/{transaction.operation_id}/' if transaction.operation_id else '/'
-
-    if _est_validee(transaction):
-        dj_messages.error(request, "Cette transaction est déjà validée : elle ne peut pas être supprimée.")
-        return redirect(retour)
-
-    nom = transaction.nom or 'Transaction'
-    transaction.delete()
-    dj_messages.success(request, f"« {nom} » a été supprimée.")
-    return redirect(retour)
 
 
 def save_inst_settings(request, id):
@@ -16885,42 +15929,6 @@ def valider_abonnement(request, id):
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
-def transactions(request, id):
-    context = basis(request)
-    template = 'transactions.html'
-
-    operation = get_object_or_404(Operation, id=int(id), m_institution=context['actual_institution'])
-
-    # Transactions non validées de l'opération, avec leurs fiches chargées en une seule requête
-    transaction = (IndicateurValeur.objects
-                   .filter(operation=operation, etat=False)          # ou etat_validation=False selon ton modèle
-                   .select_related('personnel')
-                   .prefetch_related('datasettransaction_set__dataset')
-                   .order_by('-date_enregistrement', '-id'))
-
-    # Fiches liées aux transactions de cette opération (et non plus à la transaction n° id)
-    operation_dataset = (DataSetTransaction.objects
-                         .filter(transaction__operation=operation)
-                         .select_related('dataset', 'transaction')
-                         .order_by('dataset__m_name', '-date_creation'))
-
-    context['operation'] = operation
-    context['transaction'] = transaction
-    context['operation_dataset'] = operation_dataset
-    return render(request, template, context)
-
-
-def ValidTransaction(request):
-    template ='validation-transaction.html'
-    context=basis(request)
-    actual_institution=context.get('actual_institution')
-    context = {
-    'transaction_valide':IndicateurValeur.objects.filter(personnel=request.user.personnel,institution=actual_institution, etat=True,etat_validation=False),
-    'actual_institution':actual_institution
-    }
-    return render(request, template, context)
-
-
 def demander_demo(request):
     if request.method == "POST":
         # 1. Récupération des données du formulaire
@@ -16992,7 +16000,7 @@ def ActivePackageUser(request):
         
         package = abonnement_actif.package
 
-        # 3. Transaction Atomique
+        # 3. Bloc atomique
         with db_transaction.atomic():
             
             # ÉTAPE A : Nouvelle Institution (Génère le nouvel ID)
@@ -17254,7 +16262,7 @@ def valid_process_paiement(request):
         package = get_object_or_404(Package, id=package_id)
         montant_final = package.prix * duree
 
-        # Utilisation de transaction pour l'atomicité
+        # Bloc atomique : tout ou rien
         with db_transaction.atomic():
             abonnement = Abonnement.objects.create(
                 client=request.user.personnel,
@@ -17265,7 +16273,7 @@ def valid_process_paiement(request):
                 date_fin=timezone.now() + relativedelta(months=duree)
             )
 
-        # Envoi d'email (Hors transaction)
+        # Envoi d'email (hors du bloc atomique)
         # Note : Pour une vraie application de production, utilisez une file d'attente (Celery)
         try:
             send_mail(
@@ -17403,7 +16411,7 @@ def save_fields(request):
         context = basis(request)
         actual_institution=context.get('actual_institution')
         
-        # Utilisez une transaction pour garantir que si ça plante, rien n'est enregistré
+        # Bloc atomique : si ça plante, rien n'est enregistré
         with db_transaction.atomic():
             # 1. Suppression des anciens champs pour cette institution
             FieldsTaks.objects.filter(institution=actual_institution).delete()
@@ -17755,29 +16763,6 @@ def _poser(obj, nom, valeur):
         pass
 
 
-def _ajouter_stats_transactions(operations):
-    """← ajout : pour chaque opération, nombre de transactions, validées, et s'il en reste à valider (1 seule requête)."""
-    DECLARATION = _q_declaration()
-    stats = {
-        l['operation_id']: l for l in
-        IndicateurValeur.objects
-        .filter(operation_id__in=[o.id for o in operations])
-        .values('operation_id')
-        .annotate(previsions=Count('id', filter=Q(type_donnee=TYPE_PREVISION)),          # ← ajout : compté à part
-                  total=Count('id', filter=DECLARATION),
-                  validees=Count('id', filter=DECLARATION & Q(etat_validation=True)))
-    }
-    for o in operations:
-        s = stats.get(o.id, {})
-        total, validees = s.get('total', 0), s.get('validees', 0)
-        _poser(o, 'nb_previsions', s.get('previsions', 0))  # ← ajout : visible sur la carte
-        _poser(o, 'nb_transactions', total)
-        _poser(o, 'nb_total', total)                       # barre d'avancement : validées / déclarées
-        _poser(o, 'nb_completed', validees)
-        _poser(o, 'has_dataset', validees < total)         # badge « Action requise » : il reste des déclarations à valider
-    return operations
-
-
 def accountable(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
@@ -17787,17 +16772,24 @@ def accountable(request):
 
     if personnel is None or actual_institution is None:
         operation_accountable = []
-        transaction = 0
+        jalons_a_valider_perso = 0
     else:
         operation_accountable = list(Operation.objects
                                      .filter(accountable=personnel, m_institution=actual_institution, etat=1)
                                      .select_related('m_institution')      # ← ajout : sigle et logo sans 1 requête par carte
                                      .order_by('date_echeance', 'id'))     # ← corrigé : échéances les plus proches d'abord
-        _ajouter_stats_transactions(operation_accountable)                 # ← ajout
-        transaction = IndicateurValeur.objects.filter(personnel=personnel, institution=actual_institution,etat=True,etat_validation=False).count()   # votre filtre institution
+        _ajouter_stats_jalons(operation_accountable)
+        jalons_a_valider_perso = sum(o.nb_a_valider for o in operation_accountable)
 
+    # ← ajout : dossiers d'examen des jalons déclarés + vigie d'alertes (section JALONS)
+    dossiers, alertes = dossiers_validation(operation_accountable, personnel, _est_admin(request, context)) \
+        if operation_accountable else ({}, [])
     context['operation_accountable'] = operation_accountable
-    context['transaction'] = transaction
+    context['jalons_a_valider_perso'] = jalons_a_valider_perso
+    context['dossiers_validation'] = {str(k): v for k, v in dossiers.items()}
+    context['alertes_validation'] = alertes
+    context['nb_critiques'] = sum(1 for a in alertes if a['niveau'] == 'critique')
+    context['examiner'] = request.GET.get('examiner', '') if (request.GET.get('examiner') or '').isdigit() else ''
     return render(request, 'accountable.html', context)
 
 
@@ -17908,18 +16900,17 @@ def HistoriqueTask(request, id):
 
 
 def details_operation(request, id):
-    operation = get_object_or_404(Operation, id=int(id))
     template = 'details-operation.html'
-
     context = basis(request)
     actual_institution = context.get('actual_institution')
+    operation = get_object_or_404(Operation, id=int(id), m_institution=actual_institution)
 
     context.update({
         'operation': operation,
-        'transaction': (IndicateurValeur.objects
-                        .filter(operation=operation)
-                        .select_related('indicateur', 'structure', 'periode_ok', 'personnel', 'user')
-                        .order_by('-reference_cible', 'indicateur_id', 'date_saisie')),
+        'jalons': (JalonOperation.objects
+                   .filter(operation=operation, actif=True)
+                   .select_related('personnel', 'saisi_par', 'valide_par')
+                   .order_by('date_delais', 'ordre')),
         'dataset_operation': DataSetOperation.objects.filter(operation=operation),
         'structure': Structure.objects.filter(institution=actual_institution),   # structures proposées pour la duplication
         'personnelinformed': PersonnelInformed.objects.filter(operation=operation).select_related('informed'),
@@ -18440,8 +17431,10 @@ def microplan_operations(request):
     if institution is not None and 'm_institution' in champs:
         base = base.filter(m_institution=institution)
 
-    declare = Coalesce(F('niveau_execution'), Value(0)) if 'niveau_execution' in champs else Value(0)
-    valide = Coalesce(F('niveau_execution_valide'), Value(0)) if 'niveau_execution_valide' in champs else Value(0)
+    from django.db.models import DecimalField as _Dec          # ← corrigé : champs décimaux + Value(0) entier = FieldError
+    _pct = _Dec(max_digits=6, decimal_places=2)
+    declare = Coalesce(F('niveau_execution'), Value(0), output_field=_pct) if 'niveau_execution' in champs else Value(Decimal('0'), output_field=_pct)
+    valide = Coalesce(F('niveau_execution_valide'), Value(0), output_field=_pct) if 'niveau_execution_valide' in champs else Value(Decimal('0'), output_field=_pct)
     base = base.annotate(
         _declare=declare,
         _valide=valide,
@@ -18556,143 +17549,6 @@ def microplan_operations(request):
         'taille': taille,
         'aujourdhui': today.isoformat(),
     })
-
-
-PORTEES = ('tache', 'transaction')
-
-
-REMPLIE = Q(count_write__gt=0) | Q(soumis=True) | Q(valide=True)
-
-
-def transactions_de(operation):
-    """Les transactions de l'opération = les IndicateurValeur qui lui sont liées."""
-    return IndicateurValeur.objects.filter(operation=operation)
-
-
-def supprimer_vierges(qs):
-    """Supprime les fiches jamais remplies ; renvoie le nombre de fiches remplies conservées."""
-    gardees = qs.filter(REMPLIE).count()
-    qs.exclude(REMPLIE).delete()
-    return gardees
-
-
-def datasets_transaction_de(operation):
-    """Formulaires « Transactions » de l'opération = ceux qui ont des fiches sur ses transactions."""
-    return set(DataSetTransaction.objects.filter(transaction__in=transactions_de(operation))
-                                         .values_list('dataset_id', flat=True))
-
-
-def rattacher_formulaires_transaction(transaction):
-    """
-    À appeler juste après la création d'une nouvelle transaction (IndicateurValeur) :
-    elle reçoit les mêmes formulaires « Transactions » que les autres transactions de son opération.
-    Exemple :  rattacher_formulaires_transaction(nouvelle_valeur)
-    """
-    for ds_id in datasets_transaction_de(transaction.operation):
-        DataSetTransaction.objects.get_or_create(
-            transaction=transaction, dataset_id=ds_id,
-            defaults={'statut': StatutDataSet.BROUILLON, 'date_creation': timezone.now()},
-        )
-
-
-def SaveDataSet(request):
-    if request.method != "POST":
-        return redirect('/')
-
-    operation = get_object_or_404(Operation, id=int(request.POST.get('operation')))
-
-    # { id_formulaire: 'tache' | 'transaction' }
-    choix = {}
-    for ds in request.POST.getlist('datasets'):
-        if ds.isdigit():
-            portee = request.POST.get(f'portee_{ds}', 'transaction')
-            choix[int(ds)] = portee if portee in PORTEES else 'transaction'
-
-    ids_tache = [i for i, p in choix.items() if p == 'tache']
-    ids_transaction = [i for i, p in choix.items() if p == 'transaction']
-    transactions = list(transactions_de(operation))
-    maintenant = timezone.now()
-    conservees = 0
-
-    with db_transaction.atomic():
-        # ---- 1. Fiches de la TÂCHE (DataSetOperation) ----
-        # on retire celles qui ne sont plus « tâche » (décochées ou passées en transactions), si vierges
-        conservees += supprimer_vierges(
-            DataSetOperation.objects.filter(operation=operation).exclude(dataset_id__in=ids_tache))
-        # on crée celles qui manquent
-        deja = set(DataSetOperation.objects.filter(operation=operation).values_list('dataset_id', flat=True))
-        DataSetOperation.objects.bulk_create([
-            DataSetOperation(operation=operation, dataset_id=ds_id, portee='tache',
-                             statut=StatutDataSet.BROUILLON, date_creation=maintenant)
-            for ds_id in ids_tache if ds_id not in deja
-        ])
-
-        # ---- 2. Fiches des TRANSACTIONS (DataSetTransaction) ----
-        # on retire celles qui ne sont plus « transactions », si vierges
-        conservees += supprimer_vierges(
-            DataSetTransaction.objects.filter(transaction__in=transactions).exclude(dataset_id__in=ids_transaction))
-        # on crée celles qui manquent : une par transaction et par formulaire
-        deja = set(DataSetTransaction.objects.filter(transaction__in=transactions)
-                                             .values_list('transaction_id', 'dataset_id'))
-        DataSetTransaction.objects.bulk_create([
-            DataSetTransaction(transaction=t, dataset_id=ds_id,
-                               statut=StatutDataSet.BROUILLON, date_creation=maintenant)
-            for t in transactions for ds_id in ids_transaction if (t.id, ds_id) not in deja
-        ])
-
-    # ---- Messages ----
-    if choix:
-        dj_messages.success(
-            request,
-            f"{operation.nom} : {len(ids_tache)} formulaire(s) à la tâche, "
-            f"{len(ids_transaction)} aux transactions ({len(transactions)} transaction(s) concernée(s))."
-        )
-    else:
-        dj_messages.success(request, f'Tous les formulaires ont été dissociés de {operation.nom}.')
-    if conservees:
-        dj_messages.warning(request, f"{conservees} fiche(s) déjà remplie(s) ont été conservées pour ne pas perdre de données.")
-    if ids_transaction and not transactions:
-        dj_messages.warning(
-            request,
-            "Cette opération n'a encore aucune transaction : les formulaires « Transactions » "
-            "n'ont pas pu être enregistrés. Déclarez d'abord une transaction, puis refaites l'association."
-        )
-
-    return redirect('ajouter-formulaire', id=operation.id)
-
-
-def AjouterFormulaire(request, id):
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-    operation = get_object_or_404(Operation, id=int(id))
-
-    # Tous les formulaires de l'institution
-    dataset = DataSet.objects.filter(m_institution=actual_institution)
-
-    transactions = transactions_de(operation)
-    fiches_tache = DataSetOperation.objects.filter(operation=operation)
-    fiches_transaction = DataSetTransaction.objects.filter(transaction__in=transactions)
-
-    ids_tache = set(fiches_tache.values_list('dataset_id', flat=True))
-    ids_transaction = set(fiches_transaction.values_list('dataset_id', flat=True))
-
-    context['operation'] = operation
-    context['dataset'] = dataset
-    # cases cochées : formulaires de la tâche + formulaires des transactions
-    context['associated_dataset_ids'] = list(ids_tache | ids_transaction)
-    # bouton « La tâche » coché pour ceux enregistrés dans DataSetOperation
-    context['datasets_tache_ids'] = list(ids_tache)
-    context['nb_transactions'] = transactions.count()
-    # badge « Déjà rempli »
-    context['datasets_verrouilles_ids'] = list(
-        set(fiches_tache.filter(REMPLIE).values_list('dataset_id', flat=True))
-        | set(fiches_transaction.filter(REMPLIE).values_list('dataset_id', flat=True))
-    )
-
-    return render(request, 'dataset-operation.html', context)
-
-
-TYPES_VALIDES = {t for t, _ in ChampDynamique.TYPES}
 
 
 def _code(texte):
@@ -19091,19 +17947,6 @@ def hors_ligne(request):
     return render(request, 'hors_ligne.html')
 
 
-def count_transaction_a_valider(request):
-    context = basis(request)
-    actual_institution = context.get('actual_institution')
-    personnel = getattr(request.user, 'personnel', None)
-    if personnel is None or actual_institution is None:
-        return JsonResponse({'total': 0, 'a_valider': 0})
-
-    transaction = IndicateurValeur.objects.filter(personnel=personnel, institution=actual_institution, etat=True,
-                                             etat_validation=False     ).count()   # ← corrigé : seulement les validées
-
-    return JsonResponse({'total': transaction, 'a_valider': 0})                  # pas de pastille « à valider »
-
-
 URL_PAGE = '/sans-institution/'
 
 
@@ -19137,8 +17980,6 @@ class SansInstitutionMiddleware:
                     return JsonResponse({'erreur': 'sans_institution', 'redirection': URL_PAGE}, status=403)
                 return redirect(URL_PAGE)
         return self.get_response(request)
-
-
 
 
 def save_structure_indicateur(request, id):
@@ -20022,7 +18863,7 @@ def rapport_excel(request, id):
         Workbook = None
     if Workbook is None:                                               # sans openpyxl : CSV lisible par Excel (UTF-8, « ; »)
         sortie = io.StringIO()
-        sortie.write('﻿')
+        sortie.write('')
         w = csv.writer(sortie, delimiter=';')
         w.writerow(entete)
         for l in lignes:
@@ -20176,7 +19017,6 @@ def recherche(request):
     return JsonResponse({'resultats': out})
 
 
-
 def _pays_inscription():
     """Pays de django-countries (noms dans la langue du site), sous la forme attendue par sign_in.html."""
     from types import SimpleNamespace
@@ -20192,7 +19032,7 @@ def creer_compte(request):
     from django.core.cache import cache
     from django.core.exceptions import ValidationError
     from django.core.validators import validate_email
-    from django.db import transaction
+    from django.db import transaction as db_transaction
     from django.utils import timezone
 
     if request.user.is_authenticated:
@@ -20263,7 +19103,7 @@ def creer_compte(request):
     while Utilisateur.objects.filter(username=identifiant).exists():
         identifiant = f"user_{secrets.token_hex(4)}"
 
-    with transaction.atomic():
+    with db_transaction.atomic():
         compte = Utilisateur.objects.create_user(username=identifiant, email=v['email'], password=mdp,
                                                  first_name=v['prenom'], last_name=v['nom'])
         Personnel.objects.create(bd_user=compte, nom=v['nom'], prenom=v['prenom'], mail=v['email'], tel=v['tel'] or None,
@@ -20298,3 +19138,1494 @@ from .mot_de_passe_sur import recup_password, verify_otp, set_new_password, save
 verify_otp_page = verify_otp  # l'ancienne page du code passe par la version sécurisée
 NewPassword = set_new_password  # /new-password/ (où mène le code validé) ouvre la page sécurisée du nouveau mot de passe
 from .api_securisee import OperationViewSet, IndicateurViewSet, PersonnelViewSet, InstitutionViewSet  # noqa: E402,F811
+
+
+# =====================================================================================================
+#  JALONS — tout le suivi des opérations par jalons, regroupé ici.
+#
+#  Circuit :  planifier (EditPlanification, save_jalons)  →  ajuster un jalon à venir (modifier_jalon)
+#             →  le responsable (R) saisit le réalisé (saisir_realise)  →  l'approbateur (A) valide
+#             ou rejette (valider_jalon, jalons_a_valider)  →  retards et relances (DetailRetard, relancer_jalon)
+#             →  page de pilotage d'une opération (detail_gantt)  ·  formulaires de collecte (SaveDataSet)
+#
+#  Calculs (plans, statuts, écarts) : ctn_bpf/suivi_jalons.py — fonctions pures, testées.
+#  Enregistrement d'un plan : ctn_bpf/vue_save_jalons.py (enregistrer_jalons_operation, save_jalons).
+#  Compteurs du menu : compteurs_jalons(), appelé dans basis().
+# =====================================================================================================
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Outils communs
+# ---------------------------------------------------------------------------------------------------
+
+def _jour(x):
+    """date ou datetime → date (None reste None)."""
+    if isinstance(x, datetime.datetime):
+        return timezone.localtime(x).date() if timezone.is_aware(x) else x.date()
+    return x
+
+
+def _jalon_de_l_institution(request, id, context=None):
+    """(context, jalon) — le jalon s'il appartient à l'institution active (ou superutilisateur), sinon (context, None)."""
+    context = context or basis(request)
+    institution = context.get('actual_institution')
+    jalon = (JalonOperation.objects.select_related('operation', 'operation__personnel', 'operation__accountable')
+             .filter(id=int(id)).first()) if str(id).isdigit() else None
+    if jalon is None or jalon.operation is None or (
+            not request.user.is_superuser and jalon.operation.m_institution_id != getattr(institution, 'id', None)):
+        return context, None
+    return context, jalon
+
+
+def _est_admin(request, context):
+    """Propriétaire de l'institution (permissions 100) ou superutilisateur."""
+    return request.user.is_superuser or context.get('permissions') == 100
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Planification et modification du plan
+# ---------------------------------------------------------------------------------------------------
+
+@login_required(login_url='/log_account')
+def EditPlanification(request):
+    """
+    Met à jour la planification d'une opération et recalcule ses jalons de suivi
+    (en gardant les jalons passés et ceux déjà saisis).
+    """
+    from .vue_save_jalons import enregistrer_jalons_operation
+    from .suivi_jalons import JalonsInvalides
+
+    retour = request.META.get('HTTP_REFERER', '/')
+    if request.method != 'POST':
+        return redirect(retour)
+
+    # Récupération et validation des données du formulaire
+    operation_id = request.POST.get('operation')
+    date_debut_str = request.POST.get('date_debut')
+    date_echeance_str = request.POST.get('date_echeance')
+    # « frequence_type » (hebdomadaire, mensuelle…) si le formulaire le propose, sinon le nombre de jours
+    frequence_str = (request.POST.get('frequence_type') or request.POST.get('frequence', '')).strip()
+    responsable_id = request.POST.get('responsable')
+
+    if not all([operation_id, date_debut_str, date_echeance_str]):
+        dj_messages.error(request, "Tous les champs obligatoires doivent être remplis.")
+        return redirect(retour)
+
+    # Récupération de l'opération : uniquement dans l'institution active
+    context = basis(request)
+    actual_institution = context['actual_institution']
+    operation = Operation.objects.filter(id=operation_id).first() if str(operation_id).isdigit() else None
+    if operation is None or (not request.user.is_superuser
+                             and operation.m_institution_id != getattr(actual_institution, 'id', None)):
+        dj_messages.error(request, " Opération non trouvée.")
+        logger.error(f"Opération {operation_id} non trouvée (ou hors de l'institution active)")
+        return redirect(retour)
+
+    # Conversion et validation des dates
+    try:
+        date_debut = datetime.datetime.strptime(date_debut_str, '%Y-%m-%d').date()
+        date_echeance = datetime.datetime.strptime(date_echeance_str, '%Y-%m-%d').date()
+    except ValueError:
+        dj_messages.error(request, "Format de date invalide. Utilisez YYYY-MM-DD.")
+        return redirect(retour)
+
+    if date_debut > date_echeance:
+        dj_messages.error(request, "La date de début doit être antérieure à la date d'échéance.")
+        return redirect(retour)
+
+    if frequence_str.isdigit() and int(frequence_str) <= 0:
+        dj_messages.error(request, "La fréquence doit être d'au moins 1 jour.")
+        return redirect(retour)
+
+    # Calcul du nombre total de jours (même convention qu'avant : bornes comprises)
+    total_jours = (date_echeance - date_debut).days + 1
+
+    calendrier_inchange = (operation.date_debut == date_debut and operation.date_echeance == date_echeance
+                           and str(operation.frequence or '') == frequence_str)
+    deja_planifiee = JalonOperation.objects.filter(operation=operation, actif=True).exists()
+
+    try:
+        with db_transaction.atomic():
+            # Mise à jour de l'opération
+            operation.date_debut = date_debut
+            operation.date_echeance = date_echeance
+            operation.nombre_jour = total_jours
+            operation.frequence = int(frequence_str) if frequence_str.isdigit() else None   # champ entier (jours) ; « mensuelle »… sert au calcul des jalons
+            operation.save()
+
+            if calendrier_inchange and deja_planifiee:
+                nouveaux = []                    # rien n'a bougé : on ne touche pas aux jalons
+            else:
+                # Première fois : plan complet. Sinon : passé et saisi gardés, futur remplacé.
+                # Une erreur ici annule TOUT (y compris les nouvelles dates de l'opération).
+                nouveaux = enregistrer_jalons_operation(operation, actual_institution,
+                                                        frequence=frequence_str or 'unique')
+                if nouveaux and responsable_id and str(responsable_id).isdigit():
+                    JalonOperation.objects.filter(id__in=[j.id for j in nouveaux]).update(personnel_id=int(responsable_id))
+
+    except JalonsInvalides as e:
+        dj_messages.error(request, f" Planification non enregistrée : {e}")
+        return redirect(retour)
+    except Exception:
+        logger.error("Erreur lors de la mise à jour de la planification", exc_info=True)
+        dj_messages.error(request, " Erreur lors de la mise à jour : la planification n'a pas été modifiée.")
+        return redirect(retour)
+
+    # Message de succès
+    actifs = JalonOperation.objects.filter(operation=operation, actif=True)
+    gardes = actifs.count() - len(nouveaux)
+    if calendrier_inchange and deja_planifiee:
+        detail = f"calendrier inchangé, {actifs.count()} jalon(s) conservé(s)."
+    elif deja_planifiee:
+        detail = (f"{len(nouveaux)} jalon(s) replanifié(s)"
+                  + (f", {gardes} jalon(s) passé(s) ou déjà saisi(s) conservé(s)." if gardes else "."))
+    else:
+        detail = f"{len(nouveaux)} jalon(s) de suivi créé(s)."
+    dj_messages.success(request, f"Planification mise à jour avec succès ! {total_jours} jour(s) au total, {detail}")
+    return redirect(retour)
+
+
+@login_required(login_url='/log_account')
+def modifier_jalon(request, id):
+    """Modal « Modifier le jalon » : nom, responsable, et date / taux prévus d'un jalon à venir."""
+    from decimal import Decimal, InvalidOperation
+
+    retour = request.META.get('HTTP_REFERER', '/')
+    if request.method != 'POST':
+        return redirect(retour)
+
+    context = basis(request)
+    actual_institution = context['actual_institution']
+    jalon = (JalonOperation.objects.select_related('operation')
+              .filter(id=int(id)).first()) if str(id).isdigit() else None
+    if jalon is None or not jalon.operation or (
+            not request.user.is_superuser
+            and jalon.operation.m_institution_id != getattr(actual_institution, 'id', None)):
+        dj_messages.error(request, "Jalon introuvable.")
+        return redirect(retour)
+
+    nom = (request.POST.get('nom') or '').strip()
+    responsable_id = request.POST.get('responsable') or request.POST.get('personnel')
+    date_delais_str = (request.POST.get('date_delais') or '').strip()
+    taux_str = (request.POST.get('taux_planifiee') or '').strip().replace(',', '.')
+
+    if not nom:
+        dj_messages.error(request, "Le nom du jalon est obligatoire.")
+        return redirect(retour)
+
+    # Responsable : uniquement une personne de l'institution active
+    responsable = None
+    if responsable_id:
+        responsable = Personnel.objects.filter(id=responsable_id if str(responsable_id).isdigit() else 0,
+                                               actual_institution=actual_institution).first()
+        if responsable is None:
+            dj_messages.error(request, "Responsable introuvable dans votre institution.")
+            return redirect(retour)
+
+    try:
+        date_delais = datetime.datetime.strptime(date_delais_str, '%Y-%m-%d').date() if date_delais_str else jalon.date_delais
+        taux_planifiee = Decimal(taux_str).quantize(Decimal('0.01')) if taux_str else jalon.taux_planifiee
+    except (ValueError, InvalidOperation):
+        dj_messages.error(request, "Date ou taux illisible.")
+        return redirect(retour)
+
+    aujourd_hui = datetime.date.today()
+    operation = jalon.operation
+    plan_change = (date_delais != jalon.date_delais) or (taux_planifiee != jalon.taux_planifiee)
+
+    try:
+        with db_transaction.atomic():
+            # on verrouille les jalon de l'opération pendant le contrôle (deux personnes en même temps)
+            plan = list(JalonOperation.objects.select_for_update()
+                        .filter(operation=operation, actif=True).order_by('date_delais', 'ordre', 'id'))
+
+            if plan_change:
+                erreurs = []
+                if not jalon.actif:
+                    erreurs.append("ce jalon appartient à un ancien plan.")
+                elif jalon.taux_realise is not None or (jalon.date_delais and jalon.date_delais <= aujourd_hui):
+                    erreurs.append("ce jalon est passé ou déjà saisi : sa date et son taux prévus ne peuvent plus changer.")
+                elif plan and plan[-1].id == jalon.id:
+                    erreurs.append("c'est le dernier jalon (échéance, 100 %) : changez l'échéance dans « Paramètres de planification ».")
+                else:
+                    i = next(k for k, j in enumerate(plan) if j.id == jalon.id)
+                    avant = plan[i - 1] if i > 0 else None
+                    apres = plan[i + 1] if i + 1 < len(plan) else None
+                    if not (Decimal('0') <= taux_planifiee <= Decimal('100')):
+                        erreurs.append("le taux prévu doit être entre 0 et 100 %.")
+                    if date_delais < aujourd_hui:
+                        erreurs.append("la date ne peut pas être dans le passé.")
+                    if operation.date_debut and date_delais <= operation.date_debut:
+                        erreurs.append(f"la date doit être après le début de l'opération ({operation.date_debut:%d/%m/%Y}).")
+                    if avant and avant.date_delais and date_delais <= avant.date_delais:
+                        erreurs.append(f"la date doit être après le jalon précédent ({avant.date_delais:%d/%m/%Y}).")
+                    if apres and apres.date_delais and date_delais >= apres.date_delais:
+                        erreurs.append(f"la date doit être avant le jalon suivant ({apres.date_delais:%d/%m/%Y}).")
+                    if avant and avant.taux_planifiee is not None and taux_planifiee < avant.taux_planifiee:
+                        erreurs.append(f"le taux ne peut pas être inférieur au jalon précédent ({avant.taux_planifiee} %).")
+                    if apres and apres.taux_planifiee is not None and taux_planifiee > apres.taux_planifiee:
+                        erreurs.append(f"le taux ne peut pas dépasser le jalon suivant ({apres.taux_planifiee} %).")
+                if erreurs:
+                    dj_messages.error(request, "Jalon non modifié : " + " ".join(erreurs))
+                    return redirect(retour)
+                jalon.date_delais = date_delais
+                jalon.taux_planifiee = taux_planifiee
+
+            jalon.nom = nom
+            jalon.personnel = responsable
+            jalon.save()
+    except Exception:
+        logger.error("Erreur lors de la mise à jour du jalon %s", id, exc_info=True)
+        dj_messages.error(request, "Erreur survenue au cours de la mise à jour : le jalon n'a pas été modifié.")
+        return redirect(retour)
+
+    dj_messages.success(request, "Mise à jour réussie." if plan_change else "Mise à jour réussie (nom et responsable).")
+    return redirect(retour)
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Réalisé : saisie (R) et validation (A)
+# ---------------------------------------------------------------------------------------------------
+
+def _niveau_operation(operation, valide=False):
+    """Niveau d'exécution de l'opération (0–100) = dernier réalisé de ses jalons actifs.
+    Déclaré : dernier réalisé soumis (en attente ou validé). Validé : dernier réalisé validé."""
+    statuts = [JalonOperation.VALIDE] if valide else [JalonOperation.EN_ATTENTE, JalonOperation.VALIDE]
+    dernier = (JalonOperation.objects
+               .filter(operation=operation, actif=True, taux_realise__isnull=False, statut_validation__in=statuts)
+               .order_by('-date_constat', '-date_saisie', '-id')
+               .values_list('taux_realise', flat=True).first())
+    return Decimal(str(dernier)) if dernier is not None else Decimal('0')
+
+
+def propager_avancement(operation, valide=False):
+    """
+    Même logique que la soumission d'une opération (save_rapport / valid_rapport), à partir des jalons :
+      opération      : resultat = pondération × niveau / 100      (niveau = dernier réalisé des jalons)
+      tâche          : resultat = somme des résultats de ses opérations
+      niveau parent  : resultat = Σ (resultat enfant × pondération enfant / 100), jusqu'au sommet
+      institution    : process (ou process_valid) = Σ sur les entités du niveau le plus haut (m_hierachie = 0)
+    Déclaré → resultat_niveau_execution et Institution.process ; validé → *_valide et Institution.process_valid.
+    """
+    D = lambda x: Decimal(str(x or 0))
+    deux = lambda x: D(x).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)        # tous les champs : 2 décimales
+    champ = 'resultat_niveau_execution_valide' if valide else 'resultat_niveau_execution'
+    champ_niveau = 'niveau_execution_valide' if valide else 'niveau_execution'
+    champ_inst = 'process_valid' if valide else 'process'
+    institution = operation.m_institution
+
+    # 1. opération
+    niveau = _niveau_operation(operation, valide)
+    setattr(operation, champ_niveau, deux(niveau))                                  # DecimalField(6,2) depuis la migration
+    setattr(operation, champ, deux(D(operation.ponderation) * niveau / 100))
+    operation.save(update_fields=[champ_niveau, champ])
+
+    # 2. tâche, puis chaque niveau parent jusqu'au sommet
+    def sommet(entite):
+        """Si l'entité est au niveau le plus haut de l'institution : recalcul de l'institution."""
+        if institution is None or not entite.m_type_entity_id:
+            return
+        if InsitutionEntities.objects.filter(m_institution=institution, m_entity_type_id=entite.m_type_entity_id, m_hierachie=0).exists():
+            entites = Entity.objects.filter(m_type_entity_id=entite.m_type_entity_id)
+            total = sum((D(getattr(e, champ)) * D(e.ponderation) / 100 for e in entites), Decimal(0))
+            setattr(institution, champ_inst, min(deux(total), Decimal('999.99')) if champ_inst == 'process' else total)
+            institution.save(update_fields=[champ_inst])
+
+    vus = set()
+    def remonter(entite):
+        if entite is None or entite.pk in vus:
+            return
+        vus.add(entite.pk)
+        sommet(entite)
+        for rel in EntityHierachie.objects.filter(m_sub_entity_id=entite.pk).select_related('m_sup_entity'):
+            parent = rel.m_sup_entity
+            if parent is None:
+                continue
+            enfants = [r.m_sub_entity for r in EntityHierachie.objects.filter(m_sup_entity=parent).select_related('m_sub_entity') if r.m_sub_entity]
+            setattr(parent, champ, deux(sum((D(getattr(e, champ)) * D(e.ponderation) / 100 for e in enfants), Decimal(0))))
+            parent.save(update_fields=[champ])
+            remonter(parent)
+
+    tache = operation.tache
+    if tache is not None:
+        total = sum((D(getattr(op, champ)) for op in Operation.objects.filter(tache=tache)), Decimal(0))
+        setattr(tache, champ, deux(total))
+        tache.save(update_fields=[champ])
+        remonter(tache)
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Moteur d'avancement de l'institution — calcul COMPLET, en mémoire (aucune écriture)
+#  Utilisé par : recalculer_institution (commande manage.py + action admin) et l'accueil par période.
+#  Même règles que propager_avancement (opération → tâche → niveaux → institution).
+# ---------------------------------------------------------------------------------------------------
+
+def _deux(x):
+    return Decimal(str(x or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _champs_operation():
+    return {f.name for f in Operation._meta.get_fields()}
+
+
+def _date_soumission(o):
+    """Date à laquelle l'avancement a été déclaré : date de réalisation saisie, sinon date du rapport, sinon échéance."""
+    return o.get('date_realisation') or _jour(o.get('date_rapported')) or o.get('date_echeance')
+
+
+def _date_validation(o):
+    """Date de validation (champ date_validation, posé par valid_rapport) ; pour les anciennes données, la soumission."""
+    return _jour(o.get('date_validation')) or _date_soumission(o)
+
+
+def calculer_avancement(institution, valide=True, date_ref=None):
+    """
+    Avancement COMPLET de l'institution — physique ET financier — à une date (date_ref) ou à ce jour (None). Rien n'est écrit.
+
+    Physique, par opération :
+      • suivie par jalons (au moins un réalisé saisi sur ses jalons) : dernier réalisé (validé, ou déclaré+validé)
+        constaté au plus tard à date_ref ; un jalon rejeté ne compte pas ;
+      • SANS jalons — circuit des opérations (save_rapport → valid_rapport) :
+          déclaré = niveau_execution, compté si la soumission (date_realisation / date_rapported) est ≤ date_ref ;
+          validé  = niveau validé de l'opération (état 2), sinon le dernier validé encore enregistré
+                    (resultat_niveau_execution_valide), compté si la validation (date_validation) est ≤ date_ref.
+      • résultat = pondération × niveau / 100 ; tâche = Σ opérations ; parent = Σ enfant × pondération / 100 ; institution = Σ sommets.
+    Financier (mêmes dates) : montant déclaré / validé de chaque opération ; tâche = Σ montants, taux = Σ / Σ planifié des opérations ;
+      parent = Σ montants des enfants, taux = Σ / Σ montant planifié des enfants ; institution = Σ sommets.
+    """
+    D = lambda x: Decimal(str(x or 0))
+    champs = _champs_operation()
+    colonnes = ['id', 'tache_id', 'ponderation', 'etat', 'niveau_execution', 'niveau_execution_valide',
+                'resultat_niveau_execution_valide', 'date_realisation', 'date_rapported', 'date_echeance',
+                'montant_declare', 'montant_valide', 'montant_total_source_financement']
+    if 'date_validation' in champs:
+        colonnes.append('date_validation')
+    garder = lambda c: c in champs or (c.endswith('_id') and c[:-3] in champs)          # « tache_id » = champ « tache »
+    ops = list(Operation.objects.filter(m_institution=institution).values(*[c for c in colonnes if garder(c)]))
+
+    statuts = [JalonOperation.VALIDE] if valide else [JalonOperation.EN_ATTENTE, JalonOperation.VALIDE]
+    jalons = JalonOperation.objects.filter(operation__m_institution=institution, actif=True, taux_realise__isnull=False,
+                                           statut_validation__in=statuts)
+    if date_ref is not None:
+        jalons = jalons.filter(date_constat__lte=date_ref)
+    dernier = {}
+    for oid, taux in (jalons.order_by('operation_id', '-date_constat', '-date_saisie', '-id')
+                      .values_list('operation_id', 'taux_realise')):
+        dernier.setdefault(oid, taux)
+    suivies = set(JalonOperation.objects.filter(operation__m_institution=institution, taux_realise__isnull=False)
+                  .values_list('operation_id', flat=True))
+
+    a_date = lambda d: date_ref is None or d is None or d <= date_ref
+    res_ops, fin_ops, par_tache, fin_tache = {}, {}, {}, {}
+    for o in ops:
+        pond = D(o.get('ponderation'))
+        valide_op = str(o.get('etat')) == '2'
+        # --- physique ---
+        if o['id'] in suivies:
+            niveau = D(dernier.get(o['id']))                       # 0 si rien de valable à cette date
+        elif valide:
+            if valide_op:
+                niveau = D(o.get('niveau_execution_valide'))
+            else:                                                  # re-soumise après une validation : le validé d'avant reste
+                rv = D(o.get('resultat_niveau_execution_valide'))
+                niveau = (rv * 100 / pond) if pond and rv else Decimal('0')
+            if not a_date(_date_validation(o)):
+                niveau = Decimal('0')
+        else:
+            niveau = D(o.get('niveau_execution')) if a_date(_date_soumission(o)) else Decimal('0')
+        resultat = _deux(pond * niveau / 100)
+        res_ops[o['id']] = (_deux(niveau), resultat)
+        # --- financier ---
+        if valide:
+            montant = D(o.get('montant_valide')) if a_date(_date_validation(o)) else Decimal('0')
+        else:
+            montant = D(o.get('montant_declare')) if a_date(_date_soumission(o)) else Decimal('0')
+        planifie = D(o.get('montant_total_source_financement'))
+        fin_ops[o['id']] = montant
+        t = o.get('tache_id')
+        if t:
+            par_tache[t] = par_tache.get(t, Decimal('0')) + resultat
+            m, p = fin_tache.get(t, (Decimal('0'), Decimal('0')))
+            fin_tache[t] = (m + montant, p + planifie)
+
+    niveaux = dict(InsitutionEntities.objects.filter(m_institution=institution, m_entity_type__isnull=False)
+                   .values_list('m_entity_type_id', 'm_hierachie'))
+    entites = {e['id']: e for e in Entity.objects.filter(m_type_entity_id__in=list(niveaux))
+               .values('id', 'ponderation', 'm_type_entity_id', 'montant_planifiee')}
+    enfants = {}
+    for sup, sub in (EntityHierachie.objects.filter(m_sup_entity_id__in=list(entites), m_sub_entity__isnull=False)
+                     .values_list('m_sup_entity_id', 'm_sub_entity_id')):
+        enfants.setdefault(sup, []).append(sub)
+    manquants = {c for cs in enfants.values() for c in cs} - set(entites)
+    for e in Entity.objects.filter(id__in=manquants).values('id', 'ponderation', 'm_type_entity_id', 'montant_planifiee'):
+        entites[e['id']] = e
+
+    memo, memo_f = {}, {}
+    def valeur(eid, pile=()):
+        """(physique, montant, taux financier) de l'entité."""
+        if eid in memo:
+            return memo[eid], memo_f[eid]
+        if eid in pile:
+            return Decimal('0'), (Decimal('0'), Decimal('0'))
+        if enfants.get(eid):
+            phys, mont, plan = Decimal('0'), Decimal('0'), Decimal('0')
+            for c in enfants[eid]:
+                pc, (mc, _) = valeur(c, pile + (eid,))
+                phys += pc * D(entites.get(c, {}).get('ponderation')) / 100
+                mont += mc
+                plan += D(entites.get(c, {}).get('montant_planifiee'))
+            v = _deux(phys)
+            f = (mont, (mont / plan) if plan else Decimal('0'))
+        else:
+            v = _deux(par_tache.get(eid, 0))
+            m, p = fin_tache.get(eid, (Decimal('0'), Decimal('0')))
+            f = (m, (m / p) if p else Decimal('0'))
+        memo[eid], memo_f[eid] = v, f
+        return v, f
+    for eid in entites:
+        valeur(eid)
+    sommets = [eid for eid, e in entites.items() if niveaux.get(e['m_type_entity_id']) == 0]
+    total = sum((memo[eid] * D(entites[eid]['ponderation']) / 100 for eid in sommets), Decimal('0'))
+    fin_m = sum((memo_f[eid][0] for eid in sommets), Decimal('0'))
+    fin_p = sum((D(entites[eid]['montant_planifiee']) for eid in sommets), Decimal('0'))
+    return {'operations': res_ops, 'entites': memo, 'total': total,
+            'fin_operations': fin_ops, 'fin_entites': memo_f, 'fin_total': (fin_m, (fin_m / fin_p) if fin_p else Decimal('0'))}
+
+
+def recalculer_institution(institution):
+    """Remet d'aplomb TOUS les avancements enregistrés de l'institution — physique et financier, déclaré et validé —
+    en une transaction. Filet de sécurité après une correction, une migration, ou des données anciennes."""
+    avant = (institution.process, institution.process_valid)
+    nb_ops = nb_ent = 0
+    with db_transaction.atomic():
+        for valide in (False, True):
+            r = calculer_avancement(institution, valide=valide)
+            if valide:
+                c_niv, c_res, c_mont, c_taux = 'niveau_execution_valide', 'resultat_niveau_execution_valide', 'montant_valide', 'taux_financier_valide'
+            else:
+                c_niv, c_res, c_mont, c_taux = 'niveau_execution', 'resultat_niveau_execution', 'montant_declare', 'taux_financier'
+            ops = []
+            for oid, (niv, res) in r['operations'].items():
+                o = Operation(id=oid); setattr(o, c_niv, niv); setattr(o, c_res, res); ops.append(o)
+            Operation.objects.bulk_update(ops, [c_niv, c_res], batch_size=500)   # montants des opérations : saisis, jamais recalculés
+            ents = []
+            for eid, v in r['entites'].items():
+                e = Entity(id=eid); setattr(e, c_res, v)
+                m, t = r['fin_entites'][eid]; setattr(e, c_mont, m); setattr(e, c_taux, t); ents.append(e)
+            Entity.objects.bulk_update(ents, [c_res, c_mont, c_taux], batch_size=500)
+            m, t = r['fin_total']
+            if valide:
+                institution.process_valid, institution.montant_valide, institution.taux_financier_valide = r['total'], m, t
+            else:
+                institution.process = min(_deux(r['total']), Decimal('999.99'))
+                institution.montant_declare, institution.taux_financier_declare = m, t
+            nb_ops, nb_ent = len(ops), len(ents)
+        institution.save(update_fields=['process', 'process_valid', 'montant_declare', 'montant_valide',
+                                        'taux_financier_declare', 'taux_financier_valide'])
+    return {'operations': nb_ops, 'entites': nb_ent, 'avant': avant, 'apres': (institution.process, institution.process_valid)}
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Accueil : indicateurs d'une période de l'institution (PeriodeOk)
+# ---------------------------------------------------------------------------------------------------
+
+def _q_periode(periode):
+    """Opérations d'une période : rattachées à elle (periode_ok), ou sans période mais dont les dates la chevauchent."""
+    q = Q(periode_ok=periode)
+    debut, fin = _jour(periode.date_debut), _jour(periode.date_fin)
+    if debut and fin:
+        q |= Q(periode_ok__isnull=True, date_debut__lte=fin) & (Q(date_echeance__gte=debut) | Q(date_echeance__isnull=True))
+    return q
+
+
+def periodes_actives(institution):
+    """Périodes ACTIVÉES pour l'institution — même règle que Institution.get_periodes_actif() :
+    les PeriodeOk de la périodicité activée (default_period), qui chevauchent les dates du projet.
+    Les PeriodeOk sont partagées (créées sans institution par add_periode) : on ne filtre donc PAS sur « institution ».
+    S'ajoutent les périodes rattachées directement à l'institution, si vous en avez. Si les dates du projet
+    ne sont pas renseignées, toutes les périodes de la périodicité activée sont proposées."""
+    if institution is None:
+        return PeriodeOk.objects.none()
+    q = Q(institution=institution)
+    if institution.default_period_id:
+        actives = Q(periodicite_id=institution.default_period_id)
+        if institution.date_debut and institution.date_fin:
+            actives &= Q(date_debut__lte=institution.date_fin, date_fin__gte=institution.date_debut)
+        q |= actives
+    return PeriodeOk.objects.filter(q).distinct()
+
+
+def periodes_institution(institution, aujourd_hui=None):
+    """Périodes de l'institution, groupées par année (la plus récente d'abord), la période en cours repérée."""
+    auj = aujourd_hui or timezone.localdate()
+    annees = {}
+    for p in periodes_actives(institution).order_by('date_debut', 'numero_ordre', 'id'):
+        debut, fin = _jour(p.date_debut), _jour(p.date_fin)
+        p.debut_j, p.fin_j = debut, fin
+        p.en_cours = bool(debut and fin and debut <= auj <= fin)
+        # pour la frise : passée / à venir, largeur = durée réelle, position d'aujourd'hui dans la période en cours
+        p.passee = bool(fin and fin < auj)
+        p.a_venir = bool(debut and debut > auj)
+        p.jours = max(1, (fin - debut).days + 1) if debut and fin else 30
+        p.auj_pct = f"{100 * ((auj - debut).days + .5) / p.jours:.1f}" if p.en_cours else ''
+        p.auj_a_droite = bool(p.en_cours and (auj - debut).days / p.jours > .7)      # libellé à gauche du fil, pour ne pas déborder
+        p.libelle = p.nicename or p.nom or (f"Période {p.numero_ordre}" if p.numero_ordre else f"Période {p.id}")
+        annee = p.annee or (debut.year if debut else None)
+        annees.setdefault(annee, []).append(p)
+    # années de la plus récente à la plus ancienne ; dans l'année, ordre chronologique
+    return [{'annee': a, 'periodes': annees[a], 'en_cours': any(p.en_cours for p in annees[a])}
+            for a in sorted(annees, key=lambda a: (a is None, -(a or 0)))]
+
+
+def periode_accueil(request, institution):
+    """Période choisie sur l'accueil (mémorisée en session), ou None."""
+    pid = request.session.get(f'periode_accueil_{institution.id}') if institution else None
+    return periodes_actives(institution).filter(id=pid).first() if pid else None
+
+
+def avancement_affiche(request, institution, valide=True):
+    """Avancement à afficher (jauges /api/count_process/, /api/process_valid/) : recalculé à la fin de la période
+    choisie sur l'accueil, sinon la valeur enregistrée sur l'institution."""
+    p = periode_accueil(request, institution)
+    if p is None:
+        return (institution.process_valid if valide else institution.process) or Decimal('0')
+    auj = timezone.localdate(); fin = _jour(p.date_fin)
+    return calculer_avancement(institution, valide=valide, date_ref=min(fin, auj) if fin else auj)['total']
+
+
+CLE_PERIODE = 'periode_obs'          # paramètre d'adresse : ?periode_obs=<id> | ?periode_obs=tout
+
+
+def date_observee(request, institution):
+    """Date libre choisie dans la capsule (« à une date précise »), ou None."""
+    v = request.session.get(f'date_accueil_{institution.id}') if institution else None
+    try:
+        return datetime.date.fromisoformat(v) if v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def contexte_periode(request, institution, context):
+    """Appelé par basis() : lit ?periode_obs=<id|tout> ou ?date_obs=AAAA-MM-JJ, mémorise le choix en session,
+    et donne à TOUTES les pages ce que l'on regarde (capsule du haut, rappel sous la barre)."""
+    if institution is None:
+        return {}
+    cle, cle_d = f'periode_accueil_{institution.id}', f'date_accueil_{institution.id}'
+    demande, demande_d = request.GET.get(CLE_PERIODE), (request.GET.get('date_obs') or '').strip()
+    if demande == 'tout':
+        request.session.pop(cle, None); request.session.pop(cle_d, None)
+    elif demande and demande.isdigit():
+        request.session[cle] = int(demande); request.session.pop(cle_d, None)        # une période remplace une date libre
+    elif demande_d:
+        try:
+            request.session[cle_d] = datetime.date.fromisoformat(demande_d).isoformat(); request.session.pop(cle, None)
+        except ValueError:
+            pass
+    periode = periode_accueil(request, institution)
+    if periode is None and request.session.get(cle):
+        request.session.pop(cle, None)                 # période supprimée ou désactivée
+    auj = timezone.localdate()
+    date_libre = None if periode else date_observee(request, institution)
+    groupes = periodes_institution(institution, auj)
+    ordre = sorted((p for g in groupes for p in g['periodes']), key=lambda p: (p.debut_j or datetime.date.min, p.id))
+    precedente = suivante = None
+    if periode is not None:
+        ids = [p.id for p in ordre]
+        if periode.id in ids:
+            k = ids.index(periode.id)
+            precedente = ordre[k - 1] if k > 0 else None
+            suivante = ordre[k + 1] if k + 1 < len(ordre) else None
+    elif ordre:                                         # « aujourd'hui » ou date libre : la période juste avant sert d'entrée
+        repere = date_libre or auj
+        avant = [p for p in ordre if p.fin_j and p.fin_j < repere]
+        precedente = avant[-1] if avant else None
+    fin = _jour(periode.date_fin) if periode else None
+    if periode:
+        date_ref = min(fin, auj) if fin else auj
+    else:
+        date_ref = min(date_libre, auj) if date_libre else auj
+    return {
+        'periode_choisie': periode,
+        'date_observee': date_libre,
+        'periode_en_cours': next((p for p in ordre if p.en_cours), None),
+        # tampon dateur (barre du haut) : périodes activées, dans l'ordre chronologique
+        'periodes_json': [{'id': p.id, 'lib': p.libelle, 'an': (p.annee or (p.debut_j.year if p.debut_j else None)),
+                           'du': p.debut_j.strftime('%d/%m/%Y') if p.debut_j else '', 'au': p.fin_j.strftime('%d/%m/%Y') if p.fin_j else '',
+                           'cours': p.en_cours, 'avenir': p.a_venir} for p in ordre],
+        'vue_passee': bool(periode or date_libre),
+        'periodes_accueil': groupes,
+        'periode_precedente': precedente,
+        'periode_suivante': suivante,
+        'date_reference': date_ref,
+        'aujourdhui_iso': auj.isoformat(),
+        'peut_recalculer': _est_admin(request, context),
+    }
+
+
+def resultats_periode(request, institution):
+    """Avancement complet de l'institution à la date de la période observée (déclaré + validé), calculé UNE fois
+    par requête. None si l'on regarde « aujourd'hui » (les valeurs enregistrées sont alors les bonnes)."""
+    if institution is None:
+        return None
+    p = periode_accueil(request, institution)
+    auj = timezone.localdate()
+    if p is not None:
+        fin = _jour(p.date_fin); date_ref = min(fin, auj) if fin else auj
+    else:
+        d = date_observee(request, institution)
+        if d is None:
+            return None
+        date_ref = min(d, auj)
+    cache = getattr(request, '_avancement_periode', None)
+    if cache and cache[0] == date_ref:
+        return cache[1]
+    r = {'valide': calculer_avancement(institution, valide=True, date_ref=date_ref),
+         'declare': calculer_avancement(institution, valide=False, date_ref=date_ref), 'date_ref': date_ref, 'periode': p}
+    request._avancement_periode = (date_ref, r)
+    return r
+
+
+def entites_chaine(request, institution):
+    """Niveaux de l'institution pour la CHAÎNE DE RÉSULTATS : chaque niveau porte .lignes_chaine (ses entités),
+    déjà recalculées à la date de la période observée. Le gabarit lit enti.lignes_chaine (repli : enti.m_entity_type.lines)."""
+    niveaux = list(institution.get_entities())
+    r = resultats_periode(request, institution)
+    for n in niveaux:
+        lignes = list(n.m_entity_type.lines()) if n.m_entity_type_id else []
+        if r is not None:
+            appliquer_periode(lignes, r)
+        n.lignes_chaine = lignes
+    return niveaux
+
+
+def appliquer_periode(objets, r, sous_elements=False):
+    """Remplace EN MÉMOIRE (jamais enregistré) l'avancement des entités / opérations affichées par celui de la période.
+    sous_elements=True : idem pour leurs sous-éléments (entity.sub_entities dans les gabarits)."""
+    zero = (Decimal('0'), Decimal('0'))
+    for o in objets:
+        if o is None:
+            continue
+        if isinstance(o, Operation):
+            o.niveau_execution_valide, o.resultat_niveau_execution_valide = r['valide']['operations'].get(o.id, zero)
+            o.niveau_execution, o.resultat_niveau_execution = r['declare']['operations'].get(o.id, zero)
+            o.montant_valide = r['valide']['fin_operations'].get(o.id, Decimal('0'))
+            o.montant_declare = r['declare']['fin_operations'].get(o.id, Decimal('0'))
+        else:
+            o.resultat_niveau_execution_valide = r['valide']['entites'].get(o.id, Decimal('0'))
+            o.resultat_niveau_execution = r['declare']['entites'].get(o.id, Decimal('0'))
+            o.montant_valide, o.taux_financier_valide = r['valide']['fin_entites'].get(o.id, zero)
+            o.montant_declare, o.taux_financier = r['declare']['fin_entites'].get(o.id, zero)
+        o.periode_recalculee = True
+        if sous_elements and hasattr(o, 'sub_entities') and callable(o.sub_entities):
+            subs = appliquer_periode(list(o.sub_entities()), r)
+            o.sub_entities = (lambda s=subs: s)          # le gabarit appelle entity.sub_entities : il reçoit la liste recalculée
+    return objets
+
+
+def indicateurs_periode(institution, periode=None, aujourd_hui=None, date_obs=None):
+    """
+    Chiffres du bandeau de l'accueil.
+      Sans période : tout l'historique, avancement = valeurs enregistrées (process / process_valid).
+      Avec période : opérations de la période ; « en retard » apprécié à la fin de la période (ou aujourd'hui si elle court
+      encore) ; avancement RECALCULÉ à cette date avec calculer_avancement (rien n'est enregistré).
+    """
+    auj = aujourd_hui or timezone.localdate()
+    ops = Operation.objects.filter(m_institution=institution)
+    date_ref = auj
+    if periode is not None:
+        ops = ops.filter(_q_periode(periode))
+        fin = _jour(periode.date_fin)
+        date_ref = min(fin, auj) if fin else auj
+    elif date_obs is not None:                        # à une date précise : les opérations déjà commencées à cette date
+        date_ref = min(date_obs, auj)
+        ops = ops.filter(Q(date_debut__lte=date_ref) | Q(date_debut__isnull=True))
+    chiffres = {
+        'planified': ops.count(),
+        'declared': ops.filter(etat=1).count(),
+        'valited': ops.filter(etat=2).count(),
+        'urgent': ops.filter(etat=0, date_echeance__lt=date_ref).count(),
+        'archive': ops.filter(etat='2', is_deleted=True).count(),
+    }
+    chiffres['operations_delay'] = chiffres['urgent']
+    if periode is None and date_obs is None:
+        chiffres['avancement_index'] = institution.process_valid or Decimal('0')
+        chiffres['avancement_declare_index'] = institution.process or Decimal('0')
+    else:
+        chiffres['avancement_index'] = calculer_avancement(institution, valide=True, date_ref=date_ref)['total']
+        chiffres['avancement_declare_index'] = calculer_avancement(institution, valide=False, date_ref=date_ref)['total']
+    chiffres['avancement_index_css'] = f"{max(0, min(100, float(chiffres['avancement_index']))):.2f}"
+    chiffres['date_reference'] = date_ref
+    return chiffres
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def recalculer_avancement_vue(request):
+    """Bouton « Recalculer » de l'accueil (administrateur) : remet d'aplomb l'avancement enregistré de l'institution."""
+    context = basis(request)
+    institution = context.get('actual_institution')
+    retour = request.META.get('HTTP_REFERER', '/')
+    if not institution or not _est_admin(request, context):
+        return _repondre(request, False, "Seul un administrateur de l'institution peut lancer le recalcul.", retour)
+    r = recalculer_institution(institution)
+    return _repondre(request, True, f"Avancement recalculé : {r['operations']} opérations, {r['entites']} entités. "
+                                    f"Validé {r['avant'][1]:.2f} % → {r['apres'][1]:.2f} %.", retour)
+
+
+def _repondre(request, ok, message, retour, **extra):
+    """Réponse JSON pour le tiroir des jalons (requête AJAX), sinon message + retour à la page d'origine."""
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'ok': ok, 'message': message, **extra}, status=200 if ok else 400)
+    (dj_messages.success if ok else dj_messages.error)(request, message)
+    return redirect(retour)
+
+
+def _non_realise(prefixe=''):
+    """Jalon sans réalisé valable : jamais saisi, OU rejeté par l'approbateur (le chiffre rejeté ne compte plus nulle part).
+    Sert à tous les compteurs « en retard / à faire » : un rejet fait redescendre le jalon dans la file à traiter."""
+    return Q(**{prefixe + 'taux_realise__isnull': True}) | Q(**{prefixe + 'statut_validation': JalonOperation.REJETE})
+
+
+def _verrouille(jalon):
+    """Un jalon déclaré (réalisé saisi, en attente de décision) est verrouillé : plus aucune saisie possible.
+    Il se rouvre seulement si l'approbateur le rejette."""
+    return jalon.taux_realise is not None and jalon.statut_validation == JalonOperation.EN_ATTENTE
+
+
+def _nom_jalon(jalon):
+    return jalon.nom or (f"Jalon du {jalon.date_delais:%d/%m/%Y}" if jalon.date_delais else "Jalon sans nom")
+
+
+def _journal(jalon, auteur, nature, texte='', taux=None):
+    """Trace un échange sur le jalon (soumission, validation, rejet, commentaire) : l'historique du dossier."""
+    return CommentaireJalon.objects.create(jalon=jalon, auteur=auteur, nature=nature, texte=(texte or '').strip(), taux=taux)
+
+
+def _notifier(personnes, sujet, lignes):
+    """Mail d'alerte, envoyé APRÈS l'enregistrement (on_commit). Une panne de mail ne bloque jamais une décision."""
+    adresses = sorted({p.mail for p in personnes if p is not None and getattr(p, 'mail', None)})
+    if not adresses:
+        return
+    texte = "\n".join(lignes) + "\n\n— OperaPlus · suivi des jalons"
+    def envoyer():
+        try:
+            EmailMultiAlternatives(sujet, texte, settings.DEFAULT_FROM_EMAIL, adresses).send(fail_silently=True)
+        except Exception:                                            # pragma: no cover — le mail est un bonus
+            logger.exception("Mail d'alerte jalon non envoyé")
+    db_transaction.on_commit(envoyer)
+
+
+def _historique(jalon_ids):
+    """{jalon_id: [échanges du plus ancien au plus récent]} en une requête."""
+    h = {}
+    for c in (CommentaireJalon.objects.filter(jalon_id__in=jalon_ids).select_related('auteur').order_by('cree_le', 'id')):
+        h.setdefault(c.jalon_id, []).append({
+            'nature': c.nature, 'texte': c.texte, 'auteur': getattr(c.auteur, 'nom', None) or 'Système',
+            'taux': float(c.taux) if c.taux is not None else None,
+            'quand': timezone.localtime(c.cree_le).strftime('%d/%m/%Y à %H:%M') if c.cree_le else ''})
+    return h
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def saisir_realise(request, id):
+    """Le responsable (R) déclare l'avancement constaté d'un jalon. La saisie repart en validation."""
+    from decimal import Decimal
+    from .suivi_jalons import verifier_realise
+
+    retour = request.META.get('HTTP_REFERER', '/')
+    context, jalon = _jalon_de_l_institution(request, id)
+    if jalon is None:
+        return _repondre(request, False, "Jalon introuvable.", retour)
+
+    personnel = getattr(request.user, 'personnel', None)
+    responsables = {jalon.personnel_id, jalon.operation.personnel_id}
+    if not (_est_admin(request, context) or (personnel and personnel.id in responsables)):
+        return _repondre(request, False, "Seul le responsable de l'opération ou du jalon peut saisir le réalisé.", retour)
+    if not jalon.actif:
+        return _repondre(request, False, "Ce jalon appartient à un ancien plan : saisissez le réalisé sur le plan en cours.", retour)
+    if jalon.statut_validation == JalonOperation.VALIDE and jalon.taux_realise is not None:
+        return _repondre(request, False, "Ce réalisé est déjà validé : il ne peut plus être modifié.", retour)
+    if _verrouille(jalon):
+        return _repondre(request, False, "Ce jalon est déjà déclaré : il est verrouillé jusqu'à la décision du validateur.", retour)
+
+    taux_str = (request.POST.get('taux_realise') or '').strip().replace(',', '.')
+    date_str = (request.POST.get('date_constat') or '').strip()
+    commentaire = (request.POST.get('commentaire') or '').strip()
+    aujourd_hui = timezone.localdate()
+    try:
+        date_constat = datetime.datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else aujourd_hui
+    except ValueError:
+        return _repondre(request, False, "Date du constat illisible.", retour)
+
+    precedent = (JalonOperation.objects
+                 .filter(operation=jalon.operation, statut_validation=JalonOperation.VALIDE, taux_realise__isnull=False)
+                 .exclude(id=jalon.id).order_by('-date_constat', '-id')
+                 .values_list('taux_realise', flat=True).first())
+    erreurs = verifier_realise(taux_str, date_constat, aujourd_hui, debut=_jour(jalon.operation.date_debut),
+                               realise_precedent=precedent, commentaire=commentaire)
+    if erreurs:
+        return _repondre(request, False, "Réalisé non enregistré : " + " ".join(erreurs), retour)
+
+    jalon.taux_realise = Decimal(taux_str).quantize(Decimal('0.01'))
+    jalon.date_constat = date_constat
+    jalon.commentaire = commentaire
+    if request.FILES.get('justificatif'):
+        jalon.justificatif = request.FILES['justificatif']
+    jalon.saisi_par = personnel
+    jalon.date_saisie = timezone.now()
+    jalon.statut_validation = JalonOperation.EN_ATTENTE       # toute nouvelle saisie repart en validation
+    jalon.valide_par, jalon.date_validation, jalon.motif_rejet = None, None, ''
+    with db_transaction.atomic():
+        jalon.save()
+        _journal(jalon, personnel, CommentaireJalon.SOUMISSION, commentaire, jalon.taux_realise)
+        propager_avancement(jalon.operation)              # opération → tâche → niveaux → Institution.process
+        _notifier([jalon.operation.accountable], f"⏳ Jalon à valider : « {jalon.operation.nom} »", [
+            f"{getattr(personnel, 'nom', None) or 'Un responsable'} a déclaré {jalon.taux_realise.normalize():f} % "
+            f"sur le jalon « {_nom_jalon(jalon)} » (prévu {(jalon.taux_planifiee or 0).normalize():f} %).",
+            f"Commentaire : {commentaire}" if commentaire else "Aucun commentaire.",
+            f"Examiner le dossier : /accountable/?examiner={jalon.operation_id}"])
+    return _repondre(request, True, f"Jalon soumis : {jalon.taux_realise.normalize():f} % déclaré, il attend la validation.", retour,
+                     jalon={'id': jalon.id, 'realise': float(jalon.taux_realise), 'statut': jalon.statut_validation})
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def valider_jalon(request, id):
+    """L'approbateur (A) valide ou rejette le réalisé déclaré sur un jalon, avec un commentaire.
+    Rejet : motif obligatoire, le jalon se rouvre pour le responsable. Répond en JSON aux appels AJAX."""
+    retour = request.META.get('HTTP_REFERER', '/')
+    context, jalon = _jalon_de_l_institution(request, id)
+    if jalon is None:
+        return _repondre(request, False, "Jalon introuvable.", retour)
+
+    personnel = getattr(request.user, 'personnel', None)
+    admin = _est_admin(request, context)
+    if not (admin or (personnel and personnel.id == jalon.operation.accountable_id)):
+        return _repondre(request, False, "Seul l'approbateur de l'opération peut valider ce réalisé.", retour)
+    if not admin and personnel and jalon.saisi_par_id == personnel.id:
+        return _repondre(request, False, "Vous ne pouvez pas valider votre propre saisie.", retour)
+    if not _verrouille(jalon):
+        return _repondre(request, False, "Il n'y a pas de réalisé en attente de validation sur ce jalon.", retour)
+
+    decision = request.POST.get('decision')
+    motif = (request.POST.get('motif_rejet') or '').strip()
+    commentaire = (request.POST.get('commentaire_validation') or '').strip()
+    if decision not in (JalonOperation.VALIDE, JalonOperation.REJETE):
+        return _repondre(request, False, "Choisissez « Valider » ou « Rejeter ».", retour)
+    if decision == JalonOperation.REJETE and not motif:
+        return _repondre(request, False, "Indiquez le motif du rejet : le responsable doit savoir quoi corriger.", retour)
+
+    valide = decision == JalonOperation.VALIDE
+    jalon.statut_validation = decision
+    jalon.motif_rejet = '' if valide else motif
+    jalon.valide_par = personnel
+    jalon.date_validation = timezone.now()
+    with db_transaction.atomic():
+        jalon.save(update_fields=['statut_validation', 'motif_rejet', 'valide_par', 'date_validation', 'modifie_le'])
+        if valide:
+            _journal(jalon, personnel, CommentaireJalon.VALIDATION, commentaire, jalon.taux_realise)
+            propager_avancement(jalon.operation, valide=True)   # → resultat_niveau_execution_valide, Institution.process_valid
+        else:
+            _journal(jalon, personnel, CommentaireJalon.REJET, motif + (f"\n{commentaire}" if commentaire else ''), jalon.taux_realise)
+            propager_avancement(jalon.operation)                # un rejet retire ce réalisé du déclaré
+        _notifier([jalon.saisi_par or jalon.personnel],
+                  (f"✅ Jalon validé : « {jalon.operation.nom} »" if valide else f"↩️ Jalon à corriger : « {jalon.operation.nom} »"), [
+                      f"Jalon « {_nom_jalon(jalon)} » : {jalon.taux_realise.normalize():f} % "
+                      + ("validé." if valide else "rejeté."),
+                      f"Motif : {motif}" if not valide else "",
+                      f"Commentaire du validateur : {commentaire}" if commentaire else "",
+                      f"Voir le jalon : /detail-gantt/{jalon.operation_id}/#plan-jalons"])
+
+    operation = jalon.operation
+    operation.refresh_from_db(fields=['niveau_execution', 'niveau_execution_valide'])
+    reste = JalonOperation.objects.filter(operation=operation, actif=True, taux_realise__isnull=False,
+                                          statut_validation=JalonOperation.EN_ATTENTE).count()
+    return _repondre(request, True, "Réalisé validé." if valide else "Réalisé rejeté : le responsable est invité à corriger.", retour,
+                     jalon={'id': jalon.id, 'statut': decision}, reste=reste,
+                     operation={'id': operation.id, 'declare': float(operation.niveau_execution or 0), 'valide': float(operation.niveau_execution_valide or 0)},
+                     historique=_historique([jalon.id]).get(jalon.id, []))
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def commenter_jalon(request, id):
+    """Fil d'échanges d'un jalon : le responsable, l'approbateur (ou l'admin) posent une question ou précisent."""
+    retour = request.META.get('HTTP_REFERER', '/')
+    context, jalon = _jalon_de_l_institution(request, id)
+    if jalon is None:
+        return _repondre(request, False, "Jalon introuvable.", retour)
+    personnel = getattr(request.user, 'personnel', None)
+    acteurs = {jalon.personnel_id, jalon.operation.personnel_id, jalon.operation.accountable_id} - {None}
+    if not (_est_admin(request, context) or (personnel and personnel.id in acteurs)):
+        return _repondre(request, False, "Seuls le responsable et l'approbateur de l'opération peuvent commenter ce jalon.", retour)
+    texte = (request.POST.get('texte') or '').strip()
+    if not texte:
+        return _repondre(request, False, "Écrivez votre commentaire.", retour)
+    if len(texte) > 2000:
+        return _repondre(request, False, "Commentaire trop long (2 000 caractères au plus).", retour)
+    with db_transaction.atomic():
+        _journal(jalon, personnel, CommentaireJalon.COMMENTAIRE, texte)
+        autres = [p for p in (jalon.saisi_par or jalon.personnel, jalon.operation.accountable) if p is not None and p != personnel]
+        _notifier(autres, f"💬 Nouveau commentaire sur un jalon de « {jalon.operation.nom} »",
+                  [f"{getattr(personnel, 'nom', None) or 'Un administrateur'} : {texte}",
+                   f"Jalon « {_nom_jalon(jalon)} » : /detail-gantt/{jalon.operation_id}/#plan-jalons"])
+    return _repondre(request, True, "Commentaire ajouté.", retour, historique=_historique([jalon.id]).get(jalon.id, []))
+
+
+@login_required(login_url='/log_account')
+def jalons_a_valider(request):
+    """Les réalisés en attente de validation : ceux de mes opérations (approbateur), ou tous pour l'administrateur."""
+    context = basis(request)
+    institution = context.get('actual_institution')
+    if not institution:
+        return redirect('/no_institution/')
+    personnel = getattr(request.user, 'personnel', None)
+
+    jalons = (JalonOperation.objects
+              .filter(operation__m_institution=institution, actif=True, taux_realise__isnull=False,
+                      statut_validation=JalonOperation.EN_ATTENTE)
+              .select_related('operation', 'saisi_par', 'personnel')
+              .order_by('date_delais', 'id'))
+    if not _est_admin(request, context):
+        jalons = jalons.filter(operation__accountable=personnel)
+    if (request.GET.get('operation') or '').isdigit():
+        jalons = jalons.filter(operation_id=int(request.GET['operation']))
+
+    page = Paginator(jalons, 20).get_page(request.GET.get('page'))
+    for j in page:
+        j.pct_css = f'{float(j.taux_realise):.1f}'
+        j.prevu_css = f'{float(j.taux_planifiee or 0):.1f}'
+        j.ecart_prevu = (j.taux_realise - j.taux_planifiee) if j.taux_planifiee is not None else None
+        j.est_ma_saisie = bool(personnel) and j.saisi_par_id == personnel.id and not _est_admin(request, context)
+    context.update({'jalons': page, 'pages_o': page, 'nb_jalons': page.paginator.count, 'menu': 'aN'})
+    return render(request, 'jalons_a_valider.html', context)
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Retards et relances
+# ---------------------------------------------------------------------------------------------------
+
+@login_required(login_url='/log_account')
+def DetailRetard(request):
+    """Jalons dépassés sans réalisé saisi."""
+    context = basis(request)
+    institution = context.get('actual_institution')
+    if not institution:
+        return no_institution(request)
+    aujourd_hui = timezone.localdate()
+
+    jalons = (JalonOperation.objects
+              .filter(_non_realise(), operation__m_institution=institution, actif=True, date_delais__lt=aujourd_hui)
+              .select_related('operation', 'operation__personnel', 'personnel')
+              .order_by('date_delais', 'id'))
+    page_obj = Paginator(jalons, 10).get_page(request.GET.get('page'))
+    for j in page_obj:
+        j.jours_de_retard = (aujourd_hui - j.date_delais).days
+        j.responsable = j.personnel or j.operation.personnel
+    context.update({'jalons': page_obj, 'page_obj': page_obj, 'nb_jalons': page_obj.paginator.count})
+    return render(request, 'jalons_retard.html', context)
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def relancer_jalon(request, id):
+    """Envoie au responsable un mail de relance pour un jalon dépassé sans saisie."""
+    retour = request.META.get('HTTP_REFERER', '/')
+    context, jalon = _jalon_de_l_institution(request, id)
+    if jalon is None:
+        dj_messages.error(request, "Jalon introuvable.")
+        return redirect(retour)
+    responsable = jalon.personnel or jalon.operation.personnel
+    if responsable is None or not getattr(responsable, 'mail', None):
+        dj_messages.error(request, "Ce jalon n'a pas de responsable avec une adresse mail.")
+        return redirect(retour)
+
+    jours = (timezone.localdate() - jalon.date_delais).days if jalon.date_delais else 0
+    contenu = render_to_string('mails/send-relance.html', {
+        'responsable': responsable.nom,
+        'operation_nom': jalon.operation.nom,
+        'jalon_nom': jalon.nom or f"jalon du {jalon.date_delais:%d/%m/%Y}",
+        'jours_retard': jours,
+        'date_debut': jalon.date_delais,
+        'message_perso': (request.POST.get('message') or '').strip(),
+        'site_url': "https://operaplus.org",
+    })
+    try:
+        mail = EmailMultiAlternatives(f"🔔 Suivi : jalon en retard sur « {jalon.operation.nom} »", strip_tags(contenu),
+                                      settings.DEFAULT_FROM_EMAIL, [responsable.mail])
+        mail.attach_alternative(contenu, "text/html")
+        mail.send()
+    except Exception:
+        logger.error("Relance du jalon %s impossible", jalon.id, exc_info=True)
+        dj_messages.error(request, "La relance n'a pas pu être envoyée. Réessayez plus tard.")
+        return redirect(retour)
+    jalon.alerte_envoyee_le = timezone.now()
+    jalon.save(update_fields=['alerte_envoyee_le', 'modifie_le'])
+    dj_messages.success(request, f"Relance envoyée à {responsable.nom}.")
+    return redirect(retour)
+
+
+@login_required(login_url='/log_account')
+def jalons_synthese(request):
+    """
+    JSON pour le « Radar des jalons » de l'accueil :
+      stats   — chiffres de l'institution (tenus, en retard, à valider, à corriger, cette semaine)
+      agenda  — les 14 prochains jours : jalons à échéance chaque jour
+      alertes — ce qui demande une action à l'utilisateur (R : retards, rejets, échéances proches ; A : validations)
+    """
+    context = basis(request)
+    institution = context.get('actual_institution')
+    if not institution:
+        return JsonResponse({'ok': False}, status=403)
+    auj = timezone.localdate()
+    personnel = getattr(request.user, 'personnel', None)
+    admin = _est_admin(request, context)
+
+    actifs = JalonOperation.objects.filter(operation__m_institution=institution, actif=True)
+    echus = actifs.filter(date_delais__lte=auj)
+    nb_echus = echus.count()
+    tenus = echus.filter(statut_validation=JalonOperation.VALIDE, taux_realise__isnull=False,
+                         taux_realise__gte=F('taux_planifiee')).count()
+    stats = {
+        'total': actifs.count(), 'echus': nb_echus, 'tenus': tenus,
+        'taux_tenus': round(tenus * 100 / nb_echus, 1) if nb_echus else None,
+        'en_retard': actifs.filter(_non_realise(), date_delais__lt=auj).count(),
+        'a_valider': actifs.filter(taux_realise__isnull=False, statut_validation=JalonOperation.EN_ATTENTE).count(),
+        'a_corriger': actifs.filter(statut_validation=JalonOperation.REJETE).count(),
+        'semaine': actifs.filter(_non_realise(), date_delais__gte=auj, date_delais__lte=auj + datetime.timedelta(days=6)).count(),
+    }
+
+    fin = auj + datetime.timedelta(days=13)
+    par_jour, ids_jour = {}, {}
+    for j in (actifs.filter(date_delais__gte=auj, date_delais__lte=fin)
+              .select_related('operation').order_by('date_delais', 'id')):
+        par_jour.setdefault(j.date_delais, []).append(f"{j.operation.nom} — {j.nom or 'jalon de ' + str(round(j.taux_planifiee or 0)) + ' %'}")
+        ids_jour.setdefault(j.date_delais, []).append(j.id)
+    agenda = [{'date': (auj + datetime.timedelta(days=k)).isoformat(), 'nb': len(par_jour.get(auj + datetime.timedelta(days=k), [])),
+               'jalons': par_jour.get(auj + datetime.timedelta(days=k), [])[:4],
+               'ids': ids_jour.get(auj + datetime.timedelta(days=k), [])} for k in range(14)]
+
+    mes_r = actifs if admin else actifs.filter(Q(personnel=personnel) | Q(operation__personnel=personnel))
+    mes_a = actifs if admin else actifs.filter(operation__accountable=personnel)
+    lien = lambda j: f"/detail-gantt/{j.operation_id}/#plan-jalons"
+    nom = lambda j: j.nom or f"Jalon du {j.date_delais:%d/%m/%Y}"
+    alertes = []
+    for j in mes_r.filter(date_delais__lt=auj, taux_realise__isnull=True).select_related('operation').order_by('date_delais')[:6]:
+        alertes.append({'id': j.id, 'type': 'retard', 'rang': 0, 'operation': j.operation.nom, 'jalon': nom(j), 'jours': (auj - j.date_delais).days,
+                        'texte': f"{(auj - j.date_delais).days} j de retard, aucun avancement saisi", 'lien': lien(j), 'action': 'Saisir'})
+    for j in mes_r.filter(statut_validation=JalonOperation.REJETE).select_related('operation').order_by('-date_validation')[:4]:
+        alertes.append({'id': j.id, 'type': 'rejete', 'rang': 1, 'operation': j.operation.nom, 'jalon': nom(j), 'jours': None,
+                        'texte': f"Rejeté : {j.motif_rejet or 'motif non précisé'}", 'lien': lien(j), 'action': 'Corriger'})
+    a_valider = mes_a.filter(taux_realise__isnull=False, statut_validation=JalonOperation.EN_ATTENTE)
+    if not admin and personnel is not None:
+        a_valider = a_valider.exclude(saisi_par=personnel)          # on ne valide pas sa propre saisie
+    for j in a_valider.select_related('operation').order_by('date_saisie')[:6]:
+        alertes.append({'id': j.id, 'type': 'a_valider', 'rang': 2, 'operation': j.operation.nom, 'jalon': nom(j), 'jours': None,
+                        'texte': f"{j.taux_realise.normalize():f} % déclaré, prévu {(j.taux_planifiee or 0).normalize():f} %",
+                        'lien': f'/accountable/?examiner={j.operation_id}', 'action': 'Valider'})
+    for j in (mes_r.filter(_non_realise(), date_delais__gte=auj, date_delais__lte=auj + datetime.timedelta(days=3))
+              .exclude(statut_validation=JalonOperation.REJETE)          # déjà signalé par l'alerte « rejeté »
+              .select_related('operation').order_by('date_delais')[:4]):
+        d = (j.date_delais - auj).days
+        alertes.append({'id': j.id, 'type': 'bientot', 'rang': 3, 'operation': j.operation.nom, 'jalon': nom(j), 'jours': d,
+                        'texte': "Échéance aujourd'hui" if d == 0 else f"Échéance dans {d} jour{'s' if d > 1 else ''}",
+                        'lien': lien(j), 'action': 'Préparer'})
+    alertes.sort(key=lambda a: (a['rang'], -(a['jours'] or 0) if a['type'] == 'retard' else (a['jours'] or 0)))
+
+    # « Mes jalons » : ceux que je peux soumettre (non validés), retards d'abord, avec leurs fiches
+    mes = (actifs.filter(Q(personnel=personnel) | Q(operation__personnel=personnel)) if personnel is not None else actifs.none())
+    mes = list(mes.exclude(statut_validation=JalonOperation.VALIDE, taux_realise__isnull=False)
+               .select_related('operation').order_by('date_delais', 'id')[:40])
+    fiches = {}
+    for f in DataSetJalon.objects.filter(jalon__in=mes).select_related('dataset', 'jalon'):
+        fiches.setdefault(f.jalon_id, []).append({'nom': f.dataset.m_name if f.dataset else 'Formulaire',
+                                                  'remplie': bool(f.count_write or f.soumis or f.valide),
+                                                  'lien': f"/detail-formulaire/{f.jalon.operation_id}/{f.dataset_id}/?jalon={f.jalon_id}"})
+    mes_jalons = []
+    for j in mes:
+        statut = j.statut_validation if j.taux_realise is not None else 'vide'
+        jours = (j.date_delais - auj).days if j.date_delais else 0
+        mes_jalons.append({'id': j.id, 'operation': j.operation.nom, 'operation_id': j.operation_id, 'nom': nom(j),
+                           'date': j.date_delais.isoformat() if j.date_delais else '', 'jours': jours,
+                           'prevu': float(j.taux_planifiee or 0), 'realise': float(j.taux_realise) if j.taux_realise is not None else None,
+                           'statut': statut, 'verrouille': _verrouille(j), 'declare_le': j.date_saisie.isoformat() if j.date_saisie else '',
+                           'motif': j.motif_rejet or '', 'fiches': fiches.get(j.id, []), 'lien': lien(j)})
+    return JsonResponse({'ok': True, 'aujourdhui': auj.isoformat(), 'stats': stats, 'agenda': agenda,
+                         'alertes': alertes[:8], 'nb_alertes': len(alertes), 'mes_jalons': mes_jalons,
+                         'peut_soumettre': personnel is not None})
+
+
+def _ajouter_stats_jalons(operations):
+    """Pour chaque opération : nb_jalons, nb_completed (validés), nb_total, has_dataset (réalisé à valider). 1 requête."""
+    stats = {
+        l['operation_id']: l for l in
+        JalonOperation.objects.filter(operation_id__in=[o.id for o in operations], actif=True)
+        .values('operation_id')
+        .annotate(total=Count('id'),
+                  valides=Count('id', filter=Q(statut_validation=JalonOperation.VALIDE, taux_realise__isnull=False)),
+                  a_valider=Count('id', filter=Q(statut_validation=JalonOperation.EN_ATTENTE, taux_realise__isnull=False)))
+    }
+    for o in operations:
+        s = stats.get(o.id, {})
+        _poser(o, 'nb_jalons', s.get('total', 0))
+        _poser(o, 'nb_total', s.get('total', 0))
+        _poser(o, 'nb_completed', s.get('valides', 0))
+        _poser(o, 'nb_a_valider', s.get('a_valider', 0))
+        _poser(o, 'has_dataset', s.get('a_valider', 0) > 0)   # badge « Action requise » : un réalisé attend la validation
+    return operations
+
+
+# Seuils d'alerte de la file de validation (jours d'attente d'un réalisé déclaré)
+ATTENTE_ATTENTION, ATTENTE_CRITIQUE = 3, 7
+ECART_SUSPECT = 20          # points au-dessus du prévu : déclaration à examiner de près
+
+
+def dossiers_validation(operations, personnel=None, admin=False, aujourd_hui=None):
+    """
+    Pour la file de validation (accountable.html) :
+      • sur chaque opération : nb_a_valider, attente_max (jours), niveau_alerte ('critique' | 'attention' | ''),
+        niveau_declare / niveau_valide (%) ;
+      • dossiers : {operation_id: [jalons déclarés à examiner, avec prévu, déclaré, écart, fiches, justificatif, historique]} ;
+      • alertes : la vigie en haut de page, de la plus grave à la moins grave.
+    """
+    auj = aujourd_hui or timezone.localdate()
+    ids = [o.id for o in operations]
+    actifs = list(JalonOperation.objects.filter(operation_id__in=ids, actif=True)
+                  .select_related('saisi_par').order_by('operation_id', 'date_delais', 'ordre', 'id'))
+    rang, precedent = {}, {}
+    compte = {}
+    for j in actifs:                                  # déjà triés par opération puis date : n° du jalon dans son plan
+        compte[j.operation_id] = rang[j.id] = compte.get(j.operation_id, 0) + 1
+    en_attente = [j for j in actifs if _verrouille(j)]
+    for j in actifs:
+        if j.est_valide:
+            dernier = precedent.get(j.operation_id)
+            if dernier is None or (j.date_constat or auj) >= (dernier.date_constat or auj):
+                precedent[j.operation_id] = j
+
+    fiches = {}
+    for f in DataSetJalon.objects.filter(jalon__in=en_attente).select_related('dataset', 'jalon'):
+        fiches.setdefault(f.jalon_id, []).append({
+            'nom': f.dataset.m_name if f.dataset else 'Formulaire', 'remplie': bool(f.count_write or f.soumis or f.valide),
+            'lien': f"/detail-formulaire/{f.jalon.operation_id}/{f.dataset_id}/?jalon={f.jalon_id}"})
+    historique = _historique([j.id for j in en_attente])
+
+    dossiers, vus = {}, {o.id: o for o in operations}
+    anciens, moyens, suspects, sans_preuve, propres, ops_echues = [], [], [], [], [], set()
+    for j in en_attente:
+        o = vus[j.operation_id]
+        declare_le = timezone.localdate(j.date_saisie) if j.date_saisie else auj
+        attente = max(0, (auj - declare_le).days)
+        prevu = float(j.taux_planifiee or 0); realise = float(j.taux_realise)
+        prec = precedent.get(j.operation_id)
+        f = fiches.get(j.id, [])
+        propre = bool(personnel) and not admin and j.saisi_par_id == personnel.id
+        signaux = []
+        if attente >= ATTENTE_CRITIQUE:
+            signaux.append(('critique', f"En attente depuis {attente} j")); anciens.append(j)
+        elif attente >= ATTENTE_ATTENTION:
+            signaux.append(('attention', f"En attente depuis {attente} j")); moyens.append(j)
+        if realise - prevu >= ECART_SUSPECT:
+            signaux.append(('attention', f"{realise - prevu:+.0f} pts au-dessus du prévu")); suspects.append(j)
+        if not j.justificatif and not any(x['remplie'] for x in f):
+            signaux.append(('info', "Ni justificatif ni fiche remplie")); sans_preuve.append(j)
+        if o.date_echeance and _jour(o.date_echeance) < auj:
+            ops_echues.add(o.id)
+        if propre:
+            propres.append(j)
+        dossiers.setdefault(j.operation_id, []).append({
+            'id': j.id, 'n': rang[j.id], 'nom': j.nom or '', 'date': j.date_delais.isoformat() if j.date_delais else '',
+            'prevu': prevu, 'realise': realise, 'ecart': round(realise - prevu, 2),
+            'precedent': float(prec.taux_realise) if prec else None,
+            'date_constat': j.date_constat.isoformat() if j.date_constat else '',
+            'declare_par': getattr(j.saisi_par, 'nom', None) or '—', 'declare_le': declare_le.isoformat(), 'attente': attente,
+            'commentaire': j.commentaire or '', 'justificatif': j.justificatif.url if j.justificatif else '',
+            'fiches': f, 'historique': historique.get(j.id, []), 'propre': propre,
+            'signaux': [{'niveau': n, 'texte': t} for n, t in signaux],
+        })
+
+    for o in operations:
+        d = dossiers.get(o.id, [])
+        _poser(o, 'nb_a_valider', len(d))
+        _poser(o, 'attente_max', max((x['attente'] for x in d), default=0))
+        _poser(o, 'niveau_alerte', 'critique' if o.attente_max >= ATTENTE_CRITIQUE or (d and o.id in ops_echues)
+               else 'attention' if o.attente_max >= ATTENTE_ATTENTION or any(x['signaux'] for x in d) else '')
+        _poser(o, 'niveau_declare', getattr(o, 'niveau_execution', 0) or 0)
+        _poser(o, 'niveau_valide', getattr(o, 'niveau_execution_valide', 0) or 0)
+
+    pl = lambda n, mot: f"{n} {mot}{'s' if n > 1 else ''}"
+    ops = lambda js: sorted({j.operation_id for j in js})
+    alertes = []
+    if anciens:
+        alertes.append({'niveau': 'critique', 'titre': f"{pl(len(anciens), 'réalisé')} en souffrance",
+                        'texte': f"Déclaré{'s' if len(anciens) > 1 else ''} il y a {ATTENTE_CRITIQUE} jours ou plus : le responsable attend votre décision.",
+                        'ops': ops(anciens)})
+    echues = [o for o in operations if o.id in ops_echues and dossiers.get(o.id)]
+    if echues:
+        alertes.append({'niveau': 'critique', 'titre': f"{pl(len(echues), 'opération')} échue{'s' if len(echues) > 1 else ''} à trancher",
+                        'texte': "L'échéance est passée et des réalisés attendent encore : le taux validé de l'institution en dépend.",
+                        'ops': [o.id for o in echues]})
+    if moyens:
+        alertes.append({'niveau': 'attention', 'titre': f"{pl(len(moyens), 'réalisé')} en attente depuis {ATTENTE_ATTENTION} j ou plus",
+                        'texte': "À traiter avant qu'ils ne passent en souffrance.", 'ops': ops(moyens)})
+    if suspects:
+        alertes.append({'niveau': 'attention', 'titre': f"{pl(len(suspects), 'déclaration')} très au-dessus du prévu",
+                        'texte': f"Plus de {ECART_SUSPECT} points d'avance : vérifiez les fiches et le justificatif avant de valider.",
+                        'ops': ops(suspects)})
+    if sans_preuve:
+        alertes.append({'niveau': 'info', 'titre': f"{pl(len(sans_preuve), 'déclaration')} sans preuve",
+                        'texte': "Aucun justificatif ni fiche remplie : demandez une précision dans le fil du jalon.",
+                        'ops': ops(sans_preuve)})
+    if propres:
+        alertes.append({'niveau': 'info', 'titre': f"{pl(len(propres), 'saisie')} de votre main",
+                        'texte': "Vous ne pouvez pas valider vos propres déclarations : un autre approbateur ou l'administrateur le fera.",
+                        'ops': ops(propres)})
+    return dossiers, alertes
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Page de pilotage d'une opération
+# ---------------------------------------------------------------------------------------------------
+
+@login_required(login_url='/log_account')
+def detail_gantt(request, id):
+    # import local : ne dépend pas du haut de views.py, et ne peut pas être écrasé par la vue « evaluer(request) »
+    from .suivi_jalons import LIBELLES_STATUT, evaluer as evaluer_jalons
+    template = 'datails_gantt.html'
+
+    context = basis(request)
+    actual_institution = context['actual_institution']
+    operation = get_object_or_404(Operation, id=int(id), m_institution=actual_institution)
+
+    context['operation'] = operation
+    context['personnel'] = Personnel.objects.filter(actual_institution=actual_institution).order_by('nom')
+    context['total_duration'] = operation.nombre_jour or 1
+
+    # ---------- ajout : plan des jalons et situation du jour (module suivi_jalons) ----------
+    aujourd_hui = timezone.localdate()
+    debut, echeance = _jour(operation.date_debut), _jour(operation.date_echeance)
+    plan_qs = list(JalonOperation.objects
+                   .filter(operation=operation, actif=True, taux_planifiee__isnull=False, date_delais__isnull=False)
+                   .order_by('date_delais', 'ordre'))
+    plan = [(j.date_delais, j.taux_planifiee) for j in plan_qs]
+
+    # Réalisé : uniquement les saisies validées (taux_realise + date_constat) sur les jalons de l'opération
+    valides = sorted(
+        ((_jour(j.date_constat or j.date_delais), float(j.taux_realise)) for j in
+         JalonOperation.objects.filter(operation=operation, statut_validation=JalonOperation.VALIDE,
+                                       taux_realise__isnull=False)),
+        key=lambda v: v[0])
+    dernier_valide = valides[-1] if valides else None
+
+    def realise_au(jour):
+        """Meilleur réalisé validé constaté au plus tard ce jour-là."""
+        vals = [taux for d, taux in valides if d and d <= jour]
+        return max(vals) if vals else None
+
+    situation = None
+    if plan:
+        situation = evaluer_jalons(debut, echeance, plan, aujourd_hui,
+                            realise=dernier_valide[1] if dernier_valide else None,
+                            date_realise=dernier_valide[0] if dernier_valide else None)
+        situation['libelle'] = LIBELLES_STATUT[situation['statut']]
+        situation['nb_jalons'] = len(plan)
+        situation['prochain'] = next(({'date': d, 'taux': t} for d, t in plan if d >= aujourd_hui), None)
+        situation['ton'] = {'termine': 'ok', 'en_avance': 'ok', 'dans_les_temps': 'ok', 'a_surveiller': 'mid',
+                            'saisie_manquante': 'mid', 'non_commencee': 'neutre', 'suspendue': 'neutre',
+                            'annulee': 'neutre'}.get(situation['statut'], 'low')
+    if situation:   # ajout design : largeurs CSS (point décimal) et compteur de jours
+        situation['prevu_css'] = f"{float(situation['prevu'] or 0):.1f}"
+        situation['realise_css'] = f"{float(situation['realise'] or 0):.1f}"
+    context['situation'] = situation
+
+    duree = (echeance - debut).days if debut and echeance and echeance > debut else 0
+    position = lambda d: round(max(0, min(100, 100 * (d - debut).days / duree)), 2) if duree else 100
+    context['frise_aujourdhui'] = position(aujourd_hui) if duree and debut <= aujourd_hui <= echeance else None
+    jalons_plan = []
+    for i, (d, t) in enumerate(plan, 1):
+        r = realise_au(d)
+        if d > aujourd_hui:
+            etat = 'avenir'
+        elif r is not None and r >= float(t):
+            etat = 'atteint'
+        else:
+            etat = 'manque'
+        jalons_plan.append({'n': i, 'date': d, 'taux': t, 'realise': r, 'etat': etat, 'pos': position(d),
+                            'taux_css': f'{float(t):.1f}', 'realise_css': f'{float(r or 0):.1f}',
+                            # pour le modal « Modifier » : les infos propres à ce jalon
+                            'id': plan_qs[i - 1].id, 'nom': plan_qs[i - 1].nom, 'personnel_id': plan_qs[i - 1].personnel_id,
+                            'date_saisie': plan_qs[i - 1].date_constat or d,
+                            'date_delais': d, 'taux_planifiee': f'{float(t):.2f}',   # noms utilisés par le modal
+                            'valeur_css': f'{float(plan_qs[i - 1].taux_realise):.1f}' if plan_qs[i - 1].taux_realise is not None else '',
+                            'dernier': i == len(plan), 'version': plan_qs[i - 1].version_plan,
+                            # réalisé saisi sur CE jalon (formulaire « Saisir le réalisé » du modal)
+                            'saisie': plan_qs[i - 1].statut_validation if plan_qs[i - 1].taux_realise is not None else None,
+                            'motif_rejet': plan_qs[i - 1].motif_rejet, 'commentaire': plan_qs[i - 1].commentaire,
+                            'peut_saisir': not _verrouille(plan_qs[i - 1])})   # soumettable à tout moment, sauf déclaré (verrouillé) ou validé
+    context['jalons_plan'] = jalons_plan
+    if duree:
+        ecoules = max(0, min(duree, (aujourd_hui - debut).days))
+        context['calendrier'] = {'ecoules': ecoules, 'total': duree, 'restants': duree - ecoules,
+                                 'termine': aujourd_hui > echeance, 'pas_commence': aujourd_hui < debut}
+
+    return render(request, template, context)
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Formulaires de collecte : à la tâche ou à chaque jalon
+# ---------------------------------------------------------------------------------------------------
+
+PORTEES = ('tache', 'jalon')
+
+
+REMPLIE = Q(count_write__gt=0) | Q(soumis=True) | Q(valide=True)
+
+
+def jalons_de(operation):
+    """Les jalons ACTIFS de l'opération (ceux des anciens plans n'ont plus à être remplis)."""
+    return JalonOperation.objects.filter(operation=operation, actif=True)
+
+
+def supprimer_vierges(qs):
+    """Supprime les fiches jamais remplies ; renvoie le nombre de fiches remplies conservées."""
+    gardees = qs.filter(REMPLIE).count()
+    qs.exclude(REMPLIE).delete()
+    return gardees
+
+
+def datasets_jalons_de(operation):
+    """Formulaires « Jalons » de l'opération = ceux qui ont des fiches sur ses jalons actifs."""
+    return set(DataSetJalon.objects.filter(jalon__in=jalons_de(operation))
+                                   .values_list('dataset_id', flat=True))
+
+
+def rattacher_formulaires_jalon(jalon):
+    """
+    À appeler juste après la création d'un nouveau jalon (planification, replanification) :
+    il reçoit les mêmes formulaires « Jalons » que les autres jalons de son opération.
+    Exemple :  rattacher_formulaires_jalon(nouveau_jalon)
+    """
+    if not jalon.operation_id:
+        return
+    for ds_id in datasets_jalons_de(jalon.operation):
+        DataSetJalon.objects.get_or_create(
+            jalon=jalon, dataset_id=ds_id,
+            defaults={'statut': StatutDataSet.BROUILLON, 'date_creation': timezone.now()},
+        )
+
+
+def _operation_de_l_institution(request, operation_id):
+    """L'opération si elle appartient à l'institution active (ou superutilisateur), sinon None."""
+    context = basis(request)
+    actual_institution = context.get('actual_institution')
+    if not str(operation_id or '').isdigit():
+        return context, actual_institution, None
+    operation = Operation.objects.filter(id=int(operation_id)).first()
+    if operation and (request.user.is_superuser or operation.m_institution_id == getattr(actual_institution, 'id', None)):
+        return context, actual_institution, operation
+    return context, actual_institution, None
+
+
+@login_required(login_url='/log_account')
+def SaveDataSet(request):
+    if request.method != "POST":
+        return redirect('/')
+
+    context, actual_institution, operation = _operation_de_l_institution(request, request.POST.get('operation'))
+    if operation is None:
+        dj_messages.error(request, "Opération introuvable.")
+        return redirect(request.META.get('HTTP_REFERER', '/'))
+
+    # seuls les formulaires de l'institution active peuvent être rattachés
+    autorises = set(DataSet.objects.filter(m_institution=actual_institution).values_list('id', flat=True))
+
+    # { id_formulaire: 'tache' | 'jalon' }
+    choix = {}
+    for ds in request.POST.getlist('datasets'):
+        if ds.isdigit() and int(ds) in autorises:
+            portee = request.POST.get(f'portee_{ds}', 'jalon')
+            choix[int(ds)] = portee if portee in PORTEES else 'jalon'
+
+    ids_tache = [i for i, p in choix.items() if p == 'tache']
+    ids_jalon = [i for i, p in choix.items() if p == 'jalon']
+    jalons = list(jalons_de(operation))
+    maintenant = timezone.now()
+    conservees = 0
+
+    with db_transaction.atomic():
+        # ---- 1. Fiches de la TÂCHE (DataSetOperation) ----
+        # on retire celles qui ne sont plus « tâche » (décochées ou passées aux jalons), si vierges
+        conservees += supprimer_vierges(
+            DataSetOperation.objects.filter(operation=operation).exclude(dataset_id__in=ids_tache))
+        # on crée celles qui manquent
+        deja = set(DataSetOperation.objects.filter(operation=operation).values_list('dataset_id', flat=True))
+        DataSetOperation.objects.bulk_create([
+            DataSetOperation(operation=operation, dataset_id=ds_id, portee='tache',
+                             statut=StatutDataSet.BROUILLON, date_creation=maintenant)
+            for ds_id in ids_tache if ds_id not in deja
+        ])
+
+        # ---- 2. Fiches des JALONS (DataSetJalon) ----
+        # on retire celles qui ne sont plus « jalons », si vierges (sur tous les jalons de l'opération,
+        # y compris ceux des anciens plans)
+        conservees += supprimer_vierges(
+            DataSetJalon.objects.filter(jalon__operation=operation).exclude(dataset_id__in=ids_jalon))
+        # on crée celles qui manquent : une par jalon actif et par formulaire
+        deja = set(DataSetJalon.objects.filter(jalon__in=jalons).values_list('jalon_id', 'dataset_id'))
+        DataSetJalon.objects.bulk_create([
+            DataSetJalon(jalon=j, dataset_id=ds_id, statut=StatutDataSet.BROUILLON, date_creation=maintenant)
+            for j in jalons for ds_id in ids_jalon if (j.id, ds_id) not in deja
+        ])
+
+    # ---- Messages ----
+    if choix:
+        dj_messages.success(
+            request,
+            f"{operation.nom} : {len(ids_tache)} formulaire(s) à la tâche, "
+            f"{len(ids_jalon)} aux jalons ({len(jalons)} jalon(s) concerné(s))."
+        )
+    else:
+        dj_messages.success(request, f'Tous les formulaires ont été dissociés de {operation.nom}.')
+    if conservees:
+        dj_messages.warning(request, f"{conservees} fiche(s) déjà remplie(s) ont été conservées pour ne pas perdre de données.")
+    if ids_jalon and not jalons:
+        dj_messages.warning(
+            request,
+            "Cette opération n'a encore aucun jalon : les formulaires « Jalons » "
+            "n'ont pas pu être enregistrés. Planifiez d'abord les jalons, puis refaites l'association."
+        )
+
+    return redirect('ajouter-formulaire', id=operation.id)
+
+
+@login_required(login_url='/log_account')
+def AjouterFormulaire(request, id):
+    context, actual_institution, operation = _operation_de_l_institution(request, id)
+    if operation is None:
+        raise Http404("Opération introuvable")
+
+    # Tous les formulaires de l'institution
+    dataset = DataSet.objects.filter(m_institution=actual_institution)
+
+    jalons = jalons_de(operation)
+    fiches_tache = DataSetOperation.objects.filter(operation=operation)
+    fiches_jalon = DataSetJalon.objects.filter(jalon__in=jalons)
+
+    ids_tache = set(fiches_tache.values_list('dataset_id', flat=True))
+    ids_jalon = set(fiches_jalon.values_list('dataset_id', flat=True))
+
+    context['operation'] = operation
+    context['dataset'] = dataset
+    # cases cochées : formulaires de la tâche + formulaires des jalons
+    context['associated_dataset_ids'] = list(ids_tache | ids_jalon)
+    # bouton « La tâche » coché pour ceux enregistrés dans DataSetOperation
+    context['datasets_tache_ids'] = list(ids_tache)
+    context['nb_jalons'] = jalons.count()
+    # badge « Déjà rempli »
+    context['datasets_verrouilles_ids'] = list(
+        set(fiches_tache.filter(REMPLIE).values_list('dataset_id', flat=True))
+        | set(fiches_jalon.filter(REMPLIE).values_list('dataset_id', flat=True))
+    )
+
+    return render(request, 'dataset-operation.html', context)
