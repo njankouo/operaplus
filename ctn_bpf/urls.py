@@ -38,6 +38,8 @@ urlpatterns = [
    path('', include('ctn_bpf.urls_etapes_operation')),
    path('save_jalons/', save_jalons, name='save_jalons'),
    path('login/', obtain_auth_token, name='login'),
+   path('', include('ctn_bpf.urls_editeur_etapes')),
+   path('', include('ctn_bpf.urls_planifier')),
    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
 
    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),

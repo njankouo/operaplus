@@ -575,28 +575,34 @@
                                     <button class="px-3 h-full bg-slate-100 hover:bg-slate-200 border-l border-slate-300" type="button" id="btn-plus" aria-label="Ajouter un jour">+</button>
                                 </div>
 
-                            <div class="space-y-1 py-5 !pb-0 !pt-4">
-                                <label class="block font-bold text-[10px] uppercase text-slate-500 op-label">Fréquence de suivi (jours)</label>
-                                <input
-                                    type="number"
-                                    name="frequence"
-                                    class="w-full h-8 text-sm border border-slate-300 rounded-none px-2 focus:border-slate-500 outline-none transition-colors op-field"
-                                    placeholder="0"
-                                >
-                            </div>
 
                             <!-- ===== Jalons de suivi (ajout) : rythme, week-ends, aperçu avant enregistrement ===== -->
                             <div class="op-jal">
                                 <label for="op-freq-type" class="block font-bold text-[10px] uppercase text-slate-500 op-label">Rythme des jalons</label>
                                 <select name="frequence_type" id="op-freq-type" class="w-full h-8 text-sm border border-slate-300 rounded-none px-2 op-field">
-                                    <option value="">Selon la fréquence en jours ci-dessus</option>
+                                    <option value="">— Choisir un rythme —</option>
                                     <option value="hebdomadaire">Chaque semaine</option>
                                     <option value="quinzaine">Toutes les deux semaines</option>
                                     <option value="mensuelle">Chaque mois</option>
                                     <option value="trimestrielle">Chaque trimestre</option>
                                     <option value="semestrielle">Chaque semestre</option>
                                     <option value="unique">Un seul jalon, à l'échéance</option>
+                                    <option value="autre">Autre (nombre de jours)…</option>{# ← ajout : fait apparaître le champ ci-dessous #}
                                 </select>
+                                {# ← déplacé ici : le champ « Fréquence de suivi (jours) » n'apparaît que pour « Autre » #}
+                                <div class="op-freq-autre" id="op-freq-autre" hidden>
+                            <div class="space-y-1 py-5 !pb-0 !pt-4">
+                                <label class="block font-bold text-[10px] uppercase text-slate-500 op-label">Fréquence de suivi (jours)</label>
+                                <input
+                                    type="number"
+                                    name="frequence"
+                                    class="w-full h-8 text-sm border border-slate-300 rounded-none px-2 focus:border-slate-500 outline-none transition-colors op-field"
+                                    placeholder="Ex. : 10"
+                                    min="1" max="365" step="1"
+                                >
+                            </div>
+                                <small class="op-freq-aide">Un jalon tous les <b id="op-freq-n">…</b> jours, le dernier à l'échéance.</small>
+                                </div>
                                 <label class="op-jal-check"><input type="checkbox" name="jours_ouvres" id="op-jours-ouvres" value="on"> Éviter les samedis et dimanches</label>
                                 <div class="op-jal-preview" id="op-jal-preview" aria-live="polite"></div>
                             </div>
@@ -2797,6 +2803,12 @@ document.addEventListener('DOMContentLoaded', () => {
 @keyframes opJfPop { from { transform: scale(0); } }
 @media (prefers-reduced-motion: reduce) { .op-ui .op-jf-svg .ligne.anim { stroke-dashoffset: 0; animation: none; } }
 .op-ui .op-res-jalons.is-err { color: #a8475a; }
+/* ← ajout : champ « nombre de jours » de l'option Autre */
+.op-ui .op-freq-autre { border-left: 3px solid #c7d2fe; padding: .1rem 0 .2rem .7rem; margin-top: .15rem; animation: opSlide .25s var(--ease); }
+.op-ui .op-freq-autre[hidden] { display: none; }
+.op-ui .op-freq-autre > div { padding-top: .35rem !important; }
+.op-ui .op-freq-aide { display: block; font-size: .72rem; color: var(--ink-3); margin-top: .3rem; }
+.op-ui .op-freq-aide b { color: var(--ink); font-variant-numeric: tabular-nums; }
 </style>
 <script>
 /* Aperçu des jalons : même règle que le serveur (suivi_jalons.planifier) —
@@ -2886,9 +2898,9 @@ document.addEventListener('DOMContentLoaded', () => {
         derniereCle = cle;
         if (!fin) { out.innerHTML = '<div class="op-jf-empty">' + ICO_CAL + 'Choisissez une échéance pour voir le plan des jalons.</div>'; return; }
         if (debut && debut > fin) { out.innerHTML = '<div class="op-jf-warn">' + ICO_WARN + 'La date de début est après l\'échéance.</div>'; return; }
-        const regle = type ? REGLES[type] : (n > 0 ? ['j', n] : null);
+        const regle = type && type !== 'autre' ? REGLES[type] : (n > 0 ? ['j', n] : null);   /* « autre » : le nombre de jours saisi */
         const p = debut ? plan(debut, fin, regle, ouvres) : [[fin, 100]];
-        const rythme = type ? NOMS[type] : (n > 0 ? 'Tous les ' + n + ' jours' : 'Un seul jalon');
+        const rythme = type && type !== 'autre' ? NOMS[type] : (n > 0 ? 'Tous les ' + n + ' jours' : (type === 'autre' ? 'Saisissez le nombre de jours' : 'Un seul jalon'));
         const duree = debut ? jours(debut, fin) : 0;
         const auj = new Date(); const aujUTC = new Date(Date.UTC(auj.getFullYear(), auj.getMonth(), auj.getDate()));
         const prochain = p.find(([d]) => d >= aujUTC);
@@ -2907,8 +2919,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     + '<span>' + esc(fmt(d)) + '</span><small>' + rel + '</small><b>' + String(t).replace('.', ',') + ' %</b></li>';
             }).join('') + '</ol></div>';
     }
+    /* ← ajout : « Autre » fait apparaître le champ du nombre de jours (et lui donne le focus) */
+    const autreBox = $('op-freq-autre'), freqN = $('op-freq-n');
+    function majAutre(focus) {
+        if (!typeEl || !autreBox) return;
+        const autre = typeEl.value === 'autre';
+        autreBox.hidden = !autre;
+        if (freqEl) { freqEl.required = autre; if (!autre) freqEl.value = ''; }      /* un rythme choisi : pas de nombre de jours fantôme */
+        if (autre && focus && freqEl) setTimeout(() => freqEl.focus(), 30);
+        if (freqN) freqN.textContent = freqEl && parseInt(freqEl.value, 10) > 0 ? freqEl.value : '…';
+    }
+    if (typeEl) typeEl.addEventListener('change', () => majAutre(true));
+    if (freqEl) freqEl.addEventListener('input', () => { if (freqN) freqN.textContent = parseInt(freqEl.value, 10) > 0 ? freqEl.value : '…'; });
+    majAutre(false);
     const form = $('FormTask');
-    if (form) { form.addEventListener('input', afficher); form.addEventListener('change', afficher); form.addEventListener('reset', () => setTimeout(afficher, 0)); }
+    if (form) { form.addEventListener('reset', () => setTimeout(() => majAutre(false), 0)); form.addEventListener('input', afficher); form.addEventListener('change', afficher); form.addEventListener('reset', () => setTimeout(afficher, 0)); }
     ['btn-minus', 'btn-plus'].forEach(id => { const b = $(id); if (b) b.addEventListener('click', () => setTimeout(afficher, 0)); });
     document.addEventListener('DOMContentLoaded', () => setTimeout(afficher, 50));
 
@@ -2917,7 +2942,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = $('res-jalons');
         const corps = new URLSearchParams({ operation: operationId });
         const type = formData.get('frequence_type'), freq = formData.get('frequence');
-        if (type) corps.append('frequence', type); else if (freq && parseInt(freq, 10) > 0) corps.append('frequence', freq);
+        if (type && type !== 'autre') corps.append('frequence', type); else if (freq && parseInt(freq, 10) > 0) corps.append('frequence', freq);   /* « autre » : jours saisis */
         if (formData.get('jours_ouvres')) corps.append('jours_ouvres', 'on');
         try {
             const r = await fetch('/save_jalons/', { method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' }, body: corps });

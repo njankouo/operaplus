@@ -1,0 +1,546 @@
+{% extends './index.html' %}
+{% block main %}
+{% comment %}
+  PLANIFIER UNE TÂCHE — raccourci ERP : 1. choisir la tâche, 2. choisir la méthode, 3. la saisie s'ouvre.
+  Toutes les tâches arrivent en JSON (plx_donnees) : recherche, filtres, tri et sélection sont instantanés.
+  Contexte : plx_donnees, plx_total, plx_tronque, plx_structures, plx_tache, plx_mode, plx_erreur, plx_kpi.
+{% endcomment %}
+<style>
+  .plx { --dom: var(--nav-bg-color, #123A37); --acc: var(--primary-color, #E48B0C);
+         --jal: #C9771A; --eta: #2A8A7D;
+         --encre: #101828; --gris: #667085; --gris2: #98a2b3; --trait: #e6e9ef; --trait2: #f0f2f5; --fond: #f8f9fb;
+         --ombre: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
+         --doux: cubic-bezier(.22, 1, .36, 1);
+         max-width: 1400px; margin: 0 auto; padding: 22px 22px 90px; color: var(--encre); font-variant-numeric: tabular-nums; }
+  .plx *, .plx *::before, .plx *::after { box-sizing: border-box; }
+  .plx button { font: inherit; color: inherit; }
+  .plx :focus-visible { outline: 2px solid color-mix(in srgb, var(--dom) 55%, transparent); outline-offset: 2px; }
+
+  /* ---------- en-tête ---------- */
+  .plx-hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 32px; align-items: end; margin-bottom: 18px; }
+  .plx-fil { grid-column: 1 / -1; display: flex; gap: 8px; font-size: 12.5px; color: var(--gris); }
+  .plx-fil a { color: var(--gris); text-decoration: none; } .plx-fil a:hover { color: var(--dom); text-decoration: underline; }
+  .plx-fil span[aria-hidden] { color: var(--gris2); }
+  .plx-hd h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -.015em; }
+  .plx-hd p { margin: 6px 0 0; font-size: 14px; color: var(--gris); max-width: 64ch; line-height: 1.5; }
+
+  /* étapes du parcours */
+  .plx-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; }
+  .plx-steps li { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--gris2); white-space: nowrap; }
+  .plx-steps li + li::before { content: ''; width: 34px; height: 2px; border-radius: 2px; background: var(--trait); margin: 0 10px; transition: background .3s; }
+  .plx-steps i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+                 border: 1.5px solid var(--trait); background: #fff; transition: all .3s var(--doux); }
+  .plx-steps li.on { color: var(--encre); }
+  .plx-steps li.on i { border-color: var(--dom); color: var(--dom); box-shadow: 0 0 0 4px color-mix(in srgb, var(--dom) 10%, transparent); }
+  .plx-steps li.ok { color: var(--encre); }
+  .plx-steps li.ok i { background: var(--dom); border-color: var(--dom); color: #fff; }
+  .plx-steps li.ok + li::before, .plx-steps li.ok + li.ok::before { background: var(--dom); }
+
+  /* ---------- indicateurs ---------- */
+  .plx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .plx-kpi { --k: var(--dom); text-align: left; background: #fff; border: 1px solid var(--trait); border-radius: 14px; padding: 14px 16px;
+             box-shadow: var(--ombre); cursor: pointer; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center;
+             transition: border-color .2s, box-shadow .2s, transform .2s var(--doux); }
+  .plx-kpi:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -14px rgba(16, 24, 40, .35); }
+  .plx-kpi[aria-pressed=true] { border-color: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 12%, transparent); }
+  .plx-kpi .ic { grid-row: span 2; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+                 background: color-mix(in srgb, var(--k) 11%, #fff); color: var(--k); }
+  .plx-kpi .ic svg { width: 19px; height: 19px; }
+  .plx-kpi b { font-size: 22px; font-weight: 750; line-height: 1.1; letter-spacing: -.01em; }
+  .plx-kpi span { font-size: 12.5px; color: var(--gris); }
+  .plx-kpi.todo { --k: #D14B2F; } .plx-kpi.jal { --k: var(--jal); } .plx-kpi.eta { --k: var(--eta); }
+
+  .plx-fait { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: #ecf7f4;
+              border: 1px solid #bfe3da; color: #134e44; font-size: 14px; animation: plxIn .35s var(--doux); }
+  .plx-fait[hidden] { display: none; }
+  .plx-fait .ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #2A8A7D; color: #fff; flex: none; }
+  .plx-fait .ic svg { width: 16px; height: 16px; }
+  .plx-fait span { flex: 1; min-width: 0; }
+  .plx-fait button { border: 0; background: transparent; color: #134e44; font-size: 18px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+  .plx-fait button:hover { background: rgba(19, 78, 68, .08); }
+  .plx-tr .juste { font-size: 11px; font-weight: 700; color: #2A8A7D; background: #e8f5f2; border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+  .plx-msg { margin: 0 0 14px; padding: 11px 14px; border-radius: 12px; border: 1px solid #f6d3c7; background: #fff6f2; color: #8a3a1d; font-size: 13.5px; }
+
+  /* ---------- espace de travail ---------- */
+  .plx-ws { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+  .plx-carte { background: #fff; border: 1px solid var(--trait); border-radius: 16px; box-shadow: var(--ombre); }
+
+  /* barre d'outils */
+  .plx-tb { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; border-bottom: 1px solid var(--trait); }
+  .plx-q { position: relative; flex: 1 1 260px; min-width: 0; }
+  .plx-q svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--gris2); pointer-events: none; }
+  .plx-q input { width: 100%; height: 38px; border: 1px solid var(--trait); border-radius: 10px; padding: 0 40px 0 36px; font: inherit; font-size: 14px;
+                 background: var(--fond); color: var(--encre); transition: border-color .2s, background .2s, box-shadow .2s; }
+  .plx-q input:focus { outline: none; background: #fff; border-color: color-mix(in srgb, var(--dom) 45%, var(--trait));
+                       box-shadow: 0 0 0 3px color-mix(in srgb, var(--dom) 10%, transparent); }
+  .plx-q kbd { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font: 600 11px/1 ui-monospace, Menlo, monospace; color: var(--gris);
+               border: 1px solid var(--trait); border-bottom-width: 2px; border-radius: 6px; padding: 3px 6px; background: #fff; }
+  .plx-seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--trait2); border-radius: 10px; }
+  .plx-seg button { border: 0; background: transparent; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--gris);
+                    cursor: pointer; white-space: nowrap; transition: background .2s, color .2s, box-shadow .2s; }
+  .plx-seg button:hover { color: var(--encre); }
+  .plx-seg button[aria-pressed=true] { background: #fff; color: var(--encre); box-shadow: 0 1px 2px rgba(16, 24, 40, .1); }
+  .plx-seg button small { font-size: 11.5px; color: var(--gris2); margin-left: 4px; font-weight: 600; }
+  .plx-sel { height: 38px; border: 1px solid var(--trait); border-radius: 10px; padding: 0 30px 0 12px; font: inherit; font-size: 13.5px; background-color: #fff;
+             color: var(--encre); max-width: 230px; }
+  .plx-compte { margin-left: auto; font-size: 12.5px; color: var(--gris); white-space: nowrap; }
+
+  /* tableau */
+  .plx-tab { --cols: minmax(0, 1fr) 190px 96px 150px; }
+  .plx-th, .plx-tr { display: grid; grid-template-columns: 34px var(--cols); align-items: center; gap: 0 14px; padding: 0 16px 0 12px; }
+  .plx-th { height: 40px; background: var(--fond); border-bottom: 1px solid var(--trait); font-size: 12px; font-weight: 600; color: var(--gris);
+            position: sticky; top: 0; z-index: 1; }
+  .plx-th button { border: 0; background: none; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: inherit; }
+  .plx-th button:hover { color: var(--encre); }
+  .plx-th button::after { content: ''; width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; opacity: 0; transition: opacity .2s; }
+  .plx-th [aria-sort=ascending] button::after { border-top-color: transparent; border-bottom-color: currentColor; margin: 0 0 4px; opacity: 1; }
+  .plx-th [aria-sort=descending] button::after { opacity: 1; }
+  .plx-th .num, .plx-tr .num { text-align: right; justify-self: end; }
+  .plx-rows { max-height: min(62vh, 640px); overflow-y: auto; outline: none; }
+  .plx-tr { min-height: 62px; padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--trait2); cursor: pointer; position: relative;
+            transition: background .15s; }
+  .plx-tr:hover { background: var(--fond); }
+  .plx-tr[aria-selected=true] { background: color-mix(in srgb, var(--dom) 6%, #fff); }
+  .plx-tr[aria-selected=true]::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--dom); }
+  .plx-tr.actif { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dom) 35%, transparent); }
+  .plx-rad { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #c9cfd8; display: grid; place-items: center; transition: all .2s var(--doux); }
+  .plx-tr[aria-selected=true] .plx-rad { border-color: var(--dom); background: var(--dom); box-shadow: inset 0 0 0 4px #fff; }
+  .plx-nm { min-width: 0; }
+  .plx-nm b { display: block; font-size: 14px; font-weight: 650; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .plx-nm small { display: block; font-size: 12px; color: var(--gris); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .plx-nm mark { background: color-mix(in srgb, var(--acc) 22%, #fff); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .plx-st { font-size: 12.5px; color: var(--gris); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plx-st span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 3px 9px; border-radius: 999px; background: var(--trait2); color: #475467; }
+  .plx-ops { font-size: 14px; font-weight: 650; }
+  .plx-ops.zero { color: var(--gris2); font-weight: 500; font-size: 12.5px; }
+  .plx-rep { display: grid; gap: 5px; }
+  .plx-bar { display: flex; height: 6px; border-radius: 9px; overflow: hidden; background: var(--trait2); }
+  .plx-bar i { height: 100%; transition: width .4s var(--doux); }
+  .plx-bar .j { background: var(--jal); } .plx-bar .e { background: var(--eta); }
+  .plx-rep small { font-size: 11.5px; color: var(--gris); display: flex; gap: 10px; }
+  .plx-rep small em { font-style: normal; display: inline-flex; align-items: center; gap: 4px; }
+  .plx-rep small em::before { content: ''; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+  .plx-rep .tag { font-size: 11.5px; font-weight: 600; color: #B54708; background: #FFF4E5; border-radius: 999px; padding: 3px 9px; justify-self: start; }
+  .plx-vide { padding: 48px 20px; text-align: center; color: var(--gris); font-size: 14px; }
+  .plx-vide b { display: block; color: var(--encre); font-size: 15px; margin-bottom: 4px; }
+  .plx-vide button { margin-top: 12px; border: 1px solid var(--trait); background: #fff; border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .plx-pied { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--gris); }
+  .plx-pied button { border: 1px solid var(--trait); background: #fff; border-radius: 9px; padding: 7px 14px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .plx-pied button:hover { border-color: var(--dom); color: var(--dom); }
+
+  /* ---------- panneau de détail ---------- */
+  .plx-pan { position: sticky; top: 92px; overflow: hidden; }
+  .plx-pan-vide { padding: 44px 26px; text-align: center; color: var(--gris); font-size: 13.5px; line-height: 1.55; }
+  .plx-pan-vide svg { width: 120px; height: 72px; margin: 0 auto 14px; display: block; color: #d0d5dd; }
+  .plx-pan-vide b { display: block; font-size: 15px; color: var(--encre); margin-bottom: 4px; }
+  .plx-det { padding: 18px 18px 16px; }
+  .plx-det.anim { animation: plxIn .28s var(--doux); }
+  @keyframes plxIn { from { opacity: 0; transform: translateY(6px); } }
+  .plx-det-chemin { font-size: 12px; color: var(--gris); line-height: 1.45; }
+  .plx-det h2 { margin: 4px 0 8px; font-size: 17px; line-height: 1.3; font-weight: 700; }
+  .plx-det .plx-st span { font-size: 12px; }
+  .plx-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 14px 0 18px; border: 1px solid var(--trait); border-radius: 12px; overflow: hidden; }
+  .plx-stats div { padding: 10px 12px; } .plx-stats div + div { border-left: 1px solid var(--trait); }
+  .plx-stats b { display: block; font-size: 18px; font-weight: 750; }
+  .plx-stats span { font-size: 11.5px; color: var(--gris); }
+  .plx-stats .j b { color: var(--jal); } .plx-stats .e b { color: var(--eta); }
+  .plx-lab { font-size: 12.5px; font-weight: 650; color: var(--gris); margin: 0 0 8px; }
+  .plx-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .plx-mo { --c: var(--jal); position: relative; border: 1.5px solid var(--trait); border-radius: 13px; padding: 12px 12px 11px; cursor: pointer; background: #fff;
+            display: grid; gap: 6px; text-align: left; width: 100%;
+            transition: border-color .2s, box-shadow .25s var(--doux), background .2s, transform .15s; }
+  .plx-mo.eta { --c: var(--eta); }
+  .plx-mo:hover, .plx-mo:focus-visible { border-color: var(--c); background: color-mix(in srgb, var(--c) 6%, #fff); box-shadow: 0 12px 24px -18px var(--c); outline: none; }
+  .plx-mo:active { transform: scale(.985); }
+  .plx-mo svg.dessin { width: 100%; height: 30px; color: #cdd3dc; transition: color .25s; }
+  .plx-mo:hover svg.dessin, .plx-mo:focus-visible svg.dessin, .plx-mo.der svg.dessin { color: var(--c); }
+  .plx-mo svg .trace { stroke-dasharray: 130; stroke-dashoffset: 0; }
+  .plx-mo:hover svg .trace { animation: plxTrace .55s ease-out; }
+  @keyframes plxTrace { from { stroke-dashoffset: 130; } }
+  .plx-mo strong { font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .plx-mo strong svg { width: 16px; height: 16px; color: var(--c); opacity: 0; transform: translateX(-4px); transition: opacity .2s, transform .2s var(--doux); }
+  .plx-mo:hover strong svg, .plx-mo:focus-visible strong svg { opacity: 1; transform: none; }
+  .plx-mo small { font-size: 11.5px; color: var(--gris); margin-top: -4px; }
+  .plx-mo .der-tag { position: absolute; top: -9px; right: 10px; font-size: 10.5px; font-weight: 700; color: var(--c); background: #fff;
+                     border: 1px solid color-mix(in srgb, var(--c) 40%, #fff); border-radius: 999px; padding: 1px 7px; display: none; }
+  .plx-mo.der .der-tag { display: block; }
+  .plx-mo.charge { pointer-events: none; border-color: var(--c); background: color-mix(in srgb, var(--c) 8%, #fff); }
+  .plx-mo.charge strong svg { opacity: 1; }
+  .plx-modes.occupe .plx-mo:not(.charge) { opacity: .45; pointer-events: none; }
+  .plx-ouvre { margin: 16px 0 0; padding: 12px 14px; list-style: none; border-radius: 12px; background: var(--fond); display: grid; gap: 8px; min-height: 92px; }
+  .plx-ouvre li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; line-height: 1.45; color: #344054; }
+  .plx-ouvre li svg { width: 16px; height: 16px; margin-top: 2px; color: var(--c, var(--dom)); }
+  .plx-ouvre .att { color: var(--gris); }
+  .plx-voir { display: block; text-align: center; margin-top: 10px; font-size: 12.5px; color: var(--gris); text-decoration: none; }
+  .plx-voir:hover { color: var(--dom); text-decoration: underline; }
+
+  /* barre d'action mobile */
+  .plx-barm { display: none; }
+
+  @media (max-width: 1100px) { .plx-tab { --cols: minmax(0, 1fr) 150px 80px 130px; } .plx-ws { grid-template-columns: minmax(0, 1fr) 340px; } }
+  @media (max-width: 960px) {
+    .plx-hd { grid-template-columns: 1fr; }
+    .plx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .plx-ws { grid-template-columns: 1fr; }
+    .plx-pan { position: static; }
+    .plx-tab { --cols: minmax(0, 1fr) 140px; }
+    .plx-th > :nth-child(3), .plx-tr > :nth-child(3), .plx-th > :nth-child(4), .plx-tr > :nth-child(4) { display: none; }
+    .plx-rows { max-height: none; }
+    .plx-barm { display: flex; position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 50; gap: 10px; align-items: center; padding: 10px 10px 10px 14px;
+                background: #fff; border: 1px solid var(--trait); border-radius: 16px; box-shadow: 0 18px 40px -18px rgba(16, 24, 40, .45);
+                transform: translateY(140%); transition: transform .3s var(--doux); }
+    .plx-barm.vu { transform: none; }
+    .plx-barm span { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; }
+    .plx-barm span b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .plx-barm button { flex: none; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--dom); color: #fff; font-weight: 700; font-size: 13px; }
+  }
+  @media (max-width: 560px) {
+    .plx { padding: 16px 12px 100px; }
+    .plx-steps li span { display: none; } .plx-steps li + li::before { width: 22px; margin: 0 6px; }
+    .plx-tab { --cols: minmax(0, 1fr); }
+    .plx-th > :nth-child(5) { display: none; }
+    .plx-tr > :nth-child(5) { grid-column: 2; margin-top: 8px; }
+    .plx-compte { margin-left: 0; }
+    .plx-seg { width: 100%; overflow-x: auto; } .plx-sel { max-width: none; flex: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .plx *, .plx *::before { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="plx" id="plx">
+  <header class="plx-hd">
+    <nav class="plx-fil" aria-label="Fil d'Ariane"><a href="/gestionnaire/0/0/">Planification</a><span aria-hidden="true">/</span><span>Planifier une tâche</span></nav>
+    <div>
+      <h1>Planifier une tâche</h1>
+      <p>Sélectionnez une tâche, choisissez la méthode, et la saisie s'ouvre directement. Plus besoin de descendre programme par programme.</p>
+    </div>
+    <ol class="plx-steps" id="plxSteps" aria-label="Progression">
+      <li data-s="1" class="on"><i>1</i><span>Tâche</span></li>
+      <li data-s="2"><i>2</i><span>Méthode</span></li>
+      <li data-s="3"><i>3</i><span>Saisie</span></li>
+    </ol>
+  </header>
+
+  <div class="plx-kpis" role="group" aria-label="Filtres rapides">
+    <button type="button" class="plx-kpi" data-f="tout" aria-pressed="true">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
+      <b>{{ plx_kpi.taches }}</b><span>tâche{{ plx_kpi.taches|pluralize }} dans l'institution</span></button>
+    <button type="button" class="plx-kpi todo" data-f="todo" aria-pressed="false">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <b>{{ plx_kpi.a_planifier }}</b><span>sans aucune opération</span></button>
+    <button type="button" class="plx-kpi jal" data-f="jalons" aria-pressed="false">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 14h20"/><path d="M6 10l3 4-3 4-3-4zM18 10l3 4-3 4-3-4z" fill="currentColor" stroke="none"/></svg></span>
+      <b>{{ plx_kpi.jalons }}</b><span>opération{{ plx_kpi.jalons|pluralize }} suivie{{ plx_kpi.jalons|pluralize }} par jalons</span></button>
+    <button type="button" class="plx-kpi eta" data-f="etapes" aria-pressed="false">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg></span>
+      <b>{{ plx_kpi.etapes }}</b><span>opération{{ plx_kpi.etapes|pluralize }} suivie{{ plx_kpi.etapes|pluralize }} par étapes</span></button>
+  </div>
+
+  <div class="plx-fait" id="plxFait" role="status" hidden>
+    <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+    <span id="plxFaitTxt"></span>
+    <button type="button" aria-label="Fermer" onclick="this.parentNode.hidden=true">×</button>
+  </div>
+  {% if plx_erreur %}<div class="plx-msg" role="alert">{{ plx_erreur }}</div>{% endif %}
+  {% if plx_tronque %}<div class="plx-msg" role="status">Les {{ plx_donnees|length }} tâches modifiées le plus récemment sont affichées sur {{ plx_total }}. Utilisez la recherche pour affiner.</div>{% endif %}
+
+  <div class="plx-ws">
+    <section class="plx-carte" aria-label="Tâches">
+      <div class="plx-tb">
+        <label class="plx-q">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="plxQ" placeholder="Rechercher une tâche, une action, une structure…" aria-label="Rechercher une tâche" autocomplete="off">
+          <kbd aria-hidden="true">/</kbd>
+        </label>
+        <div class="plx-seg" id="plxSeg" role="group" aria-label="Afficher">
+          <button type="button" data-f="tout" aria-pressed="true">Toutes</button>
+          <button type="button" data-f="todo" aria-pressed="false">À planifier</button>
+          <button type="button" data-f="jalons" aria-pressed="false">Avec jalons</button>
+          <button type="button" data-f="etapes" aria-pressed="false">Avec étapes</button>
+        </div>
+        <select class="plx-sel" id="plxStruct" aria-label="Structure">
+          <option value="0">Toutes les structures</option>
+          {% for s in plx_structures %}<option value="{{ s.id }}">{{ s.nom }}</option>{% endfor %}
+        </select>
+        <span class="plx-compte" id="plxCompte" aria-live="polite"></span>
+      </div>
+
+      <div class="plx-tab">
+        <div class="plx-th" role="row">
+          <span></span>
+          <span data-tri="nom" aria-sort="none"><button type="button">Tâche</button></span>
+          <span data-tri="structure_nom" aria-sort="none"><button type="button">Structure</button></span>
+          <span class="num" data-tri="ops" aria-sort="none"><button type="button">Opérations</button></span>
+          <span>Méthodes utilisées</span>
+        </div>
+        <div class="plx-rows" id="plxRows" role="listbox" aria-label="Tâches à planifier" tabindex="0"></div>
+      </div>
+      <div class="plx-pied" id="plxPied"><span id="plxPiedTxt"></span><button type="button" id="plxPlus" hidden>Afficher plus</button></div>
+    </section>
+
+    <aside class="plx-carte plx-pan" id="plxPan" aria-label="Tâche sélectionnée">
+      <div class="plx-pan-vide" id="plxPanVide">
+        <svg viewBox="0 0 120 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="14" y="10" width="92" height="14" rx="5"/><rect x="14" y="30" width="92" height="14" rx="5" stroke-dasharray="4 4"/><rect x="14" y="50" width="92" height="14" rx="5"/>
+          <circle cx="24" cy="37" r="3" fill="currentColor"/><path d="M34 37h40"/></svg>
+        <b>Aucune tâche sélectionnée</b>
+        Cliquez sur une tâche dans la liste (ou flèches ↑ ↓), puis sur Jalons ou Étapes : la saisie s'ouvre aussitôt.
+      </div>
+      <div class="plx-det" id="plxDet" hidden>
+        <div class="plx-det-chemin" id="plxDetChemin"></div>
+        <h2 id="plxDetNom"></h2>
+        <div class="plx-st" id="plxDetSt"></div>
+        <div class="plx-stats">
+          <div><b id="plxDetOps">0</b><span>opérations</span></div>
+          <div class="j"><b id="plxDetJal">0</b><span>par jalons</span></div>
+          <div class="e"><b id="plxDetEta">0</b><span>par étapes</span></div>
+        </div>
+        <p class="plx-lab" id="plxLabMode">Planifier par… <span style="font-weight:500">un clic ouvre la saisie</span></p>
+        <div class="plx-modes" id="plxModes" role="group" aria-labelledby="plxLabMode">
+          <button type="button" class="plx-mo jal" data-mode="jalons" aria-describedby="plxOuvre">
+            <span class="der-tag">Dernière utilisée</span>
+            <svg class="dessin" viewBox="0 0 140 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path class="trace" d="M4 18h132"/><path d="M20 12l4 6-4 6-4-6zM56 12l4 6-4 6-4-6zM92 12l4 6-4 6-4-6zM128 12l4 6-4 6-4-6z" fill="currentColor" stroke="none"/>
+              <path d="M20 3v5M56 3v5M92 3v5M128 3v5" stroke-width="1.5"/></svg>
+            <strong>Jalons <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></strong><small>Saisie rapide</small>
+          </button>
+          <button type="button" class="plx-mo eta" data-mode="etapes" aria-describedby="plxOuvre">
+            <span class="der-tag">Dernière utilisée</span>
+            <svg class="dessin" viewBox="0 0 140 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path class="trace" d="M8 27h26v-7h26v-7h26V6h26V2h20"/></svg>
+            <strong>Étapes <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></strong><small>Saisie guidée</small>
+          </button>
+        </div>
+        <ul class="plx-ouvre" id="plxOuvre" aria-live="polite"></ul>
+        <a class="plx-voir" id="plxVoir" href="#">Voir la page de la tâche</a>
+      </div>
+    </aside>
+  </div>
+
+  <div class="plx-barm" id="plxBarm" aria-hidden="true">
+    <span><b id="plxBarmNom"></b><small>Planifier par…</small></span>
+    <button type="button" data-mode="jalons" style="background:var(--jal)">Jalons</button>
+    <button type="button" data-mode="etapes" style="background:var(--eta)">Étapes</button>
+  </div>
+</div>
+
+{{ plx_donnees|json_script:"plx-donnees" }}
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('plx-donnees').textContent || '[]');
+  var $ = function (id) { return document.getElementById(id); };
+  var rows = $('plxRows'), q = $('plxQ'), struct = $('plxStruct'), compte = $('plxCompte');
+  var ETAT = { q: '', f: 'tout', s: 0, tri: 'ordre', sens: 1, n: 40, sel: {{ plx_tache|default:"null" }}, mode: '{{ plx_mode }}' || null, apercu: null, actif: -1, fait: {{ plx_fait|default:"null" }} };
+  var vus = [];                                   // résultats filtrés et triés
+  var parId = {}; D.forEach(function (t) { parId[t.id] = t; t._txt = norm(t.nom + ' ' + t.chemin.join(' ') + ' ' + t.structure_nom); });
+  var OUVRE = {
+    jalons: ["La saisie de l'opération s'ouvre directement, en pleine page.",
+             'Dates et rythme de suivi : les jalons sont générés et prévisualisés avant enregistrement.',
+             'RACI, structure et financement dans le même formulaire.'],
+    etapes: ["Vous choisissez la nature de l'opération (achat, formation, mission…).",
+             'Ses étapes arrivent avec leur part de progression et leur durée, modifiables.',
+             "Circuit de validation : le responsable déclare chaque étape, l'accountable la valide."]
+  };
+  var COCHE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  function norm(s) { return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function lireMode() { try { return localStorage.getItem('plx-mode'); } catch (e) { return null; } }
+  function ecrireMode(v) { try { localStorage.setItem('plx-mode', v); } catch (e) {} }
+  if (!ETAT.mode) ETAT.mode = lireMode();
+  if (ETAT.mode !== 'jalons' && ETAT.mode !== 'etapes') ETAT.mode = null;
+  if (ETAT.sel && !parId[ETAT.sel]) ETAT.sel = null;
+
+  /* ---------- liste ---------- */
+  function filtrer() {
+    var mots = norm(ETAT.q).split(/\s+/).filter(Boolean);
+    vus = D.filter(function (t) {
+      if (ETAT.s && t.structure !== ETAT.s) return false;
+      if (ETAT.f === 'todo' && t.ops) return false;
+      if (ETAT.f === 'jalons' && !t.jalons) return false;
+      if (ETAT.f === 'etapes' && !t.etapes) return false;
+      return mots.every(function (m) { return t._txt.indexOf(m) > -1; });
+    });
+    var k = ETAT.tri, s = ETAT.sens;
+    vus.sort(function (a, b) {
+      var x = a[k], y = b[k];
+      if (typeof x === 'string') return s * x.localeCompare(y, 'fr', { sensitivity: 'base' });
+      return s * (x - y) || a.ordre - b.ordre;
+    });
+  }
+  function surligne(el, texte) {
+    var m = ETAT.q.trim(), i = m ? texte.toLowerCase().indexOf(m.toLowerCase()) : -1;
+    if (i < 0) { el.textContent = texte; return; }
+    var mk = document.createElement('mark'); mk.textContent = texte.substr(i, m.length);
+    el.append(texte.slice(0, i), mk, texte.slice(i + m.length));
+  }
+  function ligne(t, idx) {
+    var r = document.createElement('div');
+    r.className = 'plx-tr' + (idx === ETAT.actif ? ' actif' : ''); r.setAttribute('role', 'option'); r.id = 'plx-t-' + t.id;
+    r.dataset.id = t.id; r.setAttribute('aria-selected', t.id === ETAT.sel ? 'true' : 'false');
+    var rad = document.createElement('span'); rad.className = 'plx-rad'; rad.setAttribute('aria-hidden', 'true');
+    var nm = document.createElement('span'); nm.className = 'plx-nm';
+    var b = document.createElement('b'); surligne(b, t.nom); nm.append(b);
+    if (t.id === ETAT.fait) { var ju = document.createElement('span'); ju.className = 'juste'; ju.textContent = 'Planifiée à l\u2019instant'; b.append(ju); }
+    if (t.chemin.length) { var sm = document.createElement('small'); sm.textContent = t.chemin.join(' › '); sm.title = sm.textContent; nm.append(sm); }
+    var st = document.createElement('span'); st.className = 'plx-st';
+    if (t.structure_nom) { var sp = document.createElement('span'); sp.textContent = t.structure_nom; sp.title = t.structure_nom; st.append(sp); } else st.textContent = '—';
+    var ops = document.createElement('span'); ops.className = 'num plx-ops' + (t.ops ? '' : ' zero'); ops.textContent = t.ops ? t.ops : 'Aucune';
+    var rep = document.createElement('span'); rep.className = 'plx-rep';
+    if (t.ops) {
+      var bar = document.createElement('span'); bar.className = 'plx-bar';
+      bar.innerHTML = '<i class="j" style="width:' + (100 * t.jalons / t.ops) + '%"></i><i class="e" style="width:' + (100 * t.etapes / t.ops) + '%"></i>';
+      var lg = document.createElement('small');
+      lg.innerHTML = '<em style="--c:var(--jal)"></em><em style="--c:var(--eta)"></em>';
+      lg.children[0].append(t.jalons + (t.jalons > 1 ? ' jalons' : ' jalon')); lg.children[1].append(t.etapes + (t.etapes > 1 ? ' étapes' : ' étape'));
+      rep.append(bar, lg);
+    } else { var tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = 'À planifier'; rep.append(tg); }
+    r.append(rad, nm, st, ops, rep);
+    return r;
+  }
+  function dessiner() {
+    filtrer();
+    var frag = document.createDocumentFragment(), max = Math.min(vus.length, ETAT.n);
+    for (var i = 0; i < max; i++) frag.append(ligne(vus[i], i));
+    rows.replaceChildren(frag);
+    if (!vus.length) {
+      var v = document.createElement('div'); v.className = 'plx-vide';
+      v.innerHTML = '<b></b><span></span>';
+      v.firstChild.textContent = D.length ? 'Aucune tâche ne correspond.' : 'Aucune tâche dans cette institution.';
+      v.lastChild.textContent = D.length ? 'Essayez un autre mot ou retirez les filtres.' : "Créez d'abord des tâches dans le cadre logique.";
+      if (D.length) { var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Effacer les filtres'; bt.onclick = effacer; v.append(document.createElement('br'), bt); }
+      rows.append(v);
+    }
+    compte.textContent = vus.length === D.length ? D.length + ' tâche' + (D.length > 1 ? 's' : '') : vus.length + ' sur ' + D.length;
+    $('plxPiedTxt').textContent = vus.length ? 'Affichées : ' + max + ' sur ' + vus.length : '';
+    $('plxPlus').hidden = max >= vus.length;
+    document.querySelectorAll('.plx-th [data-tri]').forEach(function (h) {
+      h.setAttribute('aria-sort', h.dataset.tri === ETAT.tri ? (ETAT.sens > 0 ? 'ascending' : 'descending') : 'none');
+    });
+  }
+  function effacer() { ETAT.q = ''; q.value = ''; ETAT.s = 0; struct.value = '0'; poserFiltre('tout'); }
+  function poserFiltre(f) {
+    ETAT.f = f; ETAT.n = 40; ETAT.actif = -1;
+    document.querySelectorAll('.plx-seg button, .plx-kpi').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.f === f ? 'true' : 'false'); });
+    dessiner();
+  }
+
+  /* ---------- sélection et panneau ---------- */
+  function choisir(id, sansAnim) {
+    ETAT.sel = id;
+    rows.querySelectorAll('.plx-tr').forEach(function (r) { r.setAttribute('aria-selected', +r.dataset.id === id ? 'true' : 'false'); });
+    var t = parId[id]; if (t) rows.setAttribute('aria-activedescendant', 'plx-t-' + id);
+    panneau(!sansAnim);
+  }
+  function panneau(anim) {
+    var t = ETAT.sel && parId[ETAT.sel];
+    $('plxPanVide').hidden = !!t; $('plxDet').hidden = !t;
+    if (t) {
+      $('plxDetChemin').textContent = t.chemin.join(' › ');
+      $('plxDetNom').textContent = t.nom;
+      var st = $('plxDetSt'); st.textContent = '';
+      if (t.structure_nom) { var sp = document.createElement('span'); sp.textContent = t.structure_nom; st.append(sp); }
+      $('plxDetOps').textContent = t.ops; $('plxDetJal').textContent = t.jalons; $('plxDetEta').textContent = t.etapes;
+      $('plxVoir').href = '/taches/' + t.id + '/';
+      if (anim) { var d = $('plxDet'); d.classList.remove('anim'); void d.offsetWidth; d.classList.add('anim'); }
+    }
+    document.querySelectorAll('.plx-mo').forEach(function (m) { m.classList.toggle('der', m.dataset.mode === ETAT.mode); });
+    apercu(ETAT.apercu || ETAT.mode);
+    // étapes du parcours
+    var s = document.querySelectorAll('#plxSteps li');
+    s[0].className = t ? 'ok' : 'on'; s[1].className = t ? 'on' : ''; s[2].className = '';
+    // barre mobile
+    var bm = $('plxBarm'); bm.classList.toggle('vu', !!t); bm.setAttribute('aria-hidden', t ? 'false' : 'true');
+    if (t) $('plxBarmNom').textContent = t.nom;
+    // adresse partageable
+    var u = new URL(location.href); u.searchParams.delete('aller');
+    if (t) u.searchParams.set('tache', t.id); else u.searchParams.delete('tache');
+    u.searchParams.delete('mode');
+    history.replaceState(null, '', u.pathname + u.search);
+  }
+  function apercu(mode) {
+    var ul = $('plxOuvre'); ul.innerHTML = '';
+    ul.style.setProperty('--c', mode === 'etapes' ? 'var(--eta)' : 'var(--jal)');
+    if (mode) OUVRE[mode].forEach(function (x) { var li = document.createElement('li'); li.innerHTML = COCHE; li.append(x); ul.append(li); });
+    else { var li = document.createElement('li'); li.className = 'att'; li.append('Survolez Jalons ou Étapes pour voir ce qui va s\u2019ouvrir.'); ul.append(li); }
+  }
+  function ouvrir(mode) {                       // un clic sur la méthode = la saisie s'ouvre
+    mode = mode || ETAT.mode;
+    if (!ETAT.sel || (mode !== 'jalons' && mode !== 'etapes')) return;
+    ETAT.mode = mode; ecrireMode(mode);
+    var tuile = document.querySelector('.plx-mo[data-mode="' + mode + '"]');
+    $('plxModes').classList.add('occupe'); if (tuile) { tuile.classList.add('charge'); tuile.querySelector('small').textContent = 'Ouverture…'; }
+    var s = document.querySelectorAll('#plxSteps li'); s[1].className = 'ok'; s[2].className = 'on';
+    location.href = '/planifier/?aller=1&tache=' + ETAT.sel + '&mode=' + mode;
+  }
+  function liberer() {
+    $('plxModes').classList.remove('occupe');
+    document.querySelectorAll('.plx-mo').forEach(function (m) { m.classList.remove('charge'); m.querySelector('small').textContent = m.dataset.mode === 'etapes' ? 'Saisie guidée' : 'Saisie rapide'; });
+  }
+
+  /* ---------- événements ---------- */
+  var minuteur;
+  q.addEventListener('input', function () { clearTimeout(minuteur); minuteur = setTimeout(function () { ETAT.q = q.value; ETAT.n = 40; ETAT.actif = -1; dessiner(); }, 90); });
+  q.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); q.value = ''; if (ETAT.q) { ETAT.q = ''; dessiner(); } } });
+  q.addEventListener('search', function () { if (!q.value && ETAT.q) { ETAT.q = ''; dessiner(); } });   // croix « effacer » du champ
+  struct.addEventListener('change', function () { ETAT.s = +struct.value; ETAT.n = 40; dessiner(); });
+  document.querySelectorAll('.plx-seg button, .plx-kpi').forEach(function (b) { b.addEventListener('click', function () { poserFiltre(b.dataset.f); }); });
+  document.querySelectorAll('.plx-th [data-tri] button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.parentNode.dataset.tri;
+      if (ETAT.tri === k) ETAT.sens = -ETAT.sens; else { ETAT.tri = k; ETAT.sens = k === 'ops' ? -1 : 1; }
+      dessiner();
+    });
+  });
+  $('plxPlus').addEventListener('click', function () { ETAT.n += 40; dessiner(); });
+  rows.addEventListener('click', function (e) {
+    var r = e.target.closest('.plx-tr'); if (!r) return;
+    ETAT.actif = Array.prototype.indexOf.call(rows.children, r);
+    rows.querySelectorAll('.actif').forEach(function (x) { x.classList.remove('actif'); });
+    choisir(+r.dataset.id);
+  });
+  rows.addEventListener('dblclick', function (e) { if (e.target.closest('.plx-tr') && ETAT.mode) ouvrir(ETAT.mode); });
+  rows.addEventListener('keydown', function (e) {
+    var lignes = rows.querySelectorAll('.plx-tr'); if (!lignes.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      var i = ETAT.actif < 0 ? Array.prototype.findIndex.call(lignes, function (r) { return +r.dataset.id === ETAT.sel; }) : ETAT.actif;
+      i = e.key === 'ArrowDown' ? Math.min(lignes.length - 1, i + 1) : Math.max(0, i - 1);
+      ETAT.actif = i;
+      lignes.forEach(function (r, k) { r.classList.toggle('actif', k === i); });
+      lignes[i].scrollIntoView({ block: 'nearest' });
+      choisir(+lignes[i].dataset.id, true);
+    } else if (e.key === 'Enter') { e.preventDefault(); var der = document.querySelector('.plx-mo.der') || document.querySelector('.plx-mo'); if (der) der.focus(); }
+  });
+  document.querySelectorAll('.plx-mo').forEach(function (m) {
+    m.addEventListener('click', function () { ouvrir(m.dataset.mode); });
+    m.addEventListener('mouseenter', function () { ETAT.apercu = m.dataset.mode; apercu(m.dataset.mode); });
+    m.addEventListener('focus', function () { ETAT.apercu = m.dataset.mode; apercu(m.dataset.mode); });
+    m.addEventListener('mouseleave', function () { ETAT.apercu = null; apercu(ETAT.mode); });
+  });
+  document.querySelectorAll('#plxBarm [data-mode]').forEach(function (b) { b.addEventListener('click', function () { ouvrir(b.dataset.mode); }); });
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (e.key === '/' && tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !e.target.isContentEditable) { e.preventDefault(); q.focus(); }
+    if (e.key === 'ArrowDown' && e.target === q) { e.preventDefault(); rows.focus(); rows.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })); }
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { liberer(); panneau(false); } });   // retour arrière : bouton réactivé
+
+  /* retour après une saisie : la tâche suivante est déjà sélectionnée (d'abord une tâche sans opération) */
+  if (ETAT.fait && parId[ETAT.fait]) {
+    var liste = D.slice().sort(function (a, b) { return a.ordre - b.ordre; });
+    var k = liste.findIndex(function (t) { return t.id === ETAT.fait; });
+    var apres = liste.slice(k + 1).concat(liste.slice(0, k));
+    var suivante = apres.find(function (t) { return !t.ops; }) || apres[0];
+    ETAT.sel = suivante ? suivante.id : null;
+    var fb = $('plxFaitTxt'); fb.textContent = '';
+    var b1 = document.createElement('b'); b1.textContent = '« ' + parId[ETAT.fait].nom + ' »';
+    fb.append('Opération enregistrée pour ', b1, '.');
+    if (suivante) { var b2 = document.createElement('b'); b2.textContent = '« ' + suivante.nom + ' »'; fb.append(' Tâche suivante sélectionnée : ', b2, '. Un clic sur Jalons ou Étapes et on continue.'); }
+    $('plxFait').hidden = false;
+    var u0 = new URL(location.href); u0.searchParams.delete('fait'); history.replaceState(null, '', u0.pathname + u0.search);
+  }
+  dessiner();
+  panneau(!!ETAT.fait);
+  if (ETAT.sel) { var r = $('plx-t-' + ETAT.sel); if (r) r.scrollIntoView({ block: 'nearest' }); }
+})();
+</script>
+{% endblock %}

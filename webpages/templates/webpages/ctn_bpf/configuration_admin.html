@@ -1142,6 +1142,17 @@ textarea.form-control { min-height: 88px; resize: vertical; }
         <button type="button" class="text-light text-light btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
+        {# ===================== ← ajout : éditeur des étapes (modification douce, champ par champ) ===================== #}
+        <section class="eed" id="eedEditeur" aria-label="Éditeur des étapes">
+          <div class="eed-barre">
+            <label class="eed-cherche"><span class="ms">search</span><input type="search" id="eedQ" placeholder="Chercher une étape ou une nature" autocomplete="off" aria-label="Chercher une étape"></label>
+            <select id="eedFiltre" class="eed-filtre" aria-label="Filtrer par nature"><option value="">Toutes les natures</option></select>
+            <span class="eed-esp"></span>
+            <button type="button" class="md-btn text" id="eedClassique"><span class="ms">view_list</span>Formulaire classique</button>
+          </div>
+          <p class="eed-aide"><span class="ms">touch_app</span><span>Cliquez sur une valeur pour la changer : elle s'enregistre seule quand vous quittez le champ (<kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule). Glissez <span class="ms" style="font-size:16px;vertical-align:-3px">drag_indicator</span> pour changer l'ordre. Référentiel commun : vos modifications valent pour toutes les institutions.</span></p>
+          <div id="eedListe" class="eed-liste"><p class="eed-charge">Chargement des étapes…</p></div>
+        </section>
         <div id="etape-form-and-table-container">
           <form hx-post="/save_etape/" 
       hx-target="#etape-table-body" 
@@ -1402,7 +1413,7 @@ textarea.form-control { min-height: 88px; resize: vertical; }
         <section id="imxPas1">
           <div class="imx-modele">
             <span class="md-avatar"><span class="ms">table_view</span></span>
-            <div><b>Partez du modèle</b><span>Deux feuilles, « Natures » et « Etapes », déjà remplies avec ce qui existe dans {{ actual_institution.sigle|default:actual_institution.nom }}. Complétez-les puis déposez le fichier ici.</span></div>
+            <div><b>Partez du modèle</b><span>Deux feuilles, « Natures » et « Etapes », déjà remplies avec le référentiel commun à toutes les institutions. Complétez-les puis déposez le fichier ici.</span></div>
             <a class="md-btn outlined" href="/parametres/import-etapes-natures/modele/"><span class="ms">download</span>Modèle .xlsx</a>
           </div>
           {# ← ajout : ce que le fichier doit contenir (le fichier de référence) #}
@@ -1431,7 +1442,7 @@ textarea.form-control { min-height: 88px; resize: vertical; }
             <small>.xlsx ou .csv · 5 Mo maximum · 2 000 lignes par feuille</small>
           </label>
           <div class="imx-options">
-            <label class="form-check"><input class="form-check-input" type="checkbox" id="imxMaj"><span><b>Mettre à jour les éléments existants</b><small>Sinon, une nature ou une étape déjà présente est laissée telle quelle.</small></span></label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" id="imxMaj"><span><b>Mettre à jour les éléments existants</b><small>Sinon, une nature ou une étape déjà présente est laissée telle quelle. Attention : le référentiel est commun, la mise à jour vaut pour toutes les institutions.</small></span></label>
             <label class="form-check"><input class="form-check-input" type="checkbox" id="imxCreer" checked><span><b>Créer les natures citées par une étape</b><small>Une étape dont la nature n'existe nulle part crée cette nature au lieu d'être refusée.</small></span></label>
           </div>
         </section>
@@ -1673,6 +1684,273 @@ textarea.form-control { min-height: 88px; resize: vertical; }
 })();
 </script>
 
+<style>
+  /* ===================== ← ajout : éditeur des étapes ===================== */
+  #exampleModal_etape .modal-body { background: #f6f7f9; }
+  #exampleModal_etape:not(.eed-classique) #etape-form-and-table-container { display: none; }
+  #exampleModal_etape.eed-classique .eed { display: none; }
+  .eed-barre { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .eed-cherche { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: #fff; border: 1px solid var(--md-divider); }
+  .eed-cherche:focus-within { border-color: var(--md-primary); box-shadow: inset 0 0 0 1px var(--md-primary); }
+  .eed-cherche .ms { color: var(--md-text2); font-size: 20px; } .eed-cherche input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; background: transparent; }
+  .eed-filtre { height: 40px; border-radius: 8px; border: 1px solid var(--md-divider); background: #fff; padding: 0 10px; font: inherit; max-width: 240px; }
+  .eed-esp { flex: 1; }
+  .eed-aide { display: flex; gap: 8px; margin: 0 0 12px; font-size: .78rem; color: var(--md-text2); line-height: 1.45; }
+  .eed-aide > .ms { font-size: 18px; color: var(--md-primary); } .eed-aide kbd { font: 500 .7rem/1 inherit; padding: 2px 5px; border: 1px solid var(--md-divider); border-bottom-width: 2px; border-radius: 4px; background: #fff; }
+  .eed-liste { display: grid; gap: 14px; }
+  .eed-charge, .eed-vide { margin: 0; padding: 24px; text-align: center; color: var(--md-text2); background: #fff; border-radius: 10px; }
+  /* une nature */
+  .eed-nat { background: #fff; border-radius: 10px; box-shadow: var(--md-e1); overflow: hidden; }
+  .eed-nat-t { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--md-divider); }
+  .eed-nat-t h3 { margin: 0; font-size: 1rem; font-weight: 500; flex: 1; min-width: 0; }
+  .eed-nat-t small { color: var(--md-text2); font-size: .78rem; white-space: nowrap; }
+  .eed-sante { font-size: .72rem; font-weight: 500; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+  .eed-sante.ok { background: #e8f5e9; color: #1b5e20; } .eed-sante.ko { background: #fff4e5; color: #8a4b00; }
+  /* la règle 0 → 100 % de la nature */
+  .eed-regle { display: flex; gap: 2px; height: 6px; margin: 0 16px; transform: translateY(-1px); }
+  .eed-regle i { min-width: 3px; background: color-mix(in srgb, var(--md-primary) 55%, #fff); border-radius: 0 0 3px 3px; }
+  .eed-regle i:nth-child(even) { background: color-mix(in srgb, var(--md-primary) 30%, #fff); }
+  .eed-regle i.baisse { background: #f59e0b; }
+  /* en-têtes de colonnes */
+  .eed-cols, .eed-l { display: grid; grid-template-columns: 26px 34px minmax(160px, 1fr) 96px 64px 64px 64px 92px 34px; gap: 6px; align-items: center; }
+  .eed-cols { padding: 10px 12px 4px; font-size: .7rem; font-weight: 500; color: var(--md-text3); }
+  .eed-cols span:nth-child(n+4) { text-align: center; }
+  /* une étape */
+  .eed-l { position: relative; padding: 4px 12px; border-top: 1px solid #f2f3f5; transition: background-color .15s; }
+  .eed-l:hover { background: #fafbfc; }
+  .eed-l.glisse { opacity: .45; } .eed-l.cible { box-shadow: inset 0 2px 0 var(--md-primary); }
+  .eed-poignee { cursor: grab; color: var(--md-text3); display: grid; place-items: center; height: 32px; border-radius: 6px; border: 0; background: none; padding: 0; }
+  .eed-poignee:hover { color: var(--md-text); background: #f0f2f5; } .eed-poignee:focus-visible { outline: 2px solid var(--md-primary); }
+  .eed-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 500; color: var(--md-primary);
+           background: color-mix(in srgb, var(--md-primary) 10%, #fff); font-variant-numeric: tabular-nums; }
+  /* champs « doux » : du texte jusqu'au survol, un champ au clic */
+  .eed-c { width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-size: .875rem; color: var(--md-text);
+           transition: border-color .12s, background-color .12s, box-shadow .12s; font-variant-numeric: tabular-nums; }
+  .eed-c.num { text-align: center; -moz-appearance: textfield; } .eed-c.num::-webkit-inner-spin-button { -webkit-appearance: none; }
+  .eed-c:hover { border-color: var(--md-divider); background: #fff; }
+  .eed-c:focus { outline: 0; border-color: var(--md-primary); background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 14%, transparent); }
+  .eed-c::placeholder { color: var(--md-text3); }
+  .eed-c.vide { color: var(--md-text3); }
+  .eed-pc { position: relative; } .eed-pc .eed-c { padding-right: 20px; } .eed-pc::after { content: "%"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: .75rem; color: var(--md-text3); pointer-events: none; }
+  .eed-us { font-size: .72rem; color: var(--md-text2); text-align: center; white-space: nowrap; }
+  .eed-us b { font-weight: 500; color: var(--md-text); }
+  .eed-plus { width: 32px; height: 32px; border-radius: 6px; border: 0; background: none; color: var(--md-text2); cursor: pointer; display: grid; place-items: center; }
+  .eed-plus:hover, .eed-l.ouvert .eed-plus { background: #f0f2f5; color: var(--md-text); }
+  /* état d'enregistrement de la ligne */
+  .eed-l::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: transparent; transition: background-color .3s; }
+  .eed-l.enreg::before { background: #90caf9; } .eed-l.ok::before { background: var(--md-success); } .eed-l.err::before { background: var(--md-error); }
+  .eed-c.ko { border-color: var(--md-error) !important; box-shadow: 0 0 0 3px rgba(211,47,47,.12) !important; }
+  .eed-msg { grid-column: 3 / -1; font-size: .75rem; line-height: 1.4; padding: 0 8px 4px; }
+  .eed-msg.err { color: var(--md-error); } .eed-msg.rq { color: #8a4b00; }
+  .eed-msg:empty { display: none; }
+  /* volet d'une étape */
+  .eed-volet { grid-column: 3 / -1; display: none; gap: 10px; padding: 6px 8px 12px; }
+  .eed-l.ouvert .eed-volet { display: grid; grid-template-columns: 1fr 220px; }
+  .eed-volet label { display: grid; gap: 4px; font-size: .72rem; font-weight: 500; color: var(--md-text2); }
+  .eed-volet textarea { min-height: 64px; resize: vertical; height: auto; padding: 8px; border-color: var(--md-divider); background: #fff; }
+  .eed-volet select { height: 36px; border: 1px solid var(--md-divider); border-radius: 6px; padding: 0 8px; font: inherit; background: #fff; }
+  .eed-volet .eed-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; grid-column: 1 / -1; font-size: .75rem; color: var(--md-text2); }
+  .eed-volet .eed-actions span { margin-right: auto; }
+  /* ajout */
+  .eed-ajout { display: grid; grid-template-columns: 26px 34px minmax(160px, 1fr) 96px auto; gap: 6px; align-items: center; padding: 8px 12px 10px; border-top: 1px dashed var(--md-divider); background: #fcfcfd; }
+  .eed-ajout .eed-c { border-color: var(--md-divider); background: #fff; }
+  .eed-ajout .md-btn { height: 32px; }
+  @media (max-width: 860px) {
+    .eed-cols { display: none; }
+    .eed-l { grid-template-columns: 26px 30px 1fr 84px 34px; }
+    .eed-l .eed-d, .eed-l .eed-us { display: none; }
+    .eed-l.ouvert .eed-volet { grid-template-columns: 1fr; }
+    .eed-ajout { grid-template-columns: 1fr 84px auto; } .eed-ajout > :nth-child(-n+2) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .eed-l, .eed-c, .eed-l::before { transition: none; } }
+</style>
+<script>
+/* ← ajout : éditeur des étapes — tout s'enregistre champ par champ, sans formulaire ni rechargement */
+(function () {
+  var M = document.getElementById('exampleModal_etape'), liste = document.getElementById('eedListe'); if (!M || !liste) return;
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  var D = { natures: [], etapes: [], remarques: {} }, charge = false;
+  var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var norm = function (x) { return (x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  var dire = function (t, k) { if (window.mdNotifier) window.mdNotifier(t, k); };
+  function poster(url, donnees) {
+    var fd = new FormData(); Object.keys(donnees).forEach(function (k) { fd.append(k, donnees[k] == null ? '' : donnees[k]); });
+    return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Réponse inattendue du serveur (' + r.status + ').' }; }); })
+      .catch(function () { return { ok: false, message: 'Connexion perdue : rien n’a été enregistré.' }; });
+  }
+  function charger() {
+    return fetch('/etapes/editeur/donnees/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) { liste.innerHTML = '<p class="eed-vide">' + esc(j.message || 'Chargement impossible.') + '</p>'; return; }
+        D = j; charge = true;
+        var f = document.getElementById('eedFiltre'), v = f.value;
+        f.innerHTML = '<option value="">Toutes les natures</option>' + D.natures.map(function (n) { return '<option value="' + n.id + '">' + esc(n.intitule) + '</option>'; }).join('');
+        f.value = v; dessiner();
+      }).catch(function () { liste.innerHTML = '<p class="eed-vide">Chargement impossible. Vérifiez la connexion.</p>'; });
+  }
+  var champNum = function (e, c, ph) { return '<input class="eed-c num' + (e[c] == null ? ' vide' : '') + '" data-champ="' + c + '" inputmode="numeric" value="' + (e[c] == null ? '' : e[c]) + '" placeholder="' + ph + '" aria-label="' + ph + '">'; };
+  function ligne(e) {
+    var rq = (D.remarques[e.id] || []).join(' ');
+    var natOpts = D.natures.map(function (n) { return '<option value="' + n.id + '"' + (n.id === e.nature ? ' selected' : '') + '>' + esc(n.intitule) + '</option>'; }).join('');
+    return '<div class="eed-l" data-id="' + e.id + '" data-nature="' + e.nature + '">' +
+      '<button type="button" class="eed-poignee" draggable="true" aria-label="Déplacer (Alt + flèches)" title="Glisser pour changer l’ordre"><span class="ms">drag_indicator</span></button>' +
+      '<span class="eed-n">' + (e.numero_ordre == null ? '–' : e.numero_ordre) + '</span>' +
+      '<input class="eed-c" data-champ="intitule" value="' + esc(e.intitule) + '" aria-label="Intitulé">' +
+      '<span class="eed-pc">' + champNum(e, 'progression', 'Progression') + '</span>' +
+      '<span class="eed-d">' + champNum(e, 'duree_faible', '–') + '</span><span class="eed-d">' + champNum(e, 'duree_moyenne', '–') + '</span><span class="eed-d">' + champNum(e, 'duree_grande', '–') + '</span>' +
+      '<span class="eed-us">' + (e.utilisee ? 'dans <b>' + e.utilisee + '</b> op.' : 'non utilisée') + '</span>' +
+      '<button type="button" class="eed-plus" aria-expanded="false" aria-label="Plus d’options" title="Description, nature, supprimer"><span class="ms">more_horiz</span></button>' +
+      '<div class="eed-msg rq">' + esc(rq) + '</div>' +
+      '<div class="eed-volet"><label>Description<textarea class="eed-c" data-champ="description" placeholder="À quoi sert cette étape ?">' + esc(e.description) + '</textarea></label>' +
+      '<label>Nature<select data-champ="nature">' + natOpts + '</select></label>' +
+      '<div class="eed-actions"><span>' + (e.institution ? 'Créée par ' + esc(e.institution) : '') + '</span>' +
+      (e.utilisee ? '<span title="Une étape utilisée dans une opération ne se supprime pas">Utilisée : suppression impossible</span>'
+                  : '<button type="button" class="md-btn text error" data-supprimer style="color:var(--md-error)"><span class="ms">delete</span>Supprimer</button>') +
+      '</div></div></div>';
+  }
+  function etapesDe(nid) {
+    return D.etapes.filter(function (e) { return e.nature === nid; }).sort(function (a, b) { return (a.numero_ordre || 0) - (b.numero_ordre || 0) || a.id - b.id; });
+  }
+  function entete(n, es) {
+    var der = es.length ? es[es.length - 1].progression : null, duree = es.reduce(function (s, e) { return s + (e.duree_moyenne || 0); }, 0);
+    var sante = !es.length ? '' : der === 100 && !es.some(function (e) { return (D.remarques[e.id] || []).length; }) ? '<span class="eed-sante ok">Cohérente · 100 %</span>' : '<span class="eed-sante ko">À revoir</span>';
+    return '<header class="eed-nat-t"><h3>' + esc(n.intitule) + '</h3><small>' + es.length + ' étape' + (es.length > 1 ? 's' : '') + (duree ? ' · ' + duree + ' j en intensité moyenne' : '') + '</small>' + sante + '</header>';
+  }
+  function regle(es) {
+    var prev = 0;
+    return '<div class="eed-regle" aria-hidden="true">' + es.map(function (e) { var p = e.progression || 0, part = Math.max(p - prev, .5), b = p < prev; prev = Math.max(prev, p); return '<i class="' + (b ? 'baisse' : '') + '" style="flex:' + part + ' 1 0"></i>'; }).join('') + '</div>';
+  }
+  function dessiner() {
+    var q = norm(document.getElementById('eedQ').value.trim()), f = document.getElementById('eedFiltre').value;
+    var parNat = {}; D.etapes.forEach(function (e) { (parNat[e.nature] = parNat[e.nature] || []).push(e); });
+    var html = D.natures.filter(function (n) { return !f || String(n.id) === f; }).map(function (n) {
+      var es = (parNat[n.id] || []).slice().sort(function (a, b) { return (a.numero_ordre || 0) - (b.numero_ordre || 0) || a.id - b.id; });
+      var vis = es.filter(function (e) { return !q || norm(e.intitule + ' ' + n.intitule).indexOf(q) > -1; });
+      if (q && !vis.length && norm(n.intitule).indexOf(q) < 0) return '';
+      return '<article class="eed-nat" data-nature="' + n.id + '">' + entete(n, es) +
+        (es.length ? regle(es) + '<div class="eed-cols"><span></span><span></span><span>Intitulé</span><span>Progression</span><span>Faible</span><span>Moyenne</span><span>Grande</span><span>Usage</span><span></span></div>' : '') +
+        '<div class="eed-lignes">' + (q ? vis : es).map(ligne).join('') + '</div>' +
+        '<form class="eed-ajout" data-nature="' + n.id + '"><span></span><span class="eed-n" style="opacity:.5">+</span><input class="eed-c" name="intitule" placeholder="Nouvelle étape de « ' + esc(n.intitule) + ' »…" aria-label="Nouvelle étape"><span class="eed-pc"><input class="eed-c num" name="progression" inputmode="numeric" placeholder="" aria-label="Progression (%)"></span><button type="submit" class="md-btn outlined"><span class="ms">add</span>Ajouter</button></form></article>';
+    }).join('');
+    liste.innerHTML = html || '<p class="eed-vide">Aucune étape ne correspond.</p>';
+  }
+  function etat(l, k, message, champ) {
+    l.classList.remove('enreg', 'ok', 'err'); if (k) l.classList.add(k);
+    var m = l.querySelector('.eed-msg'); m.className = 'eed-msg ' + (k === 'err' ? 'err' : 'rq');
+    if (k === 'err') m.textContent = message; 
+    l.querySelectorAll('.eed-c.ko').forEach(function (c) { c.classList.remove('ko'); }); if (champ && k === 'err') champ.classList.add('ko');
+    if (k === 'ok') setTimeout(function () { l.classList.remove('ok'); }, 1400);
+  }
+  function majRemarques(rem, natures) {
+    (natures || []).forEach(function (nid) { D.etapes.forEach(function (e) { if (e.nature === nid) delete D.remarques[e.id]; }); });
+    Object.keys(rem || {}).forEach(function (k) { D.remarques[k] = rem[k]; });
+  }
+  function enregistrer(c) {
+    var l = c.closest('.eed-l'), id = +l.dataset.id, champ = c.dataset.champ, e = D.etapes.filter(function (x) { return x.id === id; })[0];
+    var v = c.value.trim(), avant = e[champ] == null ? '' : String(e[champ]);
+    if (v === avant) { etat(l, null); return; }
+    etat(l, 'enreg');
+    poster('/etapes/editeur/champ/' + id + '/', { champ: champ, valeur: v }).then(function (j) {
+      if (!j.ok) { etat(l, 'err', j.message, c); return; }
+      var i = D.etapes.indexOf(e); D.etapes[i] = j.etape;
+      majRemarques(j.remarques, j.natures_touchees || [j.etape.nature]);
+      if (champ === 'nature' || champ === 'numero_ordre') { dessiner(); dire('Étape déplacée.', 'success'); return; }
+      var garder = document.activeElement; var gSel = garder && garder.closest && garder.closest('.eed-l') === l ? garder.dataset.champ : null;
+      var nouveau = document.createElement('div'); nouveau.innerHTML = ligne(j.etape); var nl = nouveau.firstChild;
+      if (l.classList.contains('ouvert')) { nl.classList.add('ouvert'); nl.querySelector('.eed-plus').setAttribute('aria-expanded', 'true'); }
+      l.replaceWith(nl); etat(nl, 'ok');
+      if (gSel) { var g = nl.querySelector('[data-champ="' + gSel + '"]'); if (g) g.focus(); }
+      majEntete(j.etape.nature);
+    });
+  }
+  function majEntete(nid) {                       /* santé, règle et remarques de la nature, sans toucher aux champs */
+    var art = liste.querySelector('.eed-nat[data-nature="' + nid + '"]'), n = D.natures.filter(function (x) { return x.id === nid; })[0]; if (!art || !n) return;
+    var es = etapesDe(nid), t = document.createElement('div');
+    t.innerHTML = entete(n, es); art.querySelector('.eed-nat-t').replaceWith(t.firstChild);
+    var r = art.querySelector('.eed-regle'); if (r) { t.innerHTML = regle(es); r.replaceWith(t.firstChild); }
+    art.querySelectorAll('.eed-l').forEach(function (l) { if (!l.classList.contains('err')) l.querySelector('.eed-msg').textContent = (D.remarques[l.dataset.id] || []).join(' '); });
+  }
+  /* --- événements --- */
+  liste.addEventListener('keydown', function (ev) {
+    var c = ev.target.closest('.eed-l .eed-c'); 
+    if (c && ev.key === 'Enter' && c.tagName !== 'TEXTAREA') { ev.preventDefault(); c.blur(); return; }
+    if (c && ev.key === 'Escape') { ev.stopPropagation(); var l = c.closest('.eed-l'), e = D.etapes.filter(function (x) { return x.id === +l.dataset.id; })[0]; c.value = e[c.dataset.champ] == null ? '' : e[c.dataset.champ]; etat(l, null); l.querySelector('.eed-msg').textContent = (D.remarques[l.dataset.id] || []).join(' '); c.blur(); return; }
+    var p = ev.target.closest('.eed-poignee');
+    if (p && ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); var l2 = p.closest('.eed-l'), voisin = ev.key === 'ArrowUp' ? l2.previousElementSibling : l2.nextElementSibling;
+      if (voisin) { ev.key === 'ArrowUp' ? voisin.before(l2) : voisin.after(l2); p.focus(); envoyerOrdre(l2.parentNode); } }
+  });
+  liste.addEventListener('focusout', function (ev) { var c = ev.target.closest('.eed-l .eed-c'); if (c) enregistrer(c); });
+  liste.addEventListener('change', function (ev) { var s = ev.target.closest('.eed-l select[data-champ]'); if (s) enregistrer(s); });
+  liste.addEventListener('click', function (ev) {
+    var plus = ev.target.closest('.eed-plus');
+    if (plus) { var l = plus.closest('.eed-l'), o = !l.classList.contains('ouvert'); l.classList.toggle('ouvert', o); plus.setAttribute('aria-expanded', String(o)); if (o) l.querySelector('textarea').focus(); return; }
+    var sup = ev.target.closest('[data-supprimer]');
+    if (sup) {
+      var ls = sup.closest('.eed-l'), id = +ls.dataset.id;
+      if (!sup.dataset.confirme) { sup.dataset.confirme = '1'; sup.innerHTML = '<span class="ms">delete</span>Confirmer la suppression'; setTimeout(function () { if (sup.isConnected) { delete sup.dataset.confirme; sup.innerHTML = '<span class="ms">delete</span>Supprimer'; } }, 4000); return; }
+      poster('/etapes/editeur/supprimer/' + id + '/', {}).then(function (j) {
+        if (!j.ok) { etat(ls, 'err', j.message); return; }
+        D.etapes = D.etapes.filter(function (x) { return x.id !== id; }); majRemarques(j.remarques, [ls.dataset.nature ? +ls.dataset.nature : null]); dessiner();
+        if (j.copie) annuler(j.copie);
+      });
+    }
+  });
+  function annuler(copie) {                       /* snackbar avec « Annuler » : recrée l'étape à l'identique */
+    var sn = document.getElementById('mdSnack'); if (!sn) return;
+    dire('Étape « ' + copie.intitule + ' » supprimée.');
+    setTimeout(function () {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = 'ANNULER'; b.style.cssText = 'font-weight:500;color:#90caf9;padding:6px 8px';
+      b.addEventListener('click', function () {
+        b.remove(); sn.classList.remove('on');
+        poster('/etapes/editeur/ajouter/', { nature: copie.nature, intitule: copie.intitule, progression: copie.progression, numero_ordre: copie.numero_ordre,
+          duree_faible: copie.duree_faible, duree_moyenne: copie.duree_moyenne, duree_grande: copie.duree_grande, description: copie.description })
+          .then(function (j) { if (j.ok) { D.etapes.push(j.etape); majRemarques(j.remarques, [copie.nature]); dessiner(); dire('Étape rétablie.', 'success'); } else dire(j.message, 'error'); });
+      });
+      sn.insertBefore(b, sn.querySelector('button')); setTimeout(function () { b.remove(); }, 4500);
+    }, 30);
+  }
+  liste.addEventListener('submit', function (ev) {
+    var f = ev.target.closest('.eed-ajout'); if (!f) return; ev.preventDefault();
+    var it = f.intitule.value.trim(); if (!it) { f.intitule.focus(); return; }
+    var btn = f.querySelector('button'); btn.disabled = true;
+    poster('/etapes/editeur/ajouter/', { nature: f.dataset.nature, intitule: it, progression: f.progression.value }).then(function (j) {
+      btn.disabled = false;
+      if (!j.ok) { dire(j.message, 'error'); return; }
+      D.etapes.push(j.etape); majRemarques(j.remarques, [j.etape.nature]); dessiner();
+      var nf = liste.querySelector('.eed-ajout[data-nature="' + j.etape.nature + '"] [name=intitule]'); if (nf) nf.focus();   /* enchaîner les saisies */
+      dire('Étape ajoutée.', 'success');
+    });
+  });
+  /* glisser-déposer dans une même nature */
+  var glisse = null;
+  liste.addEventListener('dragstart', function (ev) { var p = ev.target.closest('.eed-poignee'); if (!p) return; glisse = p.closest('.eed-l'); glisse.classList.add('glisse'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', glisse.dataset.id); });
+  liste.addEventListener('dragover', function (ev) { var l = ev.target.closest('.eed-l'); if (!glisse || !l || l === glisse || l.parentNode !== glisse.parentNode) return; ev.preventDefault();
+    liste.querySelectorAll('.eed-l.cible').forEach(function (x) { x.classList.remove('cible'); }); l.classList.add('cible'); });
+  liste.addEventListener('drop', function (ev) { var l = ev.target.closest('.eed-l'); if (!glisse || !l || l.parentNode !== glisse.parentNode) return; ev.preventDefault();
+    var r = l.getBoundingClientRect(); (ev.clientY < r.top + r.height / 2 ? l.before(glisse) : l.after(glisse)); envoyerOrdre(glisse.parentNode); });
+  liste.addEventListener('dragend', function () { if (glisse) glisse.classList.remove('glisse'); liste.querySelectorAll('.eed-l.cible').forEach(function (x) { x.classList.remove('cible'); }); glisse = null; });
+  function envoyerOrdre(conteneur) {
+    var art = conteneur.closest('.eed-nat'), ids = [].map.call(conteneur.querySelectorAll('.eed-l'), function (x) { return x.dataset.id; });
+    if (document.getElementById('eedQ').value.trim()) { dire('Effacez la recherche pour réordonner.', 'error'); dessiner(); return; }
+    poster('/etapes/editeur/ordre/', { nature: art.dataset.nature, ids: ids.join(',') }).then(function (j) {
+      if (!j.ok) { dire(j.message, 'error'); charger(); return; }
+      D.etapes.forEach(function (e) { if (j.ordre[e.id] != null) e.numero_ordre = j.ordre[e.id]; });
+      majRemarques(j.remarques, [+art.dataset.nature]); dessiner(); dire('Ordre enregistré.', 'success');
+    });
+  }
+  /* recherche, filtre, bascule vers le formulaire classique */
+  document.getElementById('eedQ').addEventListener('input', dessiner);
+  document.getElementById('eedFiltre').addEventListener('change', dessiner);
+  document.getElementById('eedClassique').addEventListener('click', function () { M.classList.add('eed-classique'); });
+  var retour = document.createElement('button'); retour.type = 'button'; retour.className = 'md-btn text'; retour.innerHTML = '<span class="ms">auto_awesome</span>Revenir à l’éditeur';
+  retour.addEventListener('click', function () { M.classList.remove('eed-classique'); charger(); });
+  var cont = document.getElementById('etape-form-and-table-container'); if (cont) cont.prepend(retour);
+  /* une étape créée par le formulaire classique apparaît dans l'éditeur */
+  document.body.addEventListener('htmx:afterRequest', function (ev) { if (ev.detail && ev.detail.elt && ev.detail.elt.closest && ev.detail.elt.closest('#exampleModal_etape')) charge = false; });
+  M.addEventListener('shown.bs.modal', function () { if (!charge) charger(); });
+})();
+</script>
 <!-- ===================== Scripts et styles des fenêtres (d'origine) ===================== -->
 <script>
 // 1. LOGIQUE DE BASCULEMENT (TOGGLE)

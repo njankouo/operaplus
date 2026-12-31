@@ -12457,15 +12457,15 @@ def update_etape(request, id):
         numero_ordre = data.get('numero_ordre')
 
 
-        etape.intitule = intitule
-        etape.progression = progression
-        etape.duree_faible = duree_faible
-        etape.duree_moyenne = duree_moyenne
-        etape.duree_grande = duree_grande
+        entier = lambda v: int(v) if str(v or '').strip().lstrip('-').isdigit() else None   # ← corrigé : champ vide → None (plantait)
+        etape.intitule = intitule or etape.intitule
+        etape.progression = entier(progression) if entier(progression) is not None else etape.progression
+        etape.duree_faible = entier(duree_faible)
+        etape.duree_moyenne = entier(duree_moyenne)
+        etape.duree_grande = entier(duree_grande)
         etape.description = description
-        etape.numero_ordre = numero_ordre
-        if nature_id is None:
-          
+        etape.numero_ordre = entier(numero_ordre) if entier(numero_ordre) is not None else etape.numero_ordre
+        if nature_id:                                   # ← corrigé : « if nature_id is None » ne changeait jamais la nature
             etape.nature = get_object_or_404(NatureOperation, id=nature_id)
 
         etape.save()
@@ -14446,12 +14446,12 @@ def save_operation(request):
             periode_ok_id=mois,
             parent_id=request.POST.get('operation_id') or None,
             ponderation=new_ponderation,
-            nombre_jour=request.POST.get('nombre_jour', 0),
+            nombre_jour=_entier_post(request.POST.get('nombre_jour'), 0),          # ← corrigé : champ vide → 0
             montant_total_source_financement=total_financement,
             personnel=r_perso,
             accountable=r_accountable,
             m_institution=actual_institution,
-            frequence=request.POST.get('frequence', '').strip()
+            frequence=frequence_en_jours(request.POST)                            # ← corrigé : vide → rythme choisi, sinon rien
         )
 
         # Enregistrement multiple pour Informed
@@ -16530,8 +16530,16 @@ def define_etape(request, id):
     template = "etape_nature.html"
     context = basis(request)
     actual_institution = context.get('actual_institution')
+    if actual_institution is None:
+        return redirect('/no_institution/')
+    tache_etapes = Tache.objects.filter(id=int(id)).first()
+    # ← ajout : tâche introuvable ou d'une autre institution → retour au raccourci de planification (fail-closed)
+    if tache_etapes is None or (not request.user.is_superuser and not InsitutionEntities.objects.filter(
+            m_institution=actual_institution, m_entity_type_id=tache_etapes.m_type_entity_id).exists()):
+        dj_messages.error(request, "Cette tâche est introuvable dans votre institution.")
+        return redirect('/planifier/')
     context={
-    'tache':Tache.objects.get(id=int(id)),
+    'tache':tache_etapes,
     'actual_institution':actual_institution,
     'personnels':Personnel.objects.filter(actual_institution = actual_institution),
     'source_financement':SourceFinancement.objects.filter(institution=actual_institution),
@@ -19609,6 +19617,26 @@ def _note_chaine(eo):
     return f" Elle comptera dans l'avancement quand {quoi}."
 
 
+def _entier_post(valeur, defaut=None):
+    """« 12 » → 12 ; vide ou illisible → defaut (un IntegerField n'accepte pas « »)."""
+    try:
+        return int(float(str(valeur).replace(',', '.').strip()))
+    except (TypeError, ValueError):
+        return defaut
+
+
+JOURS_PAR_RYTHME = {'hebdomadaire': 7, 'quinzaine': 14, 'mensuelle': 30, 'trimestrielle': 91, 'semestrielle': 182}
+
+
+def frequence_en_jours(post):
+    """Operation.frequence (jours) depuis le formulaire : le nombre saisi (option « Autre »), sinon l'équivalent
+    du rythme choisi (chaque mois ≈ 30 j…), sinon None. Jamais une chaîne vide."""
+    n = _entier_post(post.get('frequence'))
+    if n is not None and n > 0:
+        return n
+    return JOURS_PAR_RYTHME.get((post.get('frequence_type') or '').strip())
+
+
 def etapes_a_valider_de(personnel):
     """Étapes déclarées réalisées qui attendent CETTE personne comme accountable, toutes institutions confondues."""
     if personnel is None:
@@ -19720,7 +19748,9 @@ def EditPlanification(request):
     date_debut_str = request.POST.get('date_debut')
     date_echeance_str = request.POST.get('date_echeance')
     # « frequence_type » (hebdomadaire, mensuelle…) si le formulaire le propose, sinon le nombre de jours
-    frequence_str = (request.POST.get('frequence_type') or request.POST.get('frequence', '')).strip()
+    _type = request.POST.get('frequence_type') or ''
+    _type = '' if _type == 'autre' else _type                     # ← ajout : « Autre » = le nombre de jours saisi
+    frequence_str = (_type or request.POST.get('frequence', '')).strip()
     responsable_id = request.POST.get('responsable')
 
     if not all([operation_id, date_debut_str, date_echeance_str]):
