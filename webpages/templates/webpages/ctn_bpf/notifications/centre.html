@@ -1,0 +1,171 @@
+{%extends '../index.html'%}
+{%block main%}
+<style>
+  .nc{--ink:#0b1220;--mut:#667085;--line:#e4e8ee;--bg:#f6f7f9;--acc:var(--nav-bg-color,#123A37);
+      --info:#4F7BE8;--attention:var(--sbx-warn,#E48B0C);--critique:var(--sbx-danger,#E35A33);
+      color:var(--ink);padding:24px clamp(14px,3vw,32px) 60px;max-width:980px;margin:0 auto}
+  .nc *{box-sizing:border-box}
+  .nc-head{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+  .nc-head h1{margin:0;font-size:clamp(22px,2.4vw,28px);font-weight:800;letter-spacing:-.02em}
+  .nc-head p{margin:6px 0 0;color:var(--mut);font-size:13.5px}
+  .nc-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .nc-btn{height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:12.5px;font-weight:700;color:#344054;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:7px}
+  .nc-btn:hover{border-color:var(--acc)} .nc-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  .nc-onglets{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  .nc-onglets button{border:0;background:none;font:inherit;font-size:13.5px;font-weight:700;color:var(--mut);padding:10px 12px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+  .nc-onglets button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+  .nc-filtres{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+  .nc-filtres a{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:600;color:#344054;text-decoration:none}
+  .nc-filtres a b{font-variant-numeric:tabular-nums}
+  .nc-filtres a.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .nc-filtres a.crit b{color:var(--critique)} .nc-filtres a.crit.on b{color:#fff}
+  .nc-jour{font-size:12px;font-weight:800;color:var(--mut);margin:18px 0 8px}
+  .nc-liste{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .nc-it{display:grid;grid-template-columns:4px minmax(0,1fr) auto;border-top:1px solid var(--line)}
+  .nc-it:first-child{border-top:0}
+  .nc-it > i{background:currentColor;opacity:.9}
+  .nc-it.lue > i{opacity:.25}
+  .nc-it a.corps{display:block;padding:13px 16px;text-decoration:none;color:inherit;min-width:0}
+  .nc-it a.corps:hover{background:#fafbfc} .nc-it a.corps:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+  .nc-it b{display:flex;align-items:center;gap:8px;font-size:13.5px;line-height:1.35}
+  .nc-it:not(.lue) b::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--acc);flex-shrink:0}
+  .nc-it.lue b{font-weight:600;color:#344054}
+  .nc-it p{margin:4px 0 0;font-size:12.5px;color:#475467;line-height:1.5}
+  .nc-it small{display:block;margin-top:6px;font-size:11.5px;color:#98a2b3}
+  .nc-it .act{display:flex;align-items:center;gap:2px;padding:0 10px}
+  .nc-it .act button{width:30px;height:30px;border-radius:8px;border:0;background:none;color:#98a2b3;cursor:pointer}
+  .nc-it .act button:hover{background:var(--bg);color:var(--ink)} .nc-it .act button:focus-visible{outline:2px solid var(--acc)}
+  .g-info{color:var(--info)} .g-attention{color:var(--attention)} .g-critique{color:var(--critique)}
+  .nc-vide{text-align:center;padding:48px 20px;border:1px dashed #d0d5dd;border-radius:16px;color:var(--mut);background:#fff}
+  .nc-vide b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+  .nc-pages{display:flex;justify-content:center;gap:6px;margin-top:16px}
+  .nc-prefs{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .nc-prefs table{width:100%;border-collapse:collapse;font-size:13px}
+  .nc-prefs th{text-align:left;font-size:11.5px;color:var(--mut);font-weight:700;padding:10px 16px;background:var(--bg)}
+  .nc-prefs td{padding:10px 16px;border-top:1px solid var(--line)}
+  .nc-prefs tr.fam td{background:#fcfcfd;font-size:12px;font-weight:800;color:var(--mut);padding:8px 16px}
+  .nc-prefs select{height:32px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;padding:0 8px;background:#fff}
+  .nc-sw{position:relative;display:inline-block;width:38px;height:22px}
+  .nc-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .nc-sw span{position:absolute;inset:0;border-radius:99px;background:#d0d5dd;pointer-events:none;transition:background .15s}
+  .nc-sw span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+  .nc-sw input:checked + span{background:var(--acc)} .nc-sw input:checked + span::after{transform:translateX(16px)}
+  .nc-sw input:focus-visible + span{outline:2px solid var(--acc);outline-offset:2px}
+  .nc-note{font-size:12.5px;color:var(--mut);margin:0 0 12px}
+  .nc-ok{color:#067647;font-size:12px}
+  @media (max-width:640px){.nc-prefs th:nth-child(2),.nc-prefs td:nth-child(2){width:60px}}
+</style>
+
+<div class="nc" id="ncRoot">
+  {% csrf_token %}
+  <div class="nc-head">
+    <div>
+      <h1>Notifications</h1>
+      <p>{% if compteurs.non_lues %}{{ compteurs.non_lues }} non lue{{ compteurs.non_lues|pluralize }}{% if compteurs.critiques %}, dont {{ compteurs.critiques }} critique{{ compteurs.critiques|pluralize }}{% endif %}.{% else %}Vous êtes à jour.{% endif %}</p>
+    </div>
+    <div class="nc-actions">
+      {% if compteurs.non_lues %}<button type="button" class="nc-btn" id="ncToutLire"><i class="fa-solid fa-check-double"></i>Tout marquer comme lu</button>{% endif %}
+      {% if peut_regler %}<a class="nc-btn" href="/notifications/reglages/"><i class="fa-solid fa-sliders"></i>Réglages de l'institution</a>{% endif %}
+    </div>
+  </div>
+
+  {% if not installe %}
+  <div class="nc-vide"><b>Les notifications ne sont pas encore activées</b>L'administrateur doit faire la migration des modèles de notification.</div>
+  {% else %}
+  <div class="nc-onglets" role="tablist">
+    <button type="button" role="tab" aria-selected="true" aria-controls="ncTabListe" id="ncOngListe">Reçues</button>
+    <button type="button" role="tab" aria-selected="false" aria-controls="ncTabPrefs" id="ncOngPrefs">Mes préférences</button>
+  </div>
+
+  <section id="ncTabListe" role="tabpanel" aria-labelledby="ncOngListe">
+    <nav class="nc-filtres" aria-label="Filtrer">
+      <a href="?filtre=toutes" class="{% if filtre == 'toutes' %}on{% endif %}">Toutes <b>{{ compteurs.toutes }}</b></a>
+      <a href="?filtre=non_lues" class="{% if filtre == 'non_lues' %}on{% endif %}">Non lues <b>{{ compteurs.non_lues }}</b></a>
+      <a href="?filtre=critiques" class="crit{% if filtre == 'critiques' %} on{% endif %}">Critiques <b>{{ compteurs.critiques }}</b></a>
+      {% for cle, nom, d in familles %}<a href="?filtre={{ cle }}" class="{% if filtre == cle %}on{% endif %}">{{ nom }}</a>{% endfor %}
+    </nav>
+
+    {% for g in groupes %}
+      <div class="nc-jour">{{ g.libelle }}</div>
+      <div class="nc-liste">
+        {% for n in g.items %}
+        <div class="nc-it g-{{ n.gravite }}{% if n.lue %} lue{% endif %}" data-id="{{ n.id }}">
+          <i></i>
+          <a class="corps" href="{{ n.lien }}">
+            <b><span style="color:var(--ink)">{{ n.titre }}</span></b>
+            {% if n.message %}<p>{{ n.message }}</p>{% endif %}
+            <small>{{ n.quand }}{% if n.institution %} · {{ n.institution }}{% endif %}</small>
+          </a>
+          <div class="act">
+            <button type="button" data-action="{% if n.lue %}non_lue{% else %}lue{% endif %}" title="{% if n.lue %}Marquer comme non lue{% else %}Marquer comme lue{% endif %}" aria-label="{% if n.lue %}Marquer comme non lue{% else %}Marquer comme lue{% endif %}"><i class="fa-solid {% if n.lue %}fa-envelope{% else %}fa-envelope-open{% endif %}"></i></button>
+            <button type="button" data-action="archiver" title="Retirer de la liste" aria-label="Retirer de la liste"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% empty %}
+      <div class="nc-vide"><b>{% if filtre == 'toutes' %}Aucune notification pour l'instant{% else %}Rien dans ce filtre{% endif %}</b>Les échéances, les validations et les jalons de vos opérations apparaîtront ici.</div>
+    {% endfor %}
+
+    {% if page.paginator.num_pages > 1 %}
+    <div class="nc-pages">
+      {% if page.has_previous %}<a class="nc-btn" href="?filtre={{ filtre }}&page={{ page.previous_page_number }}">Précédentes</a>{% endif %}
+      <span class="nc-btn" style="border:0">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="nc-btn" href="?filtre={{ filtre }}&page={{ page.next_page_number }}">Suivantes</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section id="ncTabPrefs" role="tabpanel" aria-labelledby="ncOngPrefs" hidden>
+    <p class="nc-note">Ces choix ne valent que pour vous. Une notification critique reste toujours visible dans la cloche. <span id="ncPrefMsg" class="nc-ok" aria-live="polite"></span></p>
+    <div class="nc-prefs">
+      <table>
+        <thead><tr><th>Notification</th><th>Cloche</th><th>E-mail</th></tr></thead>
+        <tbody>
+          {% for cle, nom, d in familles %}
+            {% if cle != 'syntheses' %}<tr class="fam"><td colspan="3">{{ nom }}</td></tr>{% endif %}
+            {% for e in evenements_prefs %}{% if e.famille == cle %}
+            <tr data-ev="{{ e.cle }}">
+              <td>{{ e.libelle }}</td>
+              <td><label class="nc-sw"><input type="checkbox" name="app" {% if e.app %}checked{% endif %} aria-label="Cloche : {{ e.libelle }}"><span></span></label></td>
+              <td><select name="email" aria-label="E-mail : {{ e.libelle }}">{% for m, lib in modes_email %}<option value="{{ m }}"{% if e.email == m %} selected{% endif %}>{{ lib }}</option>{% endfor %}</select></td>
+            </tr>
+            {% endif %}{% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  const root = document.getElementById('ncRoot'); if (!root) return;
+  const csrf = (root.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
+  const poster = (url, data) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(data) }).then(r => r.json()).catch(() => ({}));
+  const tabs = [['ncOngListe', 'ncTabListe'], ['ncOngPrefs', 'ncTabPrefs']];
+  tabs.forEach(([b, p]) => { const bt = document.getElementById(b); if (!bt) return; bt.addEventListener('click', () => {
+    tabs.forEach(([b2, p2]) => { document.getElementById(b2).setAttribute('aria-selected', b2 === b); document.getElementById(p2).hidden = p2 !== p; });
+  }); });
+  if (location.hash === '#preferences') { const b = document.getElementById('ncOngPrefs'); if (b) b.click(); }
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('.nc-it .act button'); if (!b) return;
+    const it = b.closest('.nc-it'), action = b.dataset.action;
+    const j = await poster('/notifications/marquer/', { ids: [it.dataset.id], action });
+    if (!j.ok) return;
+    if (action === 'archiver') it.remove();
+    else location.reload();
+    if (window.ntCloche) window.ntCloche.rafraichir();
+  });
+  const tout = document.getElementById('ncToutLire');
+  if (tout) tout.addEventListener('click', async () => { const j = await poster('/notifications/marquer/', { tout: 1, action: 'lue' }); if (j.ok) location.reload(); });
+  root.querySelectorAll('.nc-prefs tr[data-ev]').forEach(tr => tr.addEventListener('change', async e => {
+    const d = { evenement: tr.dataset.ev }; d[e.target.name] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    const j = await poster('/notifications/preferences/', d);
+    const m = document.getElementById('ncPrefMsg'); m.textContent = j.ok ? 'Enregistré.' : 'Enregistrement impossible.';
+    setTimeout(() => (m.textContent = ''), 2200);
+  }));
+})();
+</script>
+{%endblock%}

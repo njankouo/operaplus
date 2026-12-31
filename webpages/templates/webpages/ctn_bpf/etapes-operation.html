@@ -1,0 +1,269 @@
+{% extends './index.html' %}
+{% block main %}
+{% comment %}
+  ÉTAPES D'UNE OPÉRATION — table EtapeOperation.
+  Le parcours se lit de haut en bas : chaque étape est une station, marquée par le % cumulé qu'elle doit atteindre.
+  Le responsable démarre / déclare réalisée ; l'approbateur valide / rejette (motif) / rouvre. Tout est journalisé.
+  Contexte : operation, etape (liste d'EtapeOperation avec peut_r, peut_a, etat_affiche), courante, nb_validees,
+             avancement_etapes, aujourd_hui.
+{% endcomment %}
+<style>
+  .eo { --dom: var(--nav-bg-color, #123A37); --acc: var(--primary-color, #E48B0C); --ok: var(--sbx-ok, #2A8A7D);
+        --warn: var(--sbx-warn, #E48B0C); --danger: var(--sbx-danger, #E35A33); --bleu: #4F7BE8;
+        --encre: #0b1220; --gris: #5b6474; --trait: #e3e7ed; --fond: #f5f7f9;
+        max-width: 960px; margin: 0 auto; padding: 28px 18px 64px; color: var(--encre); font-variant-numeric: tabular-nums; }
+  .eo *, .eo *::before { box-sizing: border-box; }
+  .eo a { color: inherit; }
+  .eo-fil { font-size: 13px; color: var(--gris); display: flex; gap: 6px; flex-wrap: wrap; }
+  .eo-fil a { text-decoration: none; } .eo-fil a:hover { color: var(--dom); text-decoration: underline; }
+  .eo-tete { display: grid; grid-template-columns: 1fr auto; gap: 8px 28px; align-items: end; margin: 10px 0 22px; }
+  .eo-tete h1 { font-size: clamp(22px, 3.2vw, 30px); line-height: 1.15; font-weight: 800; margin: 0; letter-spacing: -.01em; }
+  .eo-tete p { margin: 6px 0 0; color: var(--gris); font-size: 14px; }
+  .eo-score { text-align: right; }
+  .eo-score b { display: block; font-size: 44px; line-height: 1; font-weight: 800; color: var(--dom); }
+  .eo-score span { font-size: 12.5px; color: var(--gris); }
+
+  /* règle 0 → 100 % : chaque tronçon = la part de l'étape */
+  .eo-regle { position: relative; margin: 0 0 8px; }
+  .eo-regle ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 3px; height: 14px; }
+  .eo-regle li { --c: #dfe4ea; background: var(--c); border-radius: 3px; min-width: 8px; }
+  .eo-regle li:first-child { border-radius: 99px 3px 3px 99px; } .eo-regle li:last-child { border-radius: 3px 99px 99px 3px; }
+  .eo-regle li.is-valide { --c: var(--ok); } .eo-regle li.is-retard { --c: var(--danger); } .eo-regle li.is-rejete { --c: var(--warn); }
+  .eo-regle li.is-en_attente { background: repeating-linear-gradient(135deg, var(--bleu) 0 4px, color-mix(in srgb, var(--bleu) 40%, #fff) 4px 8px); }
+  .eo-regle li.ici { box-shadow: inset 0 0 0 2px var(--dom); background: color-mix(in srgb, var(--dom) 14%, #fff); }
+  .eo-regle li.ici.is-rejete { box-shadow: inset 0 0 0 2px var(--warn); background: color-mix(in srgb, var(--warn) 18%, #fff); }
+  .eo-regle li.ici.is-retard { box-shadow: inset 0 0 0 2px var(--danger); background: color-mix(in srgb, var(--danger) 16%, #fff); }
+  .eo-graduation { display: flex; justify-content: space-between; font-size: 11px; color: var(--gris); }
+  .eo-legende { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0 30px; font-size: 12.5px; color: var(--gris); }
+  .eo-legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  /* le parcours */
+  .eo-parcours { list-style: none; margin: 0; padding: 0; }
+  .eo-st { --e: var(--trait); display: grid; grid-template-columns: 84px 1fr; position: relative; scroll-margin-top: 90px; }
+  .eo-st.is-valide { --e: var(--ok); } .eo-st.is-retard { --e: var(--danger); } .eo-st.is-rejete { --e: var(--warn); }
+  .eo-st.is-en_attente { --e: var(--bleu); } .eo-st.is-a_soumettre { --e: var(--bleu); } .eo-st.ici.is-avenir { --e: var(--dom); }
+  .eo-borne { position: relative; text-align: right; padding: 18px 18px 0 0; }
+  .eo-borne::after { content: ''; position: absolute; right: -1px; top: 0; bottom: 0; width: 2px; background: var(--trait); }
+  .eo-st:first-child .eo-borne::after { top: 26px; } .eo-st:last-child .eo-borne::after { bottom: calc(100% - 26px); }
+  .eo-borne b { display: block; white-space: nowrap; font-size: 21px; font-weight: 800; line-height: 1; }
+  .eo-borne small { font-size: 11px; color: var(--gris); }
+  .eo-borne .eo-pt { position: absolute; right: -8px; top: 18px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+                     box-shadow: inset 0 0 0 3px var(--e); z-index: 1; display: grid; place-items: center; color: #fff; font-size: 8px; }
+  .eo-st.is-valide .eo-pt { background: var(--ok); }
+  .eo-carte { margin: 6px 0 14px 22px; border: 1px solid var(--trait); border-radius: 14px; background: #fff; padding: 16px 18px 14px;
+              border-left: 4px solid var(--e); }
+  .eo-st.ici .eo-carte { box-shadow: 0 16px 30px -22px color-mix(in srgb, var(--e) 80%, transparent); }
+  .eo-carte:target, .eo-st:target .eo-carte { outline: 3px solid color-mix(in srgb, var(--e) 35%, transparent); outline-offset: 2px; }
+  .eo-l1 { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+  .eo-l1 h2 { margin: 0; font-size: 16.5px; font-weight: 700; }
+  .eo-l1 h2 span { color: var(--gris); font-weight: 600; margin-right: 6px; }
+  .eo-etat { font-size: 12.5px; font-weight: 700; color: var(--e); white-space: nowrap; }
+  .eo-st.is-avenir:not(.ici) .eo-etat { color: var(--gris); }
+  .eo-faits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 12px 0 0; font-size: 13px; }
+  .eo-faits dt { color: var(--gris); font-size: 11.5px; } .eo-faits dd { margin: 1px 0 0; font-weight: 600; }
+  .eo-faits dd em { font-style: normal; color: var(--danger); font-weight: 700; }
+  .eo-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--fond); font-size: 13.5px; line-height: 1.5; }
+  .eo-note.rejet { background: color-mix(in srgb, var(--warn) 12%, #fff); }
+  .eo-note b { display: block; font-size: 11.5px; color: var(--gris); margin-bottom: 2px; }
+
+  .eo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .eo-btn { font: inherit; font-size: 13px; font-weight: 700; border-radius: 10px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--trait);
+            background: #fff; color: var(--encre); }
+  .eo-btn:hover { border-color: var(--dom); }
+  .eo-btn.plein { background: var(--dom); border-color: var(--dom); color: #fff; }
+  .eo-btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .eo-btn.non { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, #fff); }
+  .eo-btn:focus-visible, .eo-form textarea:focus-visible, .eo-form input:focus-visible, .eo-journal summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--acc) 60%, transparent); outline-offset: 2px; }
+  .eo-btn[disabled] { opacity: .55; cursor: wait; }
+  .eo-form { margin-top: 12px; padding: 14px; border-radius: 12px; background: var(--fond); display: grid; gap: 10px; }
+  .eo-form[hidden] { display: none !important; }
+  .eo-form label { font-size: 12.5px; font-weight: 600; display: grid; gap: 4px; }
+  .eo-form textarea, .eo-form input[type=date], .eo-form input[type=file] { font: inherit; font-size: 13.5px; border: 1px solid var(--trait); border-radius: 9px; padding: 8px 10px; background: #fff; width: 100%; }
+  .eo-form .eo-ligne { display: grid; grid-template-columns: 180px 1fr; gap: 10px; }
+  .eo-attente { align-self: center; font-size: 12.5px; color: var(--gris); font-style: italic; }
+  .eo-msg { font-size: 13px; margin: 8px 0 0; min-height: 1em; } .eo-msg.err { color: var(--danger); }
+
+  .eo-journal { margin-top: 12px; font-size: 12.5px; }
+  .eo-journal summary { cursor: pointer; color: var(--gris); font-weight: 600; width: max-content; }
+  .eo-journal ol { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--trait); display: grid; gap: 6px; }
+  .eo-journal li span { color: var(--gris); }
+  .eo-vide { text-align: center; padding: 48px 20px; border: 1px dashed var(--trait); border-radius: 16px; color: var(--gris); }
+  .eo-vide b { display: block; color: var(--encre); font-size: 16px; margin-bottom: 4px; }
+
+  @media (max-width: 640px) {
+    .eo-tete { grid-template-columns: 1fr; } .eo-score { text-align: left; }
+    .eo-st { grid-template-columns: 58px 1fr; } .eo-borne { padding-right: 14px; } .eo-borne b { font-size: 16px; }
+    .eo-carte { margin-left: 16px; padding: 14px; } .eo-form .eo-ligne { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .eo-carte:target { transition: outline-color .4s; } }
+</style>
+
+<div class="eo" id="eoPage" data-url="{% url 'action-etape-operation' 0 %}">
+  <div hidden id="eoJeton">{% csrf_token %}</div>
+
+  <nav class="eo-fil" aria-label="Fil d'Ariane">
+    <a href="{% url 'detail_gantt' operation.id %}">Opération</a><span aria-hidden="true">/</span><span>Étapes</span>
+  </nav>
+
+  <header class="eo-tete">
+    <div>
+      <h1>{{ operation.nom }}</h1>
+      <p>
+        {% if etape %}{{ nb_validees }} étape{{ nb_validees|pluralize }} validée{{ nb_validees|pluralize }} sur {{ etape|length }}{% if courante %}. En cours : « {{ courante.intitule }} », fin prévue le {{ courante.date_fin_prevue|date:"j F Y" }}{% endif %}.{% else %}Aucune étape planifiée.{% endif %}
+        {% if nom_responsable %}Responsable : {{ nom_responsable }}.{% endif %}
+        {% if nom_approbateur %}Approbateur : {{ nom_approbateur }}.{% endif %}
+      </p>
+    </div>
+    {% if etape %}
+    <div class="eo-score"><b>{{ avancement_etapes|floatformat:"-1" }} %</b><span>atteint par les étapes validées</span></div>
+    {% endif %}
+  </header>
+
+  {% if etape %}
+  <div class="eo-regle" role="img" aria-label="{{ nb_validees }} étapes validées sur {{ etape|length }}, {{ avancement_etapes|floatformat:'-1' }} % atteint">
+    <ol>
+      {% for e in etape %}<li class="is-{{ e.etat_affiche }}{% if e == courante %} ici{% endif %}" style="flex: {{ e.part|stringformat:'.2f' }} 1 0" title="{{ e.ordre }}. {{ e.intitule }} : jusqu'à {{ e.progression_prevue|floatformat:'-1' }} %"></li>{% endfor %}
+    </ol>
+  </div>
+  <div class="eo-graduation" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+  <div class="eo-legende" aria-hidden="true">
+    <span><i style="background:var(--ok)"></i>Validée</span>
+    <span><i style="background:repeating-linear-gradient(135deg,var(--bleu) 0 3px,#c5d3f7 3px 6px)"></i>À valider</span>
+    <span><i style="background:var(--danger)"></i>En retard</span>
+    <span><i style="background:var(--warn)"></i>À reprendre</span>
+    <span><i style="background:#dfe4ea"></i>À venir</span>
+  </div>
+
+  <ol class="eo-parcours">
+    {% for e in etape %}
+    <li class="eo-st is-{{ e.etat_affiche }}{% if e == courante %} ici{% endif %}" id="etape-{{ e.id }}" data-etape="{{ e.id }}">
+      <div class="eo-borne">
+        <b>{{ e.progression_prevue|floatformat:"-1" }} %</b><small>visé</small>
+        <span class="eo-pt" aria-hidden="true">{% if e.statut == 'validee' %}<i class="fa-solid fa-check"></i>{% endif %}</span>
+      </div>
+      <article class="eo-carte" aria-labelledby="eoT{{ e.id }}">
+        <div class="eo-l1">
+          <h2 id="eoT{{ e.id }}"><span>{{ e.ordre }}.</span>{{ e.intitule }}</h2>
+          <span class="eo-etat">
+            {% if e.etat_affiche == 'retard' %}En retard de {{ e.jours_de_retard }} j
+            {% elif e.etat_affiche == 'a_soumettre' %}Se termine aujourd'hui
+            {% elif e.etat_affiche == 'avenir' %}{% if e.statut == 'en_cours' %}En cours{% else %}À faire{% endif %}
+            {% else %}{{ e.get_statut_display }}{% endif %}
+          </span>
+        </div>
+
+        <dl class="eo-faits">
+          <div><dt>Prévu</dt><dd>{% if e.date_debut_prevue %}{{ e.date_debut_prevue|date:"d/m/Y" }} → {% endif %}{{ e.date_fin_prevue|date:"d/m/Y" }}{% if e.duree_prevue %} ({{ e.duree_prevue }} j){% endif %}</dd></div>
+          <div><dt>Réalisé</dt><dd>{% if e.date_fin_reelle %}le {{ e.date_fin_reelle|date:"d/m/Y" }}{% if e.jours_de_retard %} <em>+{{ e.jours_de_retard }} j</em>{% endif %}{% elif e.date_debut_reelle %}démarrée le {{ e.date_debut_reelle|date:"d/m/Y" }}{% else %}—{% endif %}</dd></div>
+          <div><dt>Responsable</dt><dd>{{ e.nom_responsable|default:"—" }}</dd></div>
+          <div><dt>Accountable</dt><dd>{{ e.nom_accountable|default:"—" }}</dd></div>
+          {% if e.valide_par %}<div><dt>{% if e.statut == 'rejetee' %}Rejetée par{% else %}Validée par{% endif %}</dt><dd>{{ e.nom_decideur|default:"—" }}, le {{ e.valide_le|date:"d/m/Y" }}</dd></div>{% endif %}
+        </dl>
+
+        {% if e.statut == 'rejetee' and e.motif_rejet %}<p class="eo-note rejet"><b>Motif du rejet</b>{{ e.motif_rejet }}</p>{% endif %}
+        {% if e.commentaire %}<p class="eo-note"><b>Compte rendu du responsable</b>{{ e.commentaire|linebreaksbr }}</p>{% endif %}
+        {% if e.justificatif %}<p class="eo-note"><b>Justificatif</b><a href="{{ e.justificatif.url }}" target="_blank" rel="noopener">Ouvrir le document</a></p>{% endif %}
+
+        {% if e.peut_r or e.peut_a %}
+        <div class="eo-actions">
+          {% if e.peut_r and e == courante and e.statut == 'a_faire' %}<button type="button" class="eo-btn" data-action="demarrer">Démarrer</button>{% endif %}
+          {% if e.peut_r and e == courante %}<button type="button" class="eo-btn plein" data-ouvrir="realiser">Déclarer réalisée</button>{% endif %}
+          {# l'accountable valide dès la déclaration du responsable (sans attendre la date de fin) ; il peut invalider à tout moment #}
+          {% if e.peut_a and e.statut == 'realisee' %}<button type="button" class="eo-btn ok" data-ouvrir="valider">Valider l'étape</button>{% endif %}
+          {% if e.peut_a and e.statut != 'realisee' and e.statut != 'validee' %}<span class="eo-attente">En attente de la déclaration du responsable</span>{% endif %}
+          {% if e.peut_a and e.statut == 'realisee' %}<button type="button" class="eo-btn non" data-ouvrir="rejeter">Rejeter</button>{% endif %}
+          {% if e.peut_a and e.statut == 'validee' %}<button type="button" class="eo-btn non" data-ouvrir="rejeter">Invalider</button>{% endif %}
+          <button type="button" class="eo-btn" data-ouvrir="commenter">Commenter</button>
+        </div>
+
+        <form class="eo-form" data-form="realiser" hidden enctype="multipart/form-data">
+          <div class="eo-ligne">
+            <label>Date de réalisation<input type="date" name="date_fin_reelle" value="{{ aujourd_hui|date:'Y-m-d' }}" max="{{ aujourd_hui|date:'Y-m-d' }}"></label>
+            <label>Ce qui a été fait<textarea name="commentaire" rows="2" placeholder="Ex. : bons de commande signés, 3 devis reçus"></textarea></label>
+          </div>
+          <label>Justificatif (facultatif)<input type="file" name="justificatif"></label>
+          <div><button type="submit" class="eo-btn plein" data-action="realiser">Envoyer à l'approbateur</button></div>
+        </form>
+        <form class="eo-form" data-form="valider" hidden>
+          <label>Votre commentaire (facultatif, transmis au responsable)<textarea name="commentaire" rows="2" placeholder="Ce que vous avez constaté…"></textarea></label>
+          <div><button type="submit" class="eo-btn ok" data-action="valider">Confirmer la validation</button></div>
+        </form>
+        <form class="eo-form" data-form="rejeter" hidden>
+          <label>{% if e.statut == 'validee' %}Motif de l'invalidation{% else %}Motif du rejet{% endif %} (le responsable le recevra)<textarea name="motif" rows="2" required placeholder="Ex. : il manque la facture du fournisseur"></textarea></label>
+          <div><button type="submit" class="eo-btn non" data-action="rejeter">{% if e.statut == 'validee' %}Invalider l'étape{% else %}Rejeter l'étape{% endif %}</button></div>
+        </form>
+        <form class="eo-form" data-form="rouvrir" hidden>
+          <label>Pourquoi rouvrir ?<textarea name="commentaire" rows="2"></textarea></label>
+          <div><button type="submit" class="eo-btn" data-action="rouvrir">Rouvrir l'étape</button></div>
+        </form>
+        <form class="eo-form" data-form="commenter" hidden>
+          <label>Votre message<textarea name="commentaire" rows="2" required></textarea></label>
+          <div><button type="submit" class="eo-btn plein" data-action="commenter">Publier</button></div>
+        </form>
+        <p class="eo-msg" role="status" aria-live="polite"></p>
+        {% endif %}
+
+        {% with ev=e.evenements.all %}{% if ev %}
+        <details class="eo-journal">
+          <summary>Historique ({{ ev|length }})</summary>
+          <ol>
+            {% for x in ev %}<li><b>{{ x.get_action_display }}</b> <span>· {{ x.auteur.nom|default:x.auteur|default:"Système" }} · {{ x.cree_le|date:"d/m/Y H:i" }}</span>{% if x.commentaire %}<br>{{ x.commentaire }}{% endif %}</li>{% endfor %}
+          </ol>
+        </details>
+        {% endif %}{% endwith %}
+      </article>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="eo-vide"><b>Cette opération n'a pas d'étapes</b>Ses étapes se planifient à la création de l'opération, à partir de sa nature.</div>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  var page = document.getElementById('eoPage');
+  if (!page || page.__eo) return; page.__eo = true;
+  var jeton = (document.querySelector('#eoJeton input[name=csrfmiddlewaretoken]') || {}).value || '';
+  var base = page.dataset.url.replace(/0\/action\/$/, '');
+
+  page.addEventListener('click', function (ev) {
+    var ouvrir = ev.target.closest('[data-ouvrir]');
+    if (ouvrir) {
+      var carte = ouvrir.closest('.eo-carte');
+      carte.querySelectorAll('.eo-form').forEach(function (f) {
+        f.hidden = f.dataset.form !== ouvrir.dataset.ouvrir || !f.hidden;
+      });
+      var f = carte.querySelector('.eo-form[data-form="' + ouvrir.dataset.ouvrir + '"]');
+      if (f && !f.hidden) { var c = f.querySelector('textarea, input'); if (c) c.focus(); }
+      return;
+    }
+    var b = ev.target.closest('button[data-action]');
+    if (b && b.type !== 'submit') envoyer(b, null);
+  });
+  page.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = ev.target, b = f.querySelector('button[data-action]');
+    if (!f.reportValidity()) return;
+    envoyer(b, f);
+  });
+
+  function envoyer(bouton, form) {
+    var st = bouton.closest('.eo-st'), msg = st.querySelector('.eo-msg');
+    var donnees = form ? new FormData(form) : new FormData();
+    donnees.append('action', bouton.dataset.action);
+    bouton.disabled = true; msg.className = 'eo-msg'; msg.textContent = 'Enregistrement…';
+    fetch(base + st.dataset.etape + '/action/', { method: 'POST', body: donnees, credentials: 'same-origin',
+          headers: { 'X-CSRFToken': jeton, 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Réponse inattendue du serveur (' + r.status + ').' }; }); })
+      .then(function (j) {
+        msg.textContent = j.message || '';
+        if (!j.ok) { msg.className = 'eo-msg err'; bouton.disabled = false; return; }
+        location.hash = 'etape-' + st.dataset.etape;
+        setTimeout(function () { location.reload(); }, (j.message || '').length > 40 ? 2600 : 600);   /* le temps de lire */
+      })
+      .catch(function () { msg.className = 'eo-msg err'; msg.textContent = 'Connexion impossible. Réessayez.'; bouton.disabled = false; });
+  }
+})();
+</script>
+{% endblock %}

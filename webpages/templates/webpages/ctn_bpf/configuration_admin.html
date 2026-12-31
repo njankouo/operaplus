@@ -459,6 +459,11 @@ textarea.form-control { min-height: 88px; resize: vertical; }
                     <span class="md-item-txt"><b>Natures et catégories des opérations</b><span>Types d'opérations proposés à la saisie</span></span>
                     <span class="ms">chevron_right</span>
                 </button>
+                <button type="button" class="md-item" data-bs-toggle="modal" data-bs-target="#mdImportModal">{% comment %} ← ajout {% endcomment %}
+                    <span class="md-avatar"><span class="ms">upload_file</span></span>
+                    <span class="md-item-txt"><b>Importer depuis Excel <span class="md-chip-new">Nouveau</span></b><span>Natures d'opération et étapes en une fois, depuis un fichier .xlsx</span></span>
+                    <span class="ms">chevron_right</span>
+                </button>
             </div>
         </section>
 
@@ -501,6 +506,11 @@ textarea.form-control { min-height: 88px; resize: vertical; }
                     <span class="md-item-txt"><b>Étapes d'échelonnage</b><span>Étapes utilisées par la planification échelonnée</span></span>
                     <span class="ms">chevron_right</span>
                 </button>
+                <button type="button" class="md-item" data-bs-toggle="modal" data-bs-target="#mdImportModal">{% comment %} ← ajout {% endcomment %}
+                    <span class="md-avatar"><span class="ms">upload_file</span></span>
+                    <span class="md-item-txt"><b>Importer depuis Excel <span class="md-chip-new">Nouveau</span></b><span>Étapes et leurs natures depuis un fichier .xlsx, avec aperçu avant enregistrement</span></span>
+                    <span class="ms">chevron_right</span>
+                </button>
             </div>
         </section>
 
@@ -525,7 +535,7 @@ textarea.form-control { min-height: 88px; resize: vertical; }
         <section class="md-section" id="notifications" aria-labelledby="t-notifications">
             <div class="md-section-tete"><div><span class="md-section-ico" aria-hidden="true"><span class="ms">notifications</span></span><span><h2 id="t-notifications">Notifications</h2><p>Qui est prévenu, de quoi, et quand.</p></span></div></div>
             <div class="md-paper">
-                <a class="md-item" href="{% url 'notifications-system' %}">
+                <a class="md-item" href="/notifications/reglages/">
                     <span class="md-avatar"><span class="ms">notifications_active</span></span>
                     <span class="md-item-txt"><b>Règles de notification</b><span>Alertes de retard, validations, rappels</span></span>
                     <span class="ms">chevron_right</span>
@@ -768,6 +778,9 @@ textarea.form-control { min-height: 88px; resize: vertical; }
             <div class="shadow-sm card">
                 <div class="card-body">
                     <h5 class="mb-3 card-title">Nouvelle Nature</h5>
+                    <div class="d-flex justify-content-end mb-3">{% comment %} ← ajout : bouton d'import {% endcomment %}
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#mdImportModal"><span class="ms" style="font-size:18px">upload_file</span>Importer depuis Excel</button>
+                    </div>
                     <form hx-post="/add_nature_operation/" hx-target="#list-natures" hx-swap="beforeend" hx-on::after-request="this.reset()">
                         {% csrf_token %}
                         <input type="hidden" name="institution" value="{{ actual_institution.id }}">
@@ -1206,6 +1219,9 @@ textarea.form-control { min-height: 88px; resize: vertical; }
           <hr class="my-4" style="background-color: {{request.user.personnel.color_fond}}">
 
           <h2 class="mt-4 mb-3"><i class="me-2 fa-list-alt fas"></i>Étapes enregistrées</h2>
+          <div class="d-flex justify-content-end mb-2">{% comment %} ← ajout : bouton d'import {% endcomment %}
+          <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#mdImportModal"><span class="ms" style="font-size:18px">upload_file</span>Importer depuis Excel</button>
+          </div>
           <div class="table-responsive">
             <table class="table table-hover table-striped mt-3" id="etape-table">
               <thead class="table table-responsive" >
@@ -1370,6 +1386,292 @@ textarea.form-control { min-height: 88px; resize: vertical; }
     </div>
   </div>
 </div>
+
+
+<!-- ===================== Import Excel des natures et des étapes  ← ajout ===================== -->
+<div class="modal fade" id="mdImportModal" tabindex="-1" aria-labelledby="mdImportT" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="d-flex align-items-center gap-3"><span class="ms">upload_file</span><div><h5 class="modal-title" id="mdImportT">Importer natures et étapes</h5><small style="opacity:.8">Depuis un fichier Excel, avec aperçu avant enregistrement</small></div></div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <ol class="imx-etapes" aria-label="Étapes de l'import"><li class="on" id="imxE1">Le fichier</li><li id="imxE2">Vérification</li><li id="imxE3">Import</li></ol>
+
+        <section id="imxPas1">
+          <div class="imx-modele">
+            <span class="md-avatar"><span class="ms">table_view</span></span>
+            <div><b>Partez du modèle</b><span>Deux feuilles, « Natures » et « Etapes », déjà remplies avec ce qui existe dans {{ actual_institution.sigle|default:actual_institution.nom }}. Complétez-les puis déposez le fichier ici.</span></div>
+            <a class="md-btn outlined" href="/parametres/import-etapes-natures/modele/"><span class="ms">download</span>Modèle .xlsx</a>
+          </div>
+          {# ← ajout : ce que le fichier doit contenir (le fichier de référence) #}
+          <details class="imx-ref" id="imxRef">
+            <summary><span class="ms">rule</span><span><b>Ce que votre fichier doit contenir</b><small>Le fichier est comparé au modèle : mêmes feuilles, mêmes titres de colonnes en ligne 1.</small></span><span class="ms imx-ref-fl">expand_more</span></summary>
+            <div class="imx-ref-corps">
+              <div class="imx-ref-f"><b>Feuille « Natures »</b>
+                <table><tr><th>Colonne</th><th>Obligatoire</th><th>Contenu</th></tr>
+                  <tr><td>Intitulé</td><td class="oui">Oui</td><td>Nom de la nature, ex. « Achat de fournitures »</td></tr>
+                  <tr><td>Description</td><td>Non</td><td>Texte libre</td></tr></table></div>
+              <div class="imx-ref-f"><b>Feuille « Etapes »</b>
+                <table><tr><th>Colonne</th><th>Obligatoire</th><th>Contenu</th></tr>
+                  <tr><td>N° d'ordre</td><td class="oui">Oui</td><td>1, 2, 3… : un numéro différent par étape d'une même nature</td></tr>
+                  <tr><td>Intitulé</td><td class="oui">Oui</td><td>Nom de l'étape</td></tr>
+                  <tr><td>Nature</td><td class="oui">Oui</td><td>Une nature de la feuille « Natures » ou déjà dans OperaPlus</td></tr>
+                  <tr><td>Progression (%)</td><td class="oui">Oui</td><td>Entier de 0 à 100, cumulé : il ne baisse jamais d'une étape à la suivante ; la dernière à 100</td></tr>
+                  <tr><td>Durée faible / moyenne / grande (jours)</td><td>Non</td><td>Nombres de jours, avec faible ≤ moyenne ≤ grande</td></tr>
+                  <tr><td>Description</td><td>Non</td><td>Texte libre</td></tr></table></div>
+              <p class="imx-ref-note"><span class="ms">info</span>Ne renommez pas les feuilles et n'ajoutez pas de colonnes. Si quelque chose ne correspond pas, OperaPlus vous dit où, ce qui ne va pas et quoi changer, et peut vous rendre votre fichier annoté.</p>
+            </div>
+          </details>
+          <label class="imx-depot" id="imxDepot" for="imxFichier">
+            <input type="file" id="imxFichier" accept=".xlsx,.xlsm,.csv" hidden>
+            <span class="ms">cloud_upload</span>
+            <b id="imxNom">Déposez votre fichier ici, ou cliquez pour le choisir</b>
+            <small>.xlsx ou .csv · 5 Mo maximum · 2 000 lignes par feuille</small>
+          </label>
+          <div class="imx-options">
+            <label class="form-check"><input class="form-check-input" type="checkbox" id="imxMaj"><span><b>Mettre à jour les éléments existants</b><small>Sinon, une nature ou une étape déjà présente est laissée telle quelle.</small></span></label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" id="imxCreer" checked><span><b>Créer les natures citées par une étape</b><small>Une étape dont la nature n'existe nulle part crée cette nature au lieu d'être refusée.</small></span></label>
+          </div>
+        </section>
+
+        <section id="imxPas2" hidden>
+          <div class="imx-resume" id="imxResume"></div>
+          <div class="imx-avert" id="imxAvert" hidden></div>
+          <div class="imx-a-corriger" id="imxACorriger" hidden>{# ← ajout #}
+            <span class="ms">edit_note</span><span id="imxACorrigerTxt"></span>
+            <button type="button" class="md-btn outlined" id="imxAnnoter2"><span class="ms">download</span>Fichier annoté</button>
+          </div>
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <ul class="nav nav-tabs" role="tablist">
+              <li class="nav-item"><button class="nav-link active" type="button" data-bs-toggle="tab" data-bs-target="#imxTabEtapes" role="tab">Étapes <span class="imx-n" id="imxNE"></span></button></li>
+              <li class="nav-item"><button class="nav-link" type="button" data-bs-toggle="tab" data-bs-target="#imxTabNatures" role="tab">Natures <span class="imx-n" id="imxNN"></span></button></li>
+            </ul>
+            <label class="form-check"><input class="form-check-input" type="checkbox" id="imxSeulErr"><span>Seulement les lignes à revoir</span></label>
+          </div>
+          <div class="tab-content">
+            <div class="tab-pane active" id="imxTabEtapes" role="tabpanel"><div class="table-responsive imx-table"><table class="table"><thead><tr><th>Ligne</th><th>État</th><th>Ordre</th><th>Étape</th><th>Nature</th><th class="text-end">%</th><th>Durées (j)</th><th>Remarque</th></tr></thead><tbody id="imxEtapes"></tbody></table></div></div>
+            <div class="tab-pane" id="imxTabNatures" role="tabpanel"><div class="table-responsive imx-table"><table class="table"><thead><tr><th>Ligne</th><th>État</th><th>Nature</th><th>Description</th><th>Remarque</th></tr></thead><tbody id="imxNatures"></tbody></table></div></div>
+          </div>
+        </section>
+
+        <p class="imx-erreur" id="imxErreur" role="alert" hidden></p>
+        {# ← ajout : le fichier ne correspond pas au modèle → quoi changer #}
+        <section class="imx-conf" id="imxConf" role="alert" hidden>
+          <header><span class="ms">report</span><div><b id="imxConfT">Votre fichier ne correspond pas au modèle</b><small>Rien n'a été importé. Corrigez les points ci-dessous, puis déposez à nouveau le fichier.</small></div></header>
+          <ol id="imxConfListe"></ol>
+          <div class="imx-conf-actions">
+            <button type="button" class="md-btn contained" id="imxAnnoter" hidden><span class="ms">edit_note</span>Télécharger mon fichier annoté</button>
+            <a class="md-btn outlined" href="/parametres/import-etapes-natures/modele/"><span class="ms">download</span>Télécharger le fichier de référence</a>
+          </div>
+        </section>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="md-btn text" id="imxRetour" hidden><span class="ms">arrow_back</span>Changer de fichier</button>
+        <span style="flex:1"></span>
+        <button type="button" class="md-btn text" data-bs-dismiss="modal">Annuler</button>
+        <button type="button" class="md-btn contained" id="imxVerifier" disabled><span class="ms">fact_check</span>Vérifier le fichier</button>
+        <button type="button" class="md-btn contained" id="imxImporter" hidden><span class="ms">done_all</span><span id="imxImporterTxt">Importer</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+<style>
+  /* ← ajout : fenêtre d'import Excel */
+  #mdImportModal [hidden] { display: none !important; }   /* .md-btn impose display:inline-flex */
+  .imx-etapes { list-style: none; display: flex; gap: 6px; margin: 0 0 16px; padding: 0; counter-reset: imx; }
+  .imx-etapes li { counter-increment: imx; display: flex; align-items: center; gap: 8px; flex: 1; font-size: .8125rem; color: var(--md-text3); font-weight: 500; }
+  .imx-etapes li::before { content: counter(imx); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.08); color: var(--md-text2); font-size: .75rem; flex-shrink: 0; }
+  .imx-etapes li::after { content: ""; flex: 1; height: 1px; background: var(--md-divider); }
+  .imx-etapes li:last-child::after { display: none; }
+  .imx-etapes li.on { color: var(--md-text); } .imx-etapes li.on::before { background: var(--md-primary); color: #fff; }
+  .imx-etapes li.fait::before { content: "✓"; background: var(--md-success); color: #fff; }
+  .imx-modele { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 8px; background: #f5f7fa; margin-bottom: 14px; flex-wrap: wrap; }
+  .imx-modele > div { flex: 1; min-width: 220px; } .imx-modele b { display: block; font-weight: 500; } .imx-modele span:not(.ms):not(.md-avatar) { display: block; color: var(--md-text2); font-size: .8125rem; line-height: 1.45; }
+  .imx-modele .md-avatar { background: #e8f5e9; color: #2e7d32; }
+  .imx-depot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px; border: 2px dashed rgba(0,0,0,.2); border-radius: 8px; text-align: center; cursor: pointer; transition: border-color .15s, background-color .15s; }
+  .imx-depot .ms { font-size: 36px; color: var(--md-primary); }
+  .imx-depot b { font-weight: 500; } .imx-depot small { color: var(--md-text2); }
+  .imx-depot:hover, .imx-depot.survol { border-color: var(--md-primary); background: color-mix(in srgb, var(--md-primary) 4%, #fff); }
+  .imx-depot.choisi { border-style: solid; border-color: var(--md-primary); background: color-mix(in srgb, var(--md-primary) 5%, #fff); }
+  .imx-depot:focus-within { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+  .imx-options { display: grid; gap: 10px; margin-top: 14px; }
+  .imx-options .form-check { align-items: flex-start; } .imx-options .form-check-input { margin-top: 3px; }
+  .imx-options b { display: block; font-weight: 500; } .imx-options small { display: block; color: var(--md-text2); }
+  .imx-resume { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .imx-resume div { padding: 10px 12px; border-radius: 8px; background: #f5f7fa; }
+  .imx-resume b { display: block; font-size: 1.35rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .imx-resume span { font-size: .75rem; color: var(--md-text2); }
+  .imx-resume .s-nouveau b { color: var(--md-success); } .imx-resume .s-maj b { color: #1565c0; } .imx-resume .s-erreur b { color: var(--md-error); }
+  .imx-avert { font-size: .8125rem; padding: 8px 12px; border-radius: 6px; background: #fff4e5; color: #663c00; margin-bottom: 10px; }
+  .imx-n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(0,0,0,.08); font-size: .7rem; text-transform: none; }
+  .imx-table { max-height: 42vh; overflow: auto; border: 1px solid var(--md-divider); border-top: 0; border-radius: 0 0 8px 8px; }
+  .imx-table .table th { position: sticky; top: 0; z-index: 1; font-size: .75rem; }
+  .imx-table .table td { padding: 8px 12px; font-size: .8125rem; }
+  .imx-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .imx-table td.rq { color: var(--md-text2); min-width: 180px; }
+  .imx-table tr.st-erreur td { background: #fdecea; } .imx-table tr.st-erreur td.rq { color: #8a1c1c; }
+  .imx-st { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: .72rem; font-weight: 500; white-space: nowrap; }
+  .imx-st.nouveau { background: #e8f5e9; color: #1b5e20; } .imx-st.maj { background: #e3f2fd; color: #0d47a1; }
+  .imx-st.ignore { background: rgba(0,0,0,.06); color: var(--md-text2); } .imx-st.erreur { background: #d32f2f; color: #fff; }
+  .imx-vide td { text-align: center; color: var(--md-text2); padding: 20px !important; }
+  .imx-erreur { margin: 12px 0 0; padding: 10px 12px; border-radius: 6px; background: #fdecea; color: #8a1c1c; font-size: .875rem; white-space: pre-line; }
+  @media (max-width: 600px) { .imx-resume { grid-template-columns: repeat(2, minmax(0, 1fr)); } .imx-etapes li { font-size: .72rem; } }
+  /* ← ajout : référence, conformité, corrections */
+  .imx-ref { border: 1px solid var(--md-divider); border-radius: 8px; margin-bottom: 14px; }
+  .imx-ref summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; }
+  .imx-ref summary::-webkit-details-marker { display: none; }
+  .imx-ref summary > span:nth-child(2) { flex: 1; } .imx-ref summary b { display: block; font-weight: 500; } .imx-ref summary small { display: block; color: var(--md-text2); font-size: .78rem; }
+  .imx-ref summary .ms:first-child { color: var(--md-primary); }
+  .imx-ref[open] .imx-ref-fl { transform: rotate(180deg); }
+  .imx-ref summary:focus-visible { outline: 2px solid var(--md-primary); outline-offset: -2px; border-radius: 8px; }
+  .imx-ref-corps { padding: 0 14px 14px; display: grid; gap: 12px; }
+  .imx-ref-f > b { display: block; font-weight: 500; font-size: .8125rem; margin-bottom: 6px; }
+  .imx-ref table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+  .imx-ref th { text-align: left; font-weight: 500; color: var(--md-text2); padding: 5px 8px; border-bottom: 1px solid var(--md-divider); }
+  .imx-ref td { padding: 5px 8px; border-bottom: 1px solid #f0f2f5; vertical-align: top; }
+  .imx-ref td:first-child { font-weight: 500; white-space: nowrap; font-family: inherit; }
+  .imx-ref td.oui { color: var(--md-error); font-weight: 500; }
+  .imx-ref-note { display: flex; gap: 8px; margin: 0; font-size: .78rem; color: var(--md-text2); } .imx-ref-note .ms { font-size: 18px; color: var(--md-primary); }
+  .imx-conf { margin-top: 14px; border: 1px solid #f5c2c0; border-radius: 8px; background: #fff; overflow: hidden; }
+  .imx-conf header { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: #fdecea; }
+  .imx-conf header .ms { color: var(--md-error); } .imx-conf header b { display: block; font-weight: 500; color: #8a1c1c; } .imx-conf header small { display: block; color: #8a1c1c; opacity: .85; }
+  .imx-conf ol { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; }
+  .imx-conf li { display: grid; grid-template-columns: 92px 1fr; gap: 4px 12px; padding: 10px 14px; border-top: 1px solid #f0f2f5; font-size: .8125rem; }
+  .imx-conf .niv { align-self: start; display: inline-flex; justify-content: center; height: 22px; align-items: center; border-radius: 11px; font-size: .7rem; font-weight: 500; }
+  .imx-conf .niv.bloquant { background: #d32f2f; color: #fff; } .imx-conf .niv.attention { background: #fff4e5; color: #663c00; }
+  .imx-conf .ou { color: var(--md-text2); font-size: .75rem; } .imx-conf .pb { font-weight: 500; }
+  .imx-conf .fx { grid-column: 2; color: #1b5e20; } .imx-conf .fx::before { content: "À faire : "; font-weight: 500; }
+  .imx-conf-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 14px; border-top: 1px solid #f0f2f5; background: #fafbfc; }
+  .imx-a-corriger { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 6px; background: #fdecea; color: #8a1c1c; font-size: .8125rem; margin-bottom: 10px; }
+  .imx-a-corriger > span:nth-child(2) { flex: 1; }
+  .imx-avert ul { margin: 4px 0 0; padding-left: 18px; }
+  .imx-rq { display: grid; gap: 4px; }
+  .imx-rq div { line-height: 1.4; } .imx-rq code { font: 500 .72rem/1 inherit; padding: 2px 6px; border-radius: 4px; background: #fff; border: 1px solid #f5c2c0; color: #8a1c1c; margin-right: 4px; }
+  .imx-rq .att code { border-color: #ffd8a8; color: #663c00; }
+  .imx-rq em { font-style: normal; color: #1b5e20; display: block; }
+</style>
+<script>
+/* ← ajout : import Excel des natures et des étapes (aperçu, puis import) */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var fichierIn = $('imxFichier'), depot = $('imxDepot'), fichier = null, apercu = null;
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+  var LIB = { nouveau: 'Nouveau', maj: 'Mise à jour', ignore: 'Déjà présent', erreur: 'À revoir' };
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function erreur(t) { var e = $('imxErreur'); e.hidden = !t; e.textContent = t || ''; }
+  function pas(n) {
+    $('imxPas1').hidden = n !== 1; $('imxPas2').hidden = n !== 2;
+    ['imxE1', 'imxE2', 'imxE3'].forEach(function (id, i) { $(id).classList.toggle('on', i + 1 === n); $(id).classList.toggle('fait', i + 1 < n); });
+    $('imxVerifier').hidden = n !== 1; $('imxImporter').hidden = n !== 2; $('imxRetour').hidden = n !== 2;
+  }
+  function choisir(f) {
+    fichier = f || null; erreur(''); if ($('imxConf')) $('imxConf').hidden = true;   /* ← ajout */
+    depot.classList.toggle('choisi', !!fichier);
+    $('imxNom').textContent = fichier ? fichier.name + ' · ' + Math.max(1, Math.round(fichier.size / 1024)) + ' Ko' : 'Déposez votre fichier ici, ou cliquez pour le choisir';
+    $('imxVerifier').disabled = !fichier;
+  }
+  fichierIn.addEventListener('change', function () { choisir(fichierIn.files[0]); });
+  ['dragenter', 'dragover'].forEach(function (ev) { depot.addEventListener(ev, function (e) { e.preventDefault(); depot.classList.add('survol'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { depot.addEventListener(ev, function (e) { e.preventDefault(); depot.classList.remove('survol'); }); });
+  depot.addEventListener('drop', function (e) { if (e.dataTransfer.files[0]) choisir(e.dataTransfer.files[0]); });
+
+  function envoyer(mode) {
+    var fd = new FormData();
+    fd.append('fichier', fichier); fd.append('mode', mode);
+    fd.append('mettre_a_jour', $('imxMaj').checked ? '1' : '0'); fd.append('creer_natures', $('imxCreer').checked ? '1' : '0');
+    return fetch('/parametres/import-etapes-natures/', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, erreurs: ['Réponse inattendue du serveur (' + r.status + ').'] }; }); });
+  }
+  function occupe(btn, oui) { btn.disabled = oui; btn.style.opacity = oui ? '.6' : ''; }
+
+  function rendre() {
+    var seulErr = $('imxSeulErr').checked, r = apercu.resume, total = {};
+    ['nouveau', 'maj', 'ignore', 'erreur'].forEach(function (k) { total[k] = r.natures[k] + r.etapes[k]; });
+    $('imxResume').innerHTML = ['nouveau', 'maj', 'ignore', 'erreur'].map(function (k) {
+      return '<div class="s-' + k + '"><b>' + total[k] + '</b><span>' + { nouveau: 'à créer', maj: 'à mettre à jour', ignore: 'déjà présentes', erreur: 'à revoir (ignorées)' }[k] + '</span></div>';
+    }).join('');
+    var av = apercu.avertissements || []; $('imxAvert').hidden = !av.length; $('imxAvert').textContent = av.join(' ');
+    /* ← ajout : écarts non bloquants au modèle, en liste lisible ; bandeau « fichier annoté » s'il y a des lignes à corriger */
+    var conf = (apercu.conformite || []);
+    if (conf.length) { $('imxAvert').hidden = false; $('imxAvert').innerHTML = '<b>À vérifier dans votre fichier</b><ul>' + conf.map(function (p) { return '<li>' + esc(p.ou) + ' : ' + esc(p.probleme) + ' <i>→ ' + esc(p.correction) + '</i></li>'; }).join('') + '</ul>'; }
+    var nErr = r.natures.erreur + r.etapes.erreur;
+    $('imxACorriger').hidden = !nErr;
+    $('imxACorrigerTxt').textContent = nErr ? nErr + ' ligne' + (nErr > 1 ? 's' : '') + ' à corriger : elles seront ignorées si vous importez maintenant.' : '';
+    $('imxAnnoter2').hidden = !apercu.annotable;
+    var garder = function (l) { return !seulErr || l.statut === 'erreur' || (l.message && l.statut !== 'ignore'); };
+    var et = apercu.plan.etapes.filter(garder), na = apercu.plan.natures.filter(garder);
+    $('imxNE').textContent = apercu.plan.etapes.length; $('imxNN').textContent = apercu.plan.natures.length;
+    $('imxEtapes').innerHTML = et.length ? et.map(function (l) {
+      var d = [l.duree_faible, l.duree_moyenne, l.duree_grande].map(function (x) { return x == null ? '–' : x; }).join(' / ');
+      return '<tr class="st-' + l.statut + '"><td class="num">' + l.ligne + '</td><td><span class="imx-st ' + l.statut + '">' + LIB[l.statut] + '</span></td><td class="num">' + esc(l.numero_ordre == null ? '–' : l.numero_ordre) + '</td><td>' + esc(l.intitule || '—') + '</td><td>' + esc(l.nature || '—') + '</td><td class="num">' + esc(l.progression == null ? '–' : l.progression) + '</td><td>' + d + '</td><td class="rq">' + remarque(l) + '</td></tr>';
+    }).join('') : '<tr class="imx-vide"><td colspan="8">' + (seulErr ? 'Aucune ligne à revoir.' : 'Aucune étape dans le fichier.') + '</td></tr>';
+    $('imxNatures').innerHTML = na.length ? na.map(function (l) {
+      return '<tr class="st-' + l.statut + '"><td class="num">' + (l.auto ? '<span title="Citée par une étape">↳ ' + l.ligne + '</span>' : l.ligne) + '</td><td><span class="imx-st ' + l.statut + '">' + LIB[l.statut] + '</span></td><td>' + esc(l.intitule || '—') + '</td><td>' + esc(l.description || '') + '</td><td class="rq">' + remarque(l) + '</td></tr>';
+    }).join('') : '<tr class="imx-vide"><td colspan="5">' + (seulErr ? 'Aucune ligne à revoir.' : 'Aucune nature dans le fichier.') + '</td></tr>';
+    var a_faire = total.nouveau + total.maj;
+    $('imxImporterTxt').textContent = a_faire ? 'Importer ' + a_faire + ' ligne' + (a_faire > 1 ? 's' : '') : 'Rien à importer';
+    $('imxImporter').disabled = !a_faire;
+  }
+  $('imxSeulErr').addEventListener('change', rendre);
+
+  /* ← ajout : remarque d'une ligne = cellule, problème, correction */
+  function remarque(l) {
+    var c = l.corrections || [];
+    if (!c.length) return esc(l.message || '');
+    return '<div class="imx-rq">' + c.map(function (x) {
+      return '<div class="' + (x.niveau === 'erreur' ? 'err' : 'att') + '"><code>' + esc(x.cellule) + '</code>' + esc(x.probleme) + '<em>→ ' + esc(x.correction) + '</em></div>';
+    }).join('') + '</div>';
+  }
+  /* ← ajout : rapport de conformité (fichier différent du modèle) */
+  function conformite(j) {
+    var liste = j.conformite || [], bloq = liste.filter(function (p) { return p.niveau === 'bloquant'; }).length;
+    $('imxConf').hidden = !liste.length;
+    if (!liste.length) return false;
+    $('imxConfT').textContent = bloq ? 'Votre fichier ne correspond pas au modèle : ' + bloq + ' point' + (bloq > 1 ? 's' : '') + ' à corriger' : 'Votre fichier est presque conforme';
+    $('imxConfListe').innerHTML = liste.map(function (p) {
+      return '<li><span class="niv ' + p.niveau + '">' + (p.niveau === 'bloquant' ? 'Bloquant' : 'À vérifier') + '</span><div><div class="ou">' + esc(p.ou) + '</div><div class="pb">' + esc(p.probleme) + '</div></div><div class="fx">' + esc(p.correction) + '</div></li>';
+    }).join('');
+    $('imxAnnoter').hidden = !j.annotable;
+    return true;
+  }
+  function annoter(btn) {
+    if (!fichier) return; occupe(btn, true);
+    var fd = new FormData(); fd.append('fichier', fichier); fd.append('mode', 'annoter');
+    fd.append('mettre_a_jour', $('imxMaj').checked ? '1' : '0'); fd.append('creer_natures', $('imxCreer').checked ? '1' : '0');
+    fetch('/parametres/import-etapes-natures/', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(function (b) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(b);
+        a.download = (fichier.name || 'import').replace(/\.[^.]+$/, '') + '-a-corriger.xlsx'; document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000); occupe(btn, false);
+      }).catch(function () { occupe(btn, false); erreur('Le fichier annoté n\'a pas pu être préparé.'); });
+  }
+  $('imxAnnoter').addEventListener('click', function () { annoter(this); });
+  $('imxAnnoter2').addEventListener('click', function () { annoter(this); });
+
+  $('imxVerifier').addEventListener('click', function () {
+    if (!fichier) return; var b = this; occupe(b, true); erreur('');
+    envoyer('apercu').then(function (j) {
+      occupe(b, false);
+      if (!j.ok) { if (!conformite(j)) erreur((j.erreurs || ['Vérification impossible.']).join('\n')); return; }   /* ← ajout : rapport de conformité */
+      $('imxConf').hidden = true;
+      apercu = j; $('imxSeulErr').checked = (j.resume.natures.erreur + j.resume.etapes.erreur) > 0; rendre(); pas(2);
+    }).catch(function () { occupe(b, false); erreur('Connexion impossible. Réessayez.'); });
+  });
+  $('imxImporter').addEventListener('click', function () {
+    var b = this; occupe(b, true); erreur('');
+    envoyer('importer').then(function (j) {
+      if (!j.ok) { occupe(b, false); erreur((j.erreurs || ['Import impossible.']).join('\n')); return; }
+      pas(3); $('imxImporterTxt').textContent = 'Importé'; setTimeout(function () { location.reload(); }, 500);   /* le message s'affiche au rechargement */
+    }).catch(function () { occupe(b, false); erreur('Connexion impossible. Réessayez.'); });
+  });
+  $('imxRetour').addEventListener('click', function () { pas(1); erreur(''); });
+  var fen = $('mdImportModal');
+  fen.addEventListener('hidden.bs.modal', function () { fichierIn.value = ''; choisir(null); apercu = null; pas(1); });
+})();
+</script>
 
 <!-- ===================== Scripts et styles des fenêtres (d'origine) ===================== -->
 <script>

@@ -304,10 +304,28 @@ document.getElementById('saveOperation').addEventListener('click', async functio
 Responsable: ${getSelectText('perso')}
 Accountable: ${getSelectText('accountable')}`;
 
-            showModal("Opération Validée !", "Données enregistrées avec succès :\n\n" + resume, "success");
-            
-            // Redirection auto après 3s
-            setTimeout(() => { window.location.href = `/taches/${data.tache_id}/`; }, 3000);
+            // ← ajout : étapes enregistrées dans leur table (EtapeOperation) ; remarques non bloquantes affichées
+            const avert = (data.avertissements || []);
+            const etapesTxt = data.etapes ? `\nÉtapes planifiées : ${data.etapes}` : '';
+            showModal("Opération Validée !", "Données enregistrées avec succès :\n\n" + resume + etapesTxt
+                      + (avert.length ? "\n\nÀ vérifier :\n• " + avert.join("\n• ") : ""), "success");
+
+            // ← ajout : lien direct vers le plan d'étapes de la nouvelle opération (annule la redirection auto)
+            let redirection = null;
+            const ancien = document.getElementById('voirEtapesCree');
+            if (ancien) ancien.remove();
+            if (data.etapes && data.operation_id) {
+                const lien = document.createElement('a');
+                lien.id = 'voirEtapesCree';
+                lien.href = "{% url 'details-etapes' 0 %}".replace(/0\/?$/, data.operation_id + '/');
+                lien.textContent = "Voir le plan d'étapes";
+                lien.className = 'mt-3 block w-full py-2.5 text-center font-medium rounded-lg border border-gray-300 text-gray-800 hover:bg-gray-50';
+                lien.addEventListener('click', () => clearTimeout(redirection));
+                document.getElementById('closeModal').before(lien);
+            }
+
+            // Redirection auto après 3s (6 s s'il y a des remarques à lire)
+            redirection = setTimeout(() => { window.location.href = `/taches/${data.tache_id}/`; }, avert.length ? 6000 : 3000);
         } else {
             showModal("Échec de la soumission", data.message || "Erreur lors de l'enregistrement.", "error", `Code: ${response.status}`);
         }

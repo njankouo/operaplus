@@ -55,11 +55,13 @@
                 </div>
             </section>
 
-            <nav class="rj-onglets" role="tablist" aria-label="Contenu du tiroir">
+            <nav class="rj-onglets trois" role="tablist" aria-label="Contenu du tiroir">
                 <button type="button" role="tab" class="rj-onglet on" id="rjOngletA" aria-selected="true" aria-controls="rjPanA" data-pan="A">
                     <i class="fa-solid fa-bell"></i> Alertes <span class="rj-pastille" id="rjNbAlertes" hidden></span></button>
                 <button type="button" role="tab" class="rj-onglet" id="rjOngletM" aria-selected="false" aria-controls="rjPanM" data-pan="M">
                     <i class="fa-solid fa-paper-plane"></i> Mes jalons <span class="rj-pastille neutre" id="rjNbMes" hidden></span></button>
+                <button type="button" role="tab" class="rj-onglet" id="rjOngletE" aria-selected="false" aria-controls="rjPanE" data-pan="E">{# ← ajout #}
+                    <i class="fa-solid fa-stairs"></i> Étapes <span class="rj-pastille" id="rjNbEtapes" hidden></span></button>
                 <span class="rj-curseur-onglet" aria-hidden="true"></span>
             </nav>
 
@@ -81,6 +83,12 @@
                     </div>
                 </div>
                 <ol class="rj-mes" id="rjMes" aria-live="polite"></ol>
+            </section>
+
+            {# ← ajout : opérations créées par étapes, chacune avec son chemin #}
+            <section class="rj-pan" id="rjPanE" role="tabpanel" aria-labelledby="rjOngletE" hidden>
+                <p class="rj-e-resume" id="rjEResume"></p>
+                <ol class="rj-etapes" id="rjEtapes" aria-live="polite"></ol>
             </section>
         </div>
         <div class="rj-toast" id="rjToast" role="status" aria-live="polite" hidden></div>
@@ -185,6 +193,35 @@
     .rj-curseur-onglet { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 10px; background: #fff;
                          box-shadow: 0 2px 8px -2px rgba(15,31,29,.18); transition: transform .35s var(--rj-doux); }
     .rj-onglets.droite .rj-curseur-onglet { transform: translateX(100%); }
+    /* ← ajout : trois onglets et onglet « Étapes » */
+    .rj-onglets.trois { grid-template-columns: repeat(3, 1fr); }
+    .rj-onglets.trois .rj-curseur-onglet { width: calc((100% - 8px) / 3); }
+    .rj-onglets.trois.etapes .rj-curseur-onglet { transform: translateX(200%); }
+    .rj-e-resume { margin: 12px 18px 0; font-size: 12px; color: var(--rj-mute, #667085); }
+    .rj-e-resume b { color: var(--rj-ink, #0b1220); }
+    .rj-etapes { list-style: none; margin: 0; padding: 10px 16px 18px; display: grid; gap: 10px; }
+    .rj-e { --c: var(--rj-dom, #123A37); background: #fff; border: 1px solid #e4e8ee; border-radius: 16px; padding: 12px 14px 12px; display: grid; gap: 10px; }
+    .rj-e.is-retard { --c: var(--rj-retard, #E35A33); border-color: color-mix(in srgb, var(--rj-retard, #E35A33) 35%, #e4e8ee); }
+    .rj-e.is-en_attente, .rj-e.is-a_soumettre { --c: #4F7BE8; } .rj-e.is-fini { --c: #2A8A7D; }
+    .rj-e-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; text-decoration: none; color: inherit; }
+    .rj-e-tete:focus-visible { outline: 2px solid var(--c); outline-offset: 3px; border-radius: 8px; }
+    .rj-e-op { min-width: 0; }
+    .rj-e-op b { display: block; font-size: 13px; color: var(--rj-ink, #0b1220); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-e-op small { display: block; margin-top: 2px; font-size: 11.5px; color: #667085; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rj-e-etat { flex-shrink: 0; font-size: 11px; font-weight: 800; color: var(--c); background: color-mix(in srgb, var(--c) 10%, #fff); padding: 3px 9px; border-radius: 99px; }
+    .rj-e-chemin { list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 3px; align-items: center; }
+    .rj-e-chemin li { --t: #dfe4ea; position: relative; min-width: 10px; height: 8px; border-radius: 3px; background: var(--t); }
+    .rj-e-chemin li:first-child { border-radius: 99px 3px 3px 99px; } .rj-e-chemin li:last-child { border-radius: 3px 99px 99px 3px; } .rj-e-chemin li:only-child { border-radius: 99px; }
+    .rj-e-chemin li.valide { --t: #2A8A7D; } .rj-e-chemin li.retard { --t: var(--rj-retard, #E35A33); }
+    .rj-e-chemin li.en_attente { background: repeating-linear-gradient(135deg, #4F7BE8 0 4px, #a9bdf3 4px 8px); }
+    .rj-e-chemin li.a_soumettre, .rj-e-chemin li.ici { height: 12px; background: color-mix(in srgb, var(--c) 20%, #fff); box-shadow: inset 0 0 0 2px var(--c); }
+    .rj-e-chemin li.ici::before { content: ""; position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%);
+                                  border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--c); }
+    .rj-e-bas { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11.5px; color: #667085; }
+    .rj-e-voir { flex-shrink: 0; border-radius: 10px; padding: 6px 11px; font-size: 11.5px; font-weight: 800; color: #fff; background: var(--c); text-decoration: none; }
+    .rj-e-voir:hover { filter: brightness(1.1); color: #fff; }
+    .rj-e-voir:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+    html.sbx-dark .rj-e { background: #1b2130; border-color: #2a3140; } html.sbx-dark .rj-e-op b { color: #f1f5f9; }
     .rj-pastille { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; font-size: 11px; font-weight: 800; color: #fff; background: var(--rj-retard); }
     .rj-pastille.neutre { background: var(--rj-dom); }
 
@@ -356,8 +393,35 @@
             var v = s[b.dataset.k] || 0; b.textContent = v.toLocaleString('fr-FR');
             b.parentNode.classList.toggle('is-alerte', v > 0 && (b.dataset.k === 'en_retard' || b.dataset.k === 'a_corriger'));
         });
-        dessinerAgenda(d); dessinerAlertes(d); dessinerMes(d);
+        dessinerAgenda(d); dessinerAlertes(d); dessinerMes(d); dessinerEtapes(d);
     }
+
+    /* ---- ← ajout : opérations par étapes ---- */
+    var MOTS_E = { retard: 'En retard', rejete: 'Rejetée, à reprendre', en_attente: 'Réalisée, à valider', a_soumettre: "Fin aujourd'hui", avenir: 'En cours' };
+    function dessinerEtapes(d) {
+        var ops = d.etapes_ops || [], nb = $('rjNbEtapes');
+        nb.hidden = !d.etapes_retard; nb.textContent = d.etapes_retard || '';
+        $('rjEResume').innerHTML = ops.length ? '<b>' + d.nb_etapes_ops + '</b> opération' + (d.nb_etapes_ops > 1 ? 's' : '') + ' par étapes en cours'
+            + (d.etapes_retard ? ' · <b style="color:var(--rj-retard,#E35A33)">' + d.etapes_retard + '</b> en retard sur son étape' : '')
+            + (d.nb_etapes_ops > ops.length ? ' · les ' + ops.length + ' plus urgentes' : '') : '';
+        $('rjEtapes').innerHTML = ops.length ? ops.map(function (o) {
+            var c = o.courante ? o.etapes[o.courante - 1] : null, etat = c ? c.etat : 'fini';
+            var jours = c ? (c.etat === 'retard' ? ' · ' + (-c.jours) + ' j' : c.etat === 'avenir' ? ' · J−' + c.jours : '') : '';
+            var dc = c && c.date ? dateCourte(c.date) : null;
+            var chemin = o.etapes.map(function (x) {
+                return '<li class="' + esc(x.etat) + (x.n === o.courante ? ' ici' : '') + '" style="flex:' + Math.max(x.part, 0.0001) + ' 1 0" title="' + esc('Étape ' + x.n + ' · ' + x.nom + ' · jusqu’à ' + fr(x.prevu) + ' %') + '"></li>';
+            }).join('');
+            var agir = '<a class="rj-e-voir" href="' + esc(o.lien + (c ? '#etape-' + c.id : '')) + '">' + (c && c.etat === 'en_attente' && !o.mien ? 'Décider' : c && !o.mien ? 'Voir les étapes' : c ? 'Mettre à jour' : 'Voir les étapes') + '</a>';
+            return '<li class="rj-e is-' + esc(etat) + '">' +
+                '<a class="rj-e-tete" href="' + esc(o.lien) + '"><span class="rj-e-op"><b>' + esc(o.nom) + '</b><small>' +
+                (c ? 'Étape ' + c.n + ' sur ' + o.total + ' · ' + esc(c.nom) : 'Toutes les étapes validées') + '</small></span>' +
+                '<span class="rj-e-etat">' + (c ? MOTS_E[c.etat] + jours : 'Terminé') + '</span></a>' +
+                '<ol class="rj-e-chemin" aria-label="' + o.validees + ' étapes validées sur ' + o.total + '">' + chemin + '</ol>' +
+                '<div class="rj-e-bas"><span>' + (c ? 'fin le ' + (dc ? dc.j + ' ' + dc.m : '—') + ' · vise ' + fr(c.prevu) + ' %' : o.total + ' étapes') +
+                (o.responsable && !o.mien ? ' · ' + esc(o.responsable) : '') + '</span>' + agir + '</div></li>';
+        }).join('') : '<li class="rj-vide"><i class="fa-solid fa-stairs" aria-hidden="true"></i><b>Aucune opération par étapes en cours</b><span>Les opérations détaillées par étapes apparaîtront ici, avec leur chemin.</span></li>';
+    }
+
     function heure() { return majLe ? majLe.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''; }
 
     function dessinerAgenda(d) {
@@ -505,10 +569,11 @@
 
     /* ---- onglets ---- */
     function montrerPan(p) {
-        $('rjPanA').hidden = p !== 'A'; $('rjPanM').hidden = p !== 'M';
-        $('rjOngletA').classList.toggle('on', p === 'A'); $('rjOngletM').classList.toggle('on', p === 'M');
-        $('rjOngletA').setAttribute('aria-selected', p === 'A'); $('rjOngletM').setAttribute('aria-selected', p === 'M');
+        $('rjPanA').hidden = p !== 'A'; $('rjPanM').hidden = p !== 'M'; $('rjPanE').hidden = p !== 'E';
+        $('rjOngletA').classList.toggle('on', p === 'A'); $('rjOngletM').classList.toggle('on', p === 'M'); $('rjOngletE').classList.toggle('on', p === 'E');
+        $('rjOngletA').setAttribute('aria-selected', p === 'A'); $('rjOngletM').setAttribute('aria-selected', p === 'M'); $('rjOngletE').setAttribute('aria-selected', p === 'E');
         radar.querySelector('.rj-onglets').classList.toggle('droite', p === 'M');
+        radar.querySelector('.rj-onglets').classList.toggle('etapes', p === 'E');
         try { var o = lire(); o.pan = p; ecrire(o); } catch (e) {}
     }
     radar.querySelectorAll('.rj-onglet').forEach(function (b) { b.addEventListener('click', function () { montrerPan(b.dataset.pan); }); });

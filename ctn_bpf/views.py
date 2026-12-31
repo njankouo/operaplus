@@ -11,6 +11,7 @@
 # qui suivent doivent garder le dernier mot, comme dans le fichier d'origine (datetime = le module).
 from .serializers import *
 from .models import *
+from . import notifications_meal as notif_meal   # ← ajout : notifications des opérations
 from django.utils.dateparse import parse_time
 from ctn_bpf.tasks import (
     import_data_to_database,
@@ -147,6 +148,7 @@ import logging
 from django.views.decorators.cache import cache_page, cache_control, never_cache
 import re as _re
 from django_countries import countries
+from . import vues_notifications
 from .vue_save_jalons import save_jalons, enregistrer_jalons_operation   # fonctions des jalons (module ctn_bpf/vue_save_jalons.py)
 def save_institution(request):
     lien = request.POST['lien']
@@ -694,23 +696,45 @@ def alert_notifs(request, search=None, tree=None, report=0):
     template = "alert_notifs.html"
     perso = request.user.personnel
 
-    # Opérations à afficher selon le rôle RACI (toujours dans l'institution active)
-    if context["actual_institution"].repeat_mode and report != 0:
-        filtres = {1: {'m_operation__accountable': perso.id, 'etat': '1'},
-                   2: {'m_operation__consulted': perso.id, 'etat': '1'},
-                   3: {'m_operation__informed': perso.id, 'etat': '2'},
-                   100: {}}.get(report)
-        ids = OperationDetails.objects.filter(**filtres).values('m_operation_id') if filtres is not None else []
-        main_operations = Operation.objects.filter(id__in=ids)
+    # Opérations à afficher selon le rôle RACI, dans TOUTES les institutions où la personne est rattachée.
+    # Chaque institution garde son propre mode (repeat_mode). « 100 » (toutes les opérations) reste limité à l'institution active.
+    if report == 100:
+        mes_institutions = {actual_institution.id}
     else:
-        filtres = {0: {'personnel': perso.id, 'etat': '0'},
+        mes_institutions = institutions_du_personnel(perso) | {actual_institution.id}
+    a_repetition = set(Institution.objects.filter(id__in=mes_institutions, repeat_mode=True).values_list('id', flat=True))
+    sans_repetition = mes_institutions - a_repetition
+
+    filtres_details = {1: {'m_operation__accountable': perso.id, 'etat': '1'},
+                       2: {'m_operation__consulted': perso.id, 'etat': '1'},
+                       3: {'m_operation__informed': perso.id, 'etat': '2'},
+                       100: {}}.get(report)
+    filtres_ops = {0: {'personnel': perso.id, 'etat': '0'},
                    1: {'accountable': perso.id, 'etat': '1'},
                    2: {'consulted': perso.id, 'etat': '0'},
                    3: {'informed': perso.id, 'etat': '2'},
                    100: {}}.get(report)
-        main_operations = Operation.objects.filter(**filtres) if filtres is not None else Operation.objects.none()
-    main_operations = (main_operations.filter(m_institution=actual_institution)
-                       .select_related('m_institution').distinct().order_by('-date_creation'))
+    choix = Q(pk__in=[])
+    if report != 0 and filtres_details is not None and a_repetition:
+        ids = OperationDetails.objects.filter(**filtres_details).values('m_operation_id')
+        choix |= Q(id__in=ids, m_institution_id__in=a_repetition)
+    institutions_simples = sans_repetition | (a_repetition if report == 0 else set())
+    if filtres_ops is not None and institutions_simples:
+        choix |= Q(**filtres_ops) & Q(m_institution_id__in=institutions_simples)
+    main_operations = Operation.objects.filter(choix)
+
+    # Répartition par institution (pastilles de filtre), puis filtre ?inst= éventuel
+    repartition = list(main_operations.values('m_institution_id', 'm_institution__nom', 'm_institution__sigle')
+                       .annotate(n=Count('id', distinct=True)).order_by('m_institution__nom'))
+    context['institutions_alertes'] = [
+        {'id': r['m_institution_id'], 'nom': r['m_institution__sigle'] or r['m_institution__nom'] or 'Institution',
+         'n': r['n'], 'active': r['m_institution_id'] == actual_institution.id} for r in repartition]
+    context['nb_operations_toutes'] = sum(r['n'] for r in repartition)
+    inst_choisie = request.GET.get('inst', '')
+    if inst_choisie.isdigit() and int(inst_choisie) in mes_institutions:
+        main_operations = main_operations.filter(m_institution_id=int(inst_choisie))
+        context['inst_choisie'] = int(inst_choisie)
+    main_operations = (main_operations.select_related('m_institution').distinct().order_by('-date_creation'))
 
     if tree == '1' and request.POST.get('entHidden'):
         main_operations = main_operations.filter(code__contains=request.POST['entHidden'])
@@ -794,10 +818,18 @@ def alert_notifs(request, search=None, tree=None, report=0):
                     return x
         return next((x for x in jalons if x['etat'] == 'avenir'), None)
 
+    etapes_par_op = etapes_des_operations(ids_page, aujourd_hui)          # ← ajout
     for operation in elements_page:
         stats = par_op.get(operation.id, {})
+        operation.autre_institution = operation.m_institution_id != actual_institution.id
         operation.jalons_liste = jalons_par_op.get(operation.id, [])
         operation.prochain_jalon = prochaine_etape(operation.jalons_liste)
+        # ← ajout : opération détaillée par étapes (IndicateurValeur) → « chemin d'étapes », à côté des jalons
+        operation.etapes_liste = etapes_par_op.get(operation.id, [])
+        operation.par_etapes = bool(operation.etapes_liste)
+        operation.etape_courante = chemin_etapes(operation.etapes_liste) if operation.par_etapes else None
+        operation.nb_etapes = len(operation.etapes_liste)
+        operation.nb_etapes_validees = sum(1 for x in operation.etapes_liste if x['etat'] == 'valide')
         operation.jalons_en_validation = sum(1 for x in operation.jalons_liste if x['etat'] == 'en_attente')
         operation.has_dataset = operation.dataset.exists()
         operation.nb_total = stats.get('total', 0)
@@ -832,6 +864,11 @@ def save_rapport(request):
         r_operation = Operation.objects.get(
             id=int(request.POST['operation_id'])
         )
+        # ← ajout : l'opération peut venir d'une autre institution de la personne ; les calculs se font sur la SIENNE
+        if not peut_agir_sur_operation(request, r_operation):
+            dj_messages.error(request, "Cette opération n'appartient à aucune de vos institutions.")
+            return redirect('/alert_notifs/0/0/')
+        actual_institution = r_operation.m_institution or actual_institution
 
         # -------- Lecture des inputs --------
         date_realisation = request.POST.get('date_realisation')
@@ -1152,6 +1189,10 @@ def valid_rapport(request):
         actual_institution = context.get('actual_institution')
         if not actual_institution:
             raise ValueError("Institution actuelle non trouvée dans le contexte")
+        # ← ajout : validation possible depuis une autre institution de la personne ; calculs sur celle de l'opération
+        if not peut_agir_sur_operation(request, operation):
+            raise ValueError("Cette opération n'appartient à aucune de vos institutions.")
+        actual_institution = operation.m_institution or actual_institution
         
         # 2. Récupération des données du rapport
         operation_rapport_id = request.POST.get("operation_rapport")
@@ -1500,6 +1541,9 @@ def in_valid_rapport(request):
         actual_institution = context.get('actual_institution')
         if not actual_institution:
             raise ValueError("Institution actuelle introuvable.")
+        if not peut_agir_sur_operation(request, operation):
+            raise ValueError("Cette opération n'appartient à aucune de vos institutions.")
+        actual_institution = operation.m_institution or actual_institution
 
         # Seul l'approbateur (A) de l'opération, ou un superutilisateur, peut invalider
         moi = getattr(request.user, 'personnel', None)
@@ -1601,6 +1645,13 @@ def profile(request):
 
 def operations_details(request, operation_id):
     template = "operations_details.html"
+    # ← ajout : opération d'une autre institution de la personne → bascule, puis réaffichage ; hors de ses institutions → refus
+    _op = Operation.objects.filter(id=operation_id).first()
+    if _op is None or not peut_agir_sur_operation(request, _op):
+        dj_messages.error(request, "Cette opération n'appartient à aucune de vos institutions.")
+        return redirect('/alert_notifs/0/0/')
+    if basculer_vers_operation(request, _op):
+        return redirect(request.get_full_path())
     context = basis(request)
     operations_details_file=OperationFile.objects.all()
     context['operations_details_file']=operations_details_file
@@ -1786,9 +1837,10 @@ def decision(request, nature="#", operation_id=0, operation_rapport_id=None):
         operation = Operation.objects.get(id=operation_id)
 
         if operation.institution() != context["actual_institution"]:
-            institution = operation.institution()
-            request.user.personnel.actual_institution = institution
-            request.user.personnel.save()
+            # ← corrigé : la bascule n'a lieu que vers une institution de la personne (avant : n'importe laquelle)
+            if not basculer_vers_operation(request, operation):
+                dj_messages.error(request, "Cette opération n'appartient à aucune de vos institutions.")
+                return redirect('/alert_notifs/0/0/')
             context = basis(request)
 
         if context["actual_institution"].repeat_mode == True:
@@ -2589,6 +2641,7 @@ def basis(request):
         context['operations_modules'] = Aggregate.objects.filter(
             m_institution__id=actual_institution.id).select_related('m_institution').first()
         context.update(compteurs_jalons(actual_institution))     # opérations et jalons en retard, réalisés à valider
+        context['etapes_a_valider'] = etapes_a_valider_de(getattr(request.user, 'personnel', None))   # ← ajout
         context.update(contexte_periode(request, actual_institution, context))   # ← ajout : période observée (capsule du haut)
 
     else:
@@ -6829,6 +6882,9 @@ def rejet_rapport(request, id):
         try:
             new_etat = 0
             operation = get_object_or_404(Operation, id=id)
+            if not peut_agir_sur_operation(request, operation):      # ← ajout : jamais l'opération d'une autre institution
+                dj_messages.error(request, "Cette opération n'appartient à aucune de vos institutions.")
+                return redirect('/')
             operation.etat = new_etat
             operation.save()
 
@@ -8460,7 +8516,7 @@ def configurations_admin(request):
     periode = Periode.objects.all()
     context['periode'] = periode
     context['dataset'] = dataset
-    etapes = Etape.objects.filter(institution = actual_institution.id)
+    etapes = Etape.objects.all().order_by('nature__intitule', 'numero_ordre', 'id')   # ← référentiel commun à toutes les institutions
     context['etapes'] = etapes
     devise = Devise.objects.all()
     context ['devise'] = devise
@@ -12334,7 +12390,7 @@ def delete_etape(request, id):
     # Utiliser get_object_or_404 pour gérer le cas où l'objet n'existe pas
     etape = get_object_or_404(Etape, id=id)
 
-    dependent_models = [Operation]
+    dependent_models = [Operation, EtapeOperation]   # ← ajout : une étape planifiée dans une opération ne se supprime pas
 
     # Vérifier si l'étape est utilisée dans l'un de ces modèles
     for model in dependent_models:
@@ -12367,9 +12423,7 @@ def sum_duree(request):
     total_duree = 0
     
     if field:
-        total_duree = Etape.objects.filter(
-            institution=context['actual_institution']
-        ).aggregate(total=Sum(field))['total'] or 0
+        total_duree = Etape.objects.all().aggregate(total=Sum(field))['total'] or 0   # ← référentiel commun
 
     context['total_duree'] = total_duree
     return render(request, 'configuration_admin.html', context)
@@ -12612,7 +12666,7 @@ def MatrixRACI(request):
         'operation': operation,
         'structure': structure,
         'nature': NatureOperation.objects.all(),
-        'etapes': Etape.objects.filter(institution=actual_institution),
+        'etapes': Etape.objects.all().order_by('numero_ordre', 'id'),      # ← référentiel commun à toutes les institutions
         'personnels': personnels,
         'members': personnels,
         'source_financement': SourceFinancement.objects.filter(institution=actual_institution),
@@ -16454,7 +16508,7 @@ def search_etape(request):
     intensite = request.GET.get('intensite')
     
     context = basis(request)
-    etapes = Etape.objects.filter(institution=context['actual_institution'])
+    etapes = Etape.objects.all()                                       # ← référentiel commun à toutes les institutions
 
     if nature_id:
         etapes = etapes.filter(nature=nature_id)
@@ -16467,6 +16521,7 @@ def search_etape(request):
         total_duration = etapes.aggregate(total=Sum(field))['total'] or 0
         etapes = etapes.filter(**{f"{field}__gt": 0})
 
+    etapes = etapes.order_by('numero_ordre', 'id')                     # ← ajout : dans l'ordre des étapes
     context.update({'etapes': etapes, 'intensite': intensite, 'total_duration': total_duration})
     return render(request, 'etapes.html', context)
 
@@ -16481,8 +16536,11 @@ def define_etape(request, id):
     'personnels':Personnel.objects.filter(actual_institution = actual_institution),
     'source_financement':SourceFinancement.objects.filter(institution=actual_institution),
     'structure': Structure.objects.filter(institution=actual_institution),
-    'nature': NatureOperation.objects.all(),
-    'etapes':Etape.objects.all(),
+    'nature': NatureOperation.objects.all().order_by('intitule'),               # ← référentiel commun à toutes les institutions
+    # ← la liste attend le choix d'une nature (sinon toutes les natures se mélangent dans un même plan) ;
+    #   une institution sans nature voit directement toutes ses étapes
+    'etapes': (Etape.objects.none() if NatureOperation.objects.exists()
+               else Etape.objects.all().order_by('numero_ordre', 'id')),
     'categorie_operation': CategorieOperation.objects.filter(institution=actual_institution),
     'total_duration':0,
  
@@ -16506,15 +16564,34 @@ def detail_personnel(request, mail):
 
 
 def save_operation_step(request):
+    """← ajout : tout dans une transaction. Une erreur au milieu ne laisse ni opération sans jalons ni montant
+    ajouté à la hiérarchie ; les tâches asynchrones (mail, financement) ne partent qu'après l'enregistrement."""
+    with db_transaction.atomic():
+        return _save_operation_step(request)
+
+
+def _save_operation_step(request):
     context = basis(request)
     actual_institution = context.get('actual_institution')
     
     # Détection de la requête Fetch/AJAX
     is_ajax = request.headers.get('Accept') == 'application/json'
 
+    def _refus(message, statut=400):
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'message': message}, status=statut)
+        dj_messages.error(request, message)
+        return redirect(request.META.get('HTTP_REFERER', '/'))
+
+    if actual_institution is None:
+        return _refus("Aucune institution active.", 403)
     try:
         r_tache_id = request.POST.get('tache')
         r_tache = Tache.objects.get(id=int(r_tache_id))
+        # ← ajout : la tâche doit appartenir à l'institution active (fail-closed)
+        if not request.user.is_superuser and not InsitutionEntities.objects.filter(
+                m_institution=actual_institution, m_entity_type_id=r_tache.m_type_entity_id).exists():
+            return _refus("Cette tâche n'appartient pas à votre institution.", 403)
         
         # Helper pour récupérer le personnel
         def get_person(key):
@@ -16531,6 +16608,15 @@ def save_operation_step(request):
         # Dates et infos de base
         date_debut = request.POST.get('date_debut', '').strip()
         date_echeance_str = request.POST.get('date_echeance', '').strip()
+
+        # ← ajout : les étapes sont vérifiées AVANT de créer quoi que ce soit
+        lignes_etapes, erreurs_etapes, avert_etapes = lire_etapes_postees(request.POST, actual_institution, _jour(date_debut))
+        if erreurs_etapes:
+            return _refus("Les étapes ne sont pas valides :\n• " + "\n• ".join(erreurs_etapes))
+        if lignes_etapes and not date_echeance_str:
+            date_echeance_str = lignes_etapes[-1]['date_fin'].isoformat()   # l'opération finit avec sa dernière étape
+        if lignes_etapes and _jour(date_echeance_str) and _jour(date_echeance_str) < lignes_etapes[-1]['date_fin']:
+            avert_etapes.append(f"L'échéance de l'opération ({_jour(date_echeance_str):%d/%m/%Y}) est avant la fin de la dernière étape.")
         mois = request.POST.get('mois')
         structure_id = request.POST.get('structure', '').strip()
         
@@ -16591,41 +16677,26 @@ def save_operation_step(request):
             data_to_send[s_id] = montant
 
         # 3. Envoi au broker Redis (.delay ne bloque pas l'utilisateur)
-        async_register_sources_financement.delay(
-            operation.id, 
-            actual_institution.id, 
+        db_transaction.on_commit(lambda: async_register_sources_financement.delay(   # ← après l'enregistrement réel
+            operation.id,
+            actual_institution.id,
             data_to_send
-        )
+        ))
 
-        etapes_ids = request.POST.getlist('etape_ids')
+        # ← corrigé : les étapes vont dans leur table dédiée (EtapeOperation), une ligne par (opération, étape).
+        #   Avant : IndicateurValeur retrouvé par l'étape seule — une 2e opération avec la même étape écrasait la 1re.
+        etapes_creees = creer_etapes_operation(operation, lignes_etapes, r_perso, request.POST.get('intensite', ''))
 
-        
-        for etape_id in etapes_ids:
-            duree = request.POST.get(f'duree_{etape_id}')
-            date_fin = request.POST.get(f'date_fin_{etape_id}')
-            progression = request.POST.get(f'progression_{etape_id}')
-            
-            # Validation simple
-            if date_fin:
-                # Sauvegarde ou mise à jour
-                obj, created = IndicateurValeur.objects.update_or_create(
-                    etape_id=etape_id,
-                    defaults={
-                        'duree': duree,
-                        'date_enregistrement': date_fin,
-                        'valeur': progression,
-                        'operation': operation,
-                    }
-                )
-            
-        send_operation_mail.delay(operation.id)
+        db_transaction.on_commit(lambda: send_operation_mail.delay(operation.id))
 
         if is_ajax:
-            return JsonResponse({'status': 'success', 'tache_id': r_tache.id})
+            return JsonResponse({'status': 'success', 'tache_id': r_tache.id, 'operation_id': operation.id,
+                                 'etapes': len(etapes_creees), 'avertissements': avert_etapes})
         
         return redirect(f"/taches/{r_tache.id}/")
 
     except Exception as e:
+        db_transaction.set_rollback(True)                                 # ← ajout : rien de créé à moitié
         if is_ajax:
             return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
         return redirect(request.META.get('HTTP_REFERER','/'))
@@ -16633,12 +16704,34 @@ def save_operation_step(request):
 
 def details_etapes(request, id):
     context = basis(request)
-    operation = Operation.objects.get(id=int(id))
-    
-    # Optimisation : on charge l'objet lié 'etape' pour éviter des requêtes supplémentaires dans la boucle
-    etapes = IndicateurValeur.objects.filter(operation_id=operation).select_related('etape')
-    
-    template = 'details-etape.html'
+    operation = get_object_or_404(Operation, id=int(id))
+    if not peut_agir_sur_operation(request, operation):                # ← ajout : cloisonnement
+        return redirect('/')
+
+    # étapes de l'opération (table EtapeOperation). Les noms d'avant restent lisibles dans le gabarit :
+    # etape.intitule, valeur (= progression prévue), date_enregistrement (= fin prévue), duree.
+    etapes = (EtapeOperation.objects.filter(operation=operation)
+              .select_related('etape', 'responsable', 'declare_par', 'valide_par').prefetch_related('evenements__auteur')
+              .order_by('ordre', 'date_fin_prevue', 'id'))
+    etapes = list(etapes)
+    aujourd_hui = timezone.localdate()
+    precedent = 0.0
+    for eo in etapes:                                       # ← ajout : ce que la personne peut faire sur chaque étape
+        d = droits_etape(request, eo, context)
+        eo.peut_r, eo.peut_a, eo.etat_affiche = d['R'], d['A'], etat_etape(eo, aujourd_hui)
+        eo.part = max(float(eo.progression_prevue) - precedent, 0.5)      # largeur du tronçon dans la règle 0 → 100 %
+        eo.nom_responsable = notif_meal.nom_personne(eo.responsable)
+        eo.nom_decideur = notif_meal.nom_personne(eo.valide_par)
+        eo.nom_accountable = notif_meal.nom_personne(operation.accountable)      # le même que celui de l'opération
+        precedent = max(precedent, float(eo.progression_prevue))
+    context.update({'courante': next((e for e in etapes if e.statut not in (EtapeOperation.VALIDEE, EtapeOperation.REALISEE)), None),
+                    'nb_validees': sum(e.statut == EtapeOperation.VALIDEE for e in etapes),
+                    'avancement_etapes': max([float(e.progression_prevue) for e in etapes if e.statut == EtapeOperation.VALIDEE] or [0]),
+                    'aujourd_hui': aujourd_hui,
+                    'nom_responsable': notif_meal.nom_personne(operation.personnel),
+                    'nom_approbateur': notif_meal.nom_personne(operation.accountable)})
+
+    template = 'etapes-operation.html'          # ← nouvelle page (l'ancienne details-etape.html reste lisible : mêmes clés)
     context.update({
         'operation': operation,
         'etape': etapes
@@ -16793,6 +16886,19 @@ def accountable(request):
     context['alertes_validation'] = alertes
     context['nb_critiques'] = sum(1 for a in alertes if a['niveau'] == 'critique')
     context['examiner'] = request.GET.get('examiner', '') if (request.GET.get('examiner') or '').isdigit() else ''
+
+    # ← ajout : étapes déclarées réalisées qui attendent CETTE personne (accountable), dans ses institutions
+    if personnel is not None and actual_institution is not None:
+        ops_etapes, dos_etapes = dossiers_etapes(personnel, institutions_du_personnel(personnel) | {actual_institution.id})
+    else:
+        ops_etapes, dos_etapes = [], {}
+    nb_par_op = {d['id']: d['nb'] for d in ops_etapes}
+    for o in operation_accountable:
+        o.nb_etapes_a_valider = nb_par_op.get(o.id, 0)
+    context['operations_etapes'] = ops_etapes
+    context['dossiers_etapes'] = {str(k): v for k, v in dos_etapes.items()}
+    context['etapes_a_valider_perso'] = sum(nb_par_op.values())
+    context['examiner_etapes'] = request.GET.get('etapes', '') if (request.GET.get('etapes') or '').isdigit() else ''
     return render(request, 'accountable.html', context)
 
 
@@ -16802,7 +16908,7 @@ def count_accountable_operation(request):
     actual_institution = context.get('actual_institution')
     
     if not actual_institution or not hasattr(request.user, 'personnel'):
-        return JsonResponse({'data_accountable': 0})
+        return JsonResponse({'data_accountable': 0, 'data_etapes': 0})
 
     count_operation_accountable = Operation.objects.filter(
         accountable=request.user.personnel, 
@@ -16810,7 +16916,8 @@ def count_accountable_operation(request):
         etat=1
     ).count()
 
-    return JsonResponse({'data_accountable': count_operation_accountable})
+    return JsonResponse({'data_accountable': count_operation_accountable,
+                         'data_etapes': etapes_a_valider_de(request.user.personnel)})   # ← ajout : étapes à valider
 
 
 def TacheInformed(request):
@@ -16906,6 +17013,9 @@ def details_operation(request, id):
     template = 'details-operation.html'
     context = basis(request)
     actual_institution = context.get('actual_institution')
+    # ← ajout : opération d'une autre institution de la personne → on bascule dessus, puis on réaffiche
+    if basculer_vers_operation(request, Operation.objects.filter(id=int(id)).first()):
+        return redirect(request.get_full_path())
     operation = get_object_or_404(Operation, id=int(id), m_institution=actual_institution)
 
     context.update({
@@ -19174,20 +19284,411 @@ from .api_securisee import OperationViewSet, IndicateurViewSet, PersonnelViewSet
 # ---------------------------------------------------------------------------------------------------
 
 def _jour(x):
-    """date ou datetime → date (None reste None)."""
+    """date, datetime ou texte de formulaire → date ; vide ou illisible → None.
+    (save_rapport pose date_realisation telle que reçue du formulaire : « 2026-12-29 » est un texte, pas une date.)"""
     if isinstance(x, datetime.datetime):
         return timezone.localtime(x).date() if timezone.is_aware(x) else x.date()
-    return x
+    if isinstance(x, datetime.date):
+        return x
+    if isinstance(x, str):
+        x = x.strip()
+        if not x:
+            return None
+        for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%d-%m-%Y'):
+            try:
+                return datetime.datetime.strptime(x[:19], fmt).date()
+            except ValueError:
+                continue
+        return None
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------
+#  Plusieurs institutions : une personne voit et traite les opérations de TOUTES les institutions où elle est
+#  rattachée (fonction, structure, propriétaire), et d'aucune autre (fail-closed).
+# ---------------------------------------------------------------------------------------------------
+def institutions_du_personnel(personnel):
+    """Ids des institutions auxquelles la personne est rattachée."""
+    if personnel is None:
+        return set()
+    ids = set(Personnel_Function.objects.filter(m_personnel=personnel, m_institution__isnull=False)
+              .values_list('m_institution_id', flat=True))
+    ids |= set(Personnel_Structure.objects.filter(m_personnel=personnel, m_structure__institution__isnull=False)
+               .values_list('m_structure__institution_id', flat=True))
+    if personnel.bd_user_id:
+        ids |= set(Institution.objects.filter(owner__m_user_id=personnel.bd_user_id).values_list('id', flat=True))
+    if personnel.actual_institution_id:
+        ids.add(personnel.actual_institution_id)
+    return ids
+
+
+def peut_agir_sur_operation(request, operation):
+    """Vrai si l'opération appartient à une institution de la personne (ou superutilisateur). Sinon : refus."""
+    if operation is None:
+        return False
+    if request.user.is_superuser:
+        return True
+    perso = getattr(request.user, 'personnel', None)
+    if perso is None or operation.m_institution_id is None:
+        return False
+    return operation.m_institution_id in institutions_du_personnel(perso)
+
+
+def basculer_vers_operation(request, operation):
+    """Ouvre l'opération d'une autre institution de la personne : son institution active devient celle de
+    l'opération (comme le fait déjà la page Décision). Renvoie True si une bascule a eu lieu."""
+    perso = getattr(request.user, 'personnel', None)
+    if (perso is None or operation is None or operation.m_institution_id is None
+            or operation.m_institution_id == perso.actual_institution_id or not peut_agir_sur_operation(request, operation)):
+        return False
+    perso.actual_institution_id = operation.m_institution_id
+    perso.save(update_fields=['actual_institution'])
+    return True
+
+
+# ---------------------------------------------------------------------------------------------------
+#  ÉTAPES d'une opération : une autre façon de détailler l'opération que les jalons.
+#  Table dédiée EtapeOperation (prévu + réalisé + décision) et son journal EvenementEtape.
+# ---------------------------------------------------------------------------------------------------
+def lire_etapes_postees(post, institution, date_debut=None):
+    """Lit etape_ids / progression_<id> / date_fin_<id> / duree_<id> du formulaire.
+    Renvoie (lignes, erreurs, avertissements). Aucune écriture."""
+    ids = [i for i in post.getlist('etape_ids') if str(i).isdigit()]
+    etapes = {e.id: e for e in Etape.objects.filter(id__in=ids)}         # ← référentiel commun : toute étape existante est utilisable
+    lignes, erreurs, avert = [], [], []
+    for brut in dict.fromkeys(ids):                                   # même étape cochée deux fois : une seule ligne
+        e = etapes.get(int(brut))
+        if e is None:
+            erreurs.append("Une étape choisie n'existe plus dans le référentiel : rechargez la page.")
+            continue
+        nom = e.intitule or f"Étape {e.numero_ordre or ''}".strip()
+        p_txt = str(post.get(f'progression_{brut}', '') or '').replace('%', '').replace(',', '.').strip()
+        if p_txt == '' and e.progression is not None:
+            p_txt = str(e.progression)                               # progression de l'étape par défaut
+        try:
+            prog = Decimal(p_txt).quantize(Decimal('0.01'))
+            if not Decimal('0') < prog <= Decimal('100'):
+                raise ValueError
+        except Exception:
+            erreurs.append(f"« {nom} » : la progression doit être un nombre entre 1 et 100.")
+            continue
+        fin = _jour(post.get(f'date_fin_{brut}'))
+        if fin is None:
+            erreurs.append(f"« {nom} » : indiquez la date de fin.")
+            continue
+        if date_debut and fin < date_debut:
+            erreurs.append(f"« {nom} » : la date de fin ({fin:%d/%m/%Y}) est avant le début de l'opération ({date_debut:%d/%m/%Y}).")
+            continue
+        duree = post.get(f'duree_{brut}')
+        lignes.append({'etape': e, 'nom': nom, 'progression': prog, 'date_fin': fin,
+                       'ordre': e.numero_ordre if e.numero_ordre is not None else 9999,
+                       'duree': int(duree) if str(duree or '').isdigit() else None})
+    lignes.sort(key=lambda l: (l['date_fin'], l['ordre'], l['progression']))
+    for a, b in zip(lignes, lignes[1:]):                              # un plan cumulé ne recule jamais
+        if b['progression'] < a['progression']:
+            erreurs.append(f"« {b['nom']} » ({b['progression']:g} %) finit après « {a['nom']} » ({a['progression']:g} %) "
+                           "mais prévoit moins : la progression est cumulée, elle doit augmenter d'une étape à l'autre.")
+        elif b['progression'] == a['progression']:
+            avert.append(f"« {a['nom']} » et « {b['nom']} » prévoient le même avancement ({a['progression']:g} %).")
+    if lignes and lignes[-1]['progression'] < 100:
+        avert.append(f"La dernière étape s'arrête à {lignes[-1]['progression']:g} % : l'opération ne sera jamais prévue à 100 %.")
+    return lignes, erreurs, avert
+
+
+def _lien_etapes(op_id):
+    """Adresse de la page des étapes (route nommée « details-etapes » de votre urls.py)."""
+    try:
+        return reverse('details-etapes', args=[op_id])
+    except Exception:
+        return f"/details-etapes/{op_id}/"
+
+
+def chemin_etapes(liste):
+    """À partir des étapes d'une opération (dicts avec prevu, etat, jours…), ajoute à chaque étape sa PART de la
+    progression (prevu − prevu précédent) et son départ sur la barre ; renvoie l'étape en cours.
+    Étape en cours = la première non validée et non déclarée (sinon la première déclarée en attente)."""
+    avant = 0.0
+    for x in liste:
+        prevu = float(x.get('prevu') or 0)
+        x['depart'] = round(min(avant, 100), 2)
+        x['part'] = round(max(prevu - avant, 0), 2)
+        avant = max(avant, prevu)
+    courante = next((x for x in liste if x['etat'] not in ('valide', 'en_attente')), None) \
+        or next((x for x in liste if x['etat'] == 'en_attente'), None)
+    for x in liste:
+        x['courante'] = x is courante
+    return courante
+
+
+def _journal_etape(eo, action, auteur=None, avant='', commentaire=''):
+    EvenementEtape.objects.create(etape_operation=eo, action=action, auteur=auteur, statut_avant=avant,
+                                  statut_apres=eo.statut, commentaire=(commentaire or '')[:4000])
+
+
+def creer_etapes_operation(operation, lignes, personnel=None, intensite=''):
+    """Crée le plan d'étapes de l'opération (EtapeOperation), dans l'ordre des dates de fin."""
+    creees, debut = [], _jour(operation.date_debut)
+    for i, l in enumerate(lignes, start=1):
+        eo = EtapeOperation.objects.create(
+            operation=operation, etape=l['etape'], institution=operation.m_institution, ordre=i,
+            intitule=l['nom'][:255], progression_prevue=l['progression'],
+            intensite=intensite if intensite in ('FAIBLE', 'MOYENNE', 'GRANDE') else '',
+            duree_prevue=l['duree'], date_debut_prevue=debut, date_fin_prevue=l['date_fin'],
+            responsable=personnel or operation.personnel)          # accountable : recopié de l'opération par le modèle
+        _journal_etape(eo, 'creation', personnel)
+        creees.append(eo)
+        debut = l['date_fin']
+    return creees
+
+
+def etat_etape(eo, aujourd_hui):
+    """valide | en_attente (réalisée, à valider) | rejete | retard | a_soumettre (fin aujourd'hui) | avenir."""
+    if eo.statut == EtapeOperation.VALIDEE:
+        return 'valide'
+    if eo.statut == EtapeOperation.REALISEE:
+        return 'en_attente'
+    if eo.statut == EtapeOperation.REJETEE:
+        return 'rejete'
+    jours = (eo.date_fin_prevue - aujourd_hui).days
+    return 'retard' if jours < 0 else ('a_soumettre' if jours == 0 else 'avenir')
+
+
+def etapes_des_operations(op_ids, aujourd_hui=None):
+    """{operation_id: [étapes en dicts, dans l'ordre]} (1 requête)."""
+    aujourd_hui = aujourd_hui or timezone.localdate()
+    res = {}
+    for eo in EtapeOperation.objects.filter(operation_id__in=list(op_ids)).order_by('operation_id', 'ordre', 'date_fin_prevue', 'id'):
+        liste = res.setdefault(eo.operation_id, [])
+        d = eo.date_fin_prevue
+        jours = (d - aujourd_hui).days
+        liste.append({'id': eo.id, 'etape_id': eo.etape_id, 'n': len(liste) + 1, 'nom': eo.intitule,
+                      'prevu': float(eo.progression_prevue), 'duree': eo.duree_prevue, 'etat': etat_etape(eo, aujourd_hui),
+                      'statut': eo.statut, 'jours': jours, 'retard_j': -jours if jours < 0 else 0,
+                      'date': d.isoformat(), 'date_fr': d.strftime('%d/%m/%Y'),
+                      'motif': eo.motif_rejet or '', 'commentaire': eo.commentaire or ''})
+    return res
+
+
+# ---- circuit d'une étape : démarrer → déclarer réalisée → valider / rejeter (→ reprendre) ; rouvrir ----
+TRANSITIONS_ETAPE = {        # valeurs de EtapeOperation.statut, en clair : views.py se charge même avant la migration
+    'demarrer':  ({'a_faire', 'rejetee'}, 'en_cours', 'R'),
+    'realiser':  ({'a_faire', 'en_cours', 'rejetee'}, 'realisee', 'R'),
+    # l'accountable valide dès que le responsable a déclaré l'étape (sans attendre sa date de fin) ;
+    # il peut invalider à tout moment une étape déclarée ou déjà validée (motif obligatoire)
+    'valider':   ({'realisee'}, 'validee', 'A'),
+    'rejeter':   ({'realisee', 'validee'}, 'rejetee', 'A'),
+    'rouvrir':   ({'validee'}, 'en_cours', 'A'),
+    'commenter': (None, None, 'R|A'),
+}
+
+
+def droits_etape(request, eo, context=None):
+    """{'R': soumet (le responsable), 'A': décide (l'accountable de l'opération, et lui seul)}.
+    Comme pour les jalons : pas de passe-droit administrateur, et chacun son rôle."""
+    if not peut_agir_sur_operation(request, eo.operation):
+        return {'R': False, 'A': False}
+    moi = getattr(request.user, 'personnel', None)
+    if moi is None:
+        return {'R': False, 'A': False}
+    op = eo.operation
+    if hasattr(eo, 'accountable_id') and eo.accountable_id != op.accountable_id:     # ancien enregistrement : on réaligne
+        EtapeOperation.objects.filter(id=eo.id).update(accountable_id=op.accountable_id)
+        eo.accountable_id = op.accountable_id
+    return {'R': moi.id in {eo.responsable_id, op.personnel_id} - {None},
+            'A': op.accountable_id is not None and moi.id == op.accountable_id}
+
+
+@login_required(login_url='/log_account')
+@require_POST
+def action_etape_operation(request, id):
+    """POST action=demarrer|realiser|valider|rejeter|rouvrir|commenter (+ commentaire, motif, date_fin_reelle, justificatif).
+    Réponse JSON : {ok, statut, libelle, message}."""
+    context = basis(request)
+    eo = EtapeOperation.objects.select_related('operation', 'operation__personnel', 'operation__accountable').filter(id=id).first()
+    action = request.POST.get('action', '')
+    if eo is None or action not in TRANSITIONS_ETAPE:
+        return JsonResponse({'ok': False, 'message': "Étape ou action inconnue."}, status=404)
+    droits = droits_etape(request, eo, context)
+    depuis, vers, qui = TRANSITIONS_ETAPE[action]
+    if not any(droits[r] for r in qui.split('|')):
+        return JsonResponse({'ok': False, 'message': "Vous n'avez pas le rôle pour cette action sur cette étape."}, status=403)
+    moi = getattr(request.user, 'personnel', None)
+    commentaire = (request.POST.get('commentaire') or '').strip()
+    if action == 'commenter':
+        if not commentaire:
+            return JsonResponse({'ok': False, 'message': "Écrivez un commentaire."}, status=400)
+        _journal_etape(eo, 'commentaire', moi, eo.statut, commentaire)
+        return JsonResponse({'ok': True, 'statut': eo.statut, 'libelle': eo.get_statut_display(), 'message': "Commentaire ajouté."})
+    if action == 'valider' and eo.statut != 'realisee' and eo.statut != 'validee':
+        return JsonResponse({'ok': False, 'message': "Le responsable n'a pas encore déclaré cette étape réalisée : "
+                                                     "la validation attend sa déclaration."}, status=409)
+    if eo.statut not in depuis:
+        return JsonResponse({'ok': False, 'message': f"Impossible depuis l'état « {eo.get_statut_display()} »."}, status=409)
+    if action in ('valider', 'rejeter') and moi is not None and eo.declare_par_id == moi.id:
+        return JsonResponse({'ok': False, 'message': "On ne valide pas sa propre déclaration."}, status=403)
+    if action == 'realiser':
+        avant = EtapeOperation.objects.filter(operation=eo.operation, ordre__lt=eo.ordre) \
+            .exclude(statut__in=(EtapeOperation.REALISEE, EtapeOperation.VALIDEE)).order_by('ordre').first()
+        if avant is not None:
+            return JsonResponse({'ok': False, 'message': f"L'étape précédente « {avant.intitule} » n'est pas encore réalisée."}, status=409)
+    if action == 'rejeter':
+        motif = (request.POST.get('motif') or commentaire).strip()
+        if not motif:
+            return JsonResponse({'ok': False, 'message': "Indiquez le motif du rejet."}, status=400)
+
+    aujourd_hui, maintenant, statut_avant = timezone.localdate(), timezone.now(), eo.statut
+    with db_transaction.atomic():
+        eo.statut = vers
+        if action == 'demarrer':
+            eo.date_debut_reelle = eo.date_debut_reelle or aujourd_hui
+        elif action == 'realiser':
+            fin = _jour(request.POST.get('date_fin_reelle')) or aujourd_hui
+            if fin > aujourd_hui:
+                return JsonResponse({'ok': False, 'message': "La date de réalisation ne peut pas être dans le futur."}, status=400)
+            eo.date_debut_reelle = eo.date_debut_reelle or fin
+            eo.date_fin_reelle, eo.declare_par, eo.declare_le = fin, moi, maintenant
+            eo.commentaire = commentaire or eo.commentaire
+            eo.motif_rejet = ''
+            if request.FILES.get('justificatif'):
+                eo.justificatif = request.FILES['justificatif']
+        elif action == 'valider':
+            eo.valide_par, eo.valide_le = moi, maintenant
+            eo.motif_rejet = ''
+        elif action == 'rejeter':
+            eo.motif_rejet, eo.valide_par, eo.valide_le = motif, moi, maintenant
+        elif action == 'rouvrir':
+            eo.valide_par, eo.valide_le = None, None
+        eo.save()
+        _journal_etape(eo, {'demarrer': 'demarrage', 'realiser': 'realisation', 'valider': 'validation',
+                            'rejeter': 'rejet', 'rouvrir': 'reouverture'}[action], moi, statut_avant,
+                       motif if action == 'rejeter' else commentaire)
+        # ← ajout : comme pour les jalons — historique daté, puis remontée opération → tâche → niveaux → institution
+        op = eo.operation
+        nom_etape = f"Étape {eo.ordre} « {eo.intitule} »"
+        if action == 'realiser':
+            historiser(op, 'etape_declaree', moi, commentaire or f"{nom_etape} déclarée réalisée", taux_declare=eo.progression_prevue)
+            propager_avancement(op)                                   # déclaré : niveau_execution, Institution.process
+        elif action == 'valider':
+            historiser(op, 'etape_validee', moi, commentaire or f"{nom_etape} validée",
+                       taux_valide=eo.progression_prevue, taux_declare=eo.progression_prevue)
+            propager_avancement(op, valide=True)                      # validé : niveau_execution_valide, Institution.process_valid
+            propager_avancement(op)
+        elif action == 'rejeter':
+            historiser(op, 'etape_rejetee', moi, motif or f"{nom_etape} rejetée", taux_declare=eo.progression_prevue)
+            if statut_avant == 'validee':
+                propager_avancement(op, valide=True)                  # invalidée : elle sort aussi du validé
+            propager_avancement(op)                                   # le rejet retire l'étape du déclaré
+        elif action == 'rouvrir':
+            historiser(op, 'etape_rouverte', moi, commentaire or f"{nom_etape} rouverte")
+            propager_avancement(op, valide=True)                      # une étape rouverte ne compte plus, ni validée ni déclarée
+            propager_avancement(op)
+        evenement = {'realiser': 'etape_realisee', 'valider': 'etape_validee', 'rejeter': 'etape_rejetee'}.get(action)
+        if evenement:
+            notif_meal.notifier(evenement, eo.operation, acteur=moi,
+                                extra={'etape': eo.intitule, 'motif': eo.motif_rejet, 'commentaire': commentaire,
+                                       'prevu': eo.progression_prevue, 'date_jalon': eo.date_fin_prevue},
+                                lien=(f"/accountable/?etapes={eo.operation_id}" if action == 'realiser'
+                                      else _lien_etapes(eo.operation_id) + f"#etape-{eo.id}"),
+                                cle=f"{evenement}:{eo.id}:{maintenant:%Y%m%d%H%M%S}")
+    op = eo.operation
+    op.refresh_from_db(fields=['niveau_execution', 'niveau_execution_valide'])
+    return JsonResponse({'ok': True, 'statut': eo.statut, 'libelle': eo.get_statut_display(),
+                         'operation': {'id': op.id, 'declare': float(op.niveau_execution or 0), 'valide': float(op.niveau_execution_valide or 0)},
+                         'message': {'demarrer': "Étape démarrée.", 'realiser': "Étape déclarée réalisée : elle part chez l'approbateur.",
+                                     'valider': "Étape validée." + _note_chaine(eo),
+                                     'rejeter': ("Étape invalidée" if statut_avant == 'validee' else "Étape rejetée") + " : le responsable est prévenu.",
+                                     'rouvrir': "Étape rouverte."}[action]})
+
+
+def _note_chaine(eo):
+    """Une étape validée avant les précédentes ne compte qu'une fois la chaîne complète : on le dit."""
+    avant = EtapeOperation.objects.filter(operation_id=eo.operation_id, ordre__lt=eo.ordre).exclude(statut='validee').count()
+    if not avant:
+        return ""
+    quoi = "l'étape précédente sera validée" if avant == 1 else f"les {avant} étapes précédentes seront validées"
+    return f" Elle comptera dans l'avancement quand {quoi}."
+
+
+def etapes_a_valider_de(personnel):
+    """Étapes déclarées réalisées qui attendent CETTE personne comme accountable, toutes institutions confondues."""
+    if personnel is None:
+        return 0
+    try:
+        return EtapeOperation.objects.filter(statut='realisee', operation__accountable=personnel).count()
+    except Exception:                                    # table pas encore migrée
+        return 0
+
+
+def dossiers_etapes(personnel, institutions=None, aujourd_hui=None):
+    """Étapes déclarées réalisées qui attendent la décision de CET accountable.
+    -> (operations [dicts, les plus anciennes attentes d'abord], {op_id: [pièces]})"""
+    if personnel is None:
+        return [], {}
+    aujourd_hui = aujourd_hui or timezone.localdate()
+    qs = (EtapeOperation.objects.filter(statut=EtapeOperation.REALISEE, operation__accountable=personnel)
+          .select_related('operation', 'operation__m_institution', 'operation__personnel', 'declare_par'))
+    if institutions is not None:
+        qs = qs.filter(operation__m_institution_id__in=list(institutions))
+    en_attente = list(qs)
+    if not en_attente:
+        return [], {}
+    op_ids = {e.operation_id for e in en_attente}
+    plans = {}
+    for e in EtapeOperation.objects.filter(operation_id__in=op_ids).order_by('operation_id', 'ordre', 'date_fin_prevue', 'id'):
+        plans.setdefault(e.operation_id, []).append(e)
+    journal = {}
+    for x in (EvenementEtape.objects.filter(etape_operation__in=en_attente).select_related('auteur').order_by('cree_le', 'id')):
+        journal.setdefault(x.etape_operation_id, []).append(
+            {'nature': {'realisation': 'soumission', 'validation': 'validation', 'rejet': 'rejet'}.get(x.action, 'commentaire'),
+             'action': x.get_action_display(), 'auteur': notif_meal.nom_personne(x.auteur) or 'Système',
+             'quand': timezone.localtime(x.cree_le).strftime('%d/%m/%Y %H:%M'), 'texte': x.commentaire or ''})
+    chemins = {}
+    for op_id, plan in plans.items():                              # petit chemin de l'opération (largeur = part de chaque étape)
+        prev, ch = 0.0, []
+        for p in plan:
+            ch.append({'n': p.ordre, 'nom': p.intitule, 'statut': p.statut, 'part': max(float(p.progression_prevue) - prev, 0.5)})
+            prev = max(prev, float(p.progression_prevue))
+        chemins[op_id] = ch
+    dossiers, ops = {}, {}
+    for e in en_attente:
+        plan = plans.get(e.operation_id, [e])
+        precedent = 0.0
+        for p in plan:
+            if p.id == e.id:
+                break
+            precedent = max(precedent, float(p.progression_prevue))
+        declare = timezone.localtime(e.declare_le).date() if e.declare_le else (e.date_fin_reelle or aujourd_hui)
+        attente = max((aujourd_hui - declare).days, 0)
+        dossiers.setdefault(e.operation_id, []).append({
+            'id': e.id, 'n': e.ordre, 'total': len(plan), 'nom': e.intitule,
+            'prevu': float(e.progression_prevue), 'precedent': precedent,
+            'date': e.date_fin_prevue.isoformat(), 'date_reelle': e.date_fin_reelle.isoformat() if e.date_fin_reelle else None,
+            'retard': e.jours_de_retard, 'declare_par': notif_meal.nom_personne(e.declare_par) or '—',
+            'declare_le': declare.isoformat(), 'attente': attente, 'commentaire': e.commentaire or '',
+            'justificatif': e.justificatif.url if e.justificatif else '',
+            'propre': e.declare_par_id == personnel.id, 'historique': journal.get(e.id, []),
+            'chemin': chemins.get(e.operation_id, [])})
+        o = e.operation
+        d = ops.setdefault(o.id, {'id': o.id, 'nom': o.nom or f"Opération {o.id}", 'sigle': getattr(o.m_institution, 'sigle', '') or '',
+                                  'responsable': notif_meal.nom_personne(o.personnel), 'nb': 0, 'attente': 0,
+                                  'echeance': o.date_echeance.isoformat() if o.date_echeance else '',
+                                  'lien': _lien_etapes(o.id)})
+        d['nb'] += 1
+        d['attente'] = max(d['attente'], attente)
+    for liste in dossiers.values():
+        liste.sort(key=lambda j: j['n'])
+    for d in ops.values():
+        d['niveau'] = 'critique' if d['attente'] >= 7 else ('attention' if d['attente'] >= 3 else '')
+    return sorted(ops.values(), key=lambda d: (-d['attente'], d['nom'])), dossiers
 
 
 def _jalon_de_l_institution(request, id, context=None):
-    """(context, jalon) — le jalon s'il appartient à l'institution active (ou superutilisateur), sinon (context, None)."""
+    """(context, jalon) — le jalon si son opération est dans une institution de la personne (ou superutilisateur),
+    sinon (context, None)."""
     context = context or basis(request)
-    institution = context.get('actual_institution')
     jalon = (JalonOperation.objects.select_related('operation', 'operation__personnel', 'operation__accountable')
              .filter(id=int(id)).first()) if str(id).isdigit() else None
-    if jalon is None or jalon.operation is None or (
-            not request.user.is_superuser and jalon.operation.m_institution_id != getattr(institution, 'id', None)):
+    if jalon is None or jalon.operation is None or not peut_agir_sur_operation(request, jalon.operation):
         return context, None
     return context, jalon
 
@@ -19403,14 +19904,67 @@ def modifier_jalon(request, id):
 # ---------------------------------------------------------------------------------------------------
 
 def _niveau_operation(operation, valide=False):
-    """Niveau d'exécution de l'opération (0–100) = dernier réalisé de ses jalons actifs.
-    Déclaré : dernier réalisé soumis (en attente ou validé). Validé : dernier réalisé validé."""
+    """Niveau d'exécution de l'opération (0–100) = dernier réalisé de ses jalons actifs, ou de ses étapes.
+    Déclaré : dernier réalisé soumis (en attente ou validé). Validé : dernier réalisé validé.
+    ← ajout : une opération détaillée par étapes avance avec elles (niveau_etapes) ; si elle a les deux, le plus élevé."""
     statuts = [JalonOperation.VALIDE] if valide else [JalonOperation.EN_ATTENTE, JalonOperation.VALIDE]
     dernier = (JalonOperation.objects
                .filter(operation=operation, actif=True, taux_realise__isnull=False, statut_validation__in=statuts)
                .order_by('-date_constat', '-date_saisie', '-id')
                .values_list('taux_realise', flat=True).first())
-    return Decimal(str(dernier)) if dernier is not None else Decimal('0')
+    niveau = Decimal(str(dernier)) if dernier is not None else Decimal('0')
+    return max(niveau, niveau_etapes(operation.id, valide) or Decimal('0'))
+
+
+STATUTS_DECLARES_ETAPE = ('realisee', 'validee')
+
+
+def _chaine_etapes(etapes, valide, date_ref=None):
+    """Progression atteinte par une suite d'étapes (dans l'ordre) : celle de la dernière étape d'une chaîne SANS TROU
+    depuis la première. Déclaré : réalisée ou validée ; validé : validée. Une étape rejetée ou à faire coupe la chaîne :
+    ce qui vient après ne compte pas tant qu'elle n'est pas reprise. date_ref : seules les décisions prises à cette date."""
+    atteint = None
+    for e in etapes:
+        statut = e['statut']
+        if valide:
+            ok = statut == 'validee' and (date_ref is None or (e['valide_le'] and timezone.localtime(e['valide_le']).date() <= date_ref))
+        else:
+            quand = e['date_fin_reelle'] or (timezone.localtime(e['declare_le']).date() if e['declare_le'] else None)
+            ok = statut in STATUTS_DECLARES_ETAPE and (date_ref is None or (quand is not None and quand <= date_ref))
+        if not ok:
+            break
+        atteint = max(atteint or Decimal('0'), Decimal(str(e['progression_prevue'])))
+    return atteint
+
+
+_CHAMPS_CHAINE = ('operation_id', 'statut', 'progression_prevue', 'date_fin_reelle', 'declare_le', 'valide_le')
+
+
+def niveau_etapes(operation_id, valide=False, date_ref=None):
+    """Niveau (0–100) atteint par les étapes d'une opération, None si elle n'a pas d'étape réalisée."""
+    try:
+        etapes = list(EtapeOperation.objects.filter(operation_id=operation_id).order_by('ordre', 'date_fin_prevue', 'id').values(*_CHAMPS_CHAINE))
+    except Exception:                                   # table pas encore migrée
+        return None
+    return _chaine_etapes(etapes, valide, date_ref)
+
+
+def niveaux_etapes_institution(institution, valide=False, date_ref=None):
+    """{operation_id: niveau} pour toutes les opérations par étapes de l'institution (1 requête)."""
+    try:
+        lignes = list(EtapeOperation.objects.filter(operation__m_institution=institution)
+                      .order_by('operation_id', 'ordre', 'date_fin_prevue', 'id').values(*_CHAMPS_CHAINE))
+    except Exception:
+        return {}
+    par_op = {}
+    for e in lignes:
+        par_op.setdefault(e['operation_id'], []).append(e)
+    res = {}
+    for oid, etapes in par_op.items():
+        n = _chaine_etapes(etapes, valide, date_ref)
+        if n is not None:
+            res[oid] = n
+    return res
 
 
 def propager_avancement(operation, valide=False):
@@ -19504,6 +20058,8 @@ LIBELLES_ACTION = {
     'jalons_acheves': "Jalons achevés automatiquement à la soumission", 'jalons_valides': "Jalons validés avec l'opération",
     'jalons_restaures': "Jalons remis dans leur état d'avant la soumission",
     'jalon_declare': "Réalisé déclaré sur un jalon", 'jalon_valide': "Réalisé de jalon validé", 'jalon_rejete': "Réalisé de jalon rejeté",
+    'etape_declaree': "Étape déclarée réalisée", 'etape_validee': "Étape validée", 'etape_rejetee': "Étape rejetée",
+    'etape_rouverte': "Étape rouverte",
 }
 
 
@@ -19621,6 +20177,8 @@ def apres_soumission_operation(operation, personnel=None, commentaire='', histor
             historique.save()
         else:
             historiser(operation, 'soumission', personnel, commentaire, **valeurs)
+        notif_meal.notifier('rapport_soumis', operation, acteur=personnel, extra={'commentaire': commentaire},
+                            cle=f"rapport_soumis:{operation.id}:{timezone.now():%Y%m%d%H%M%S}")
     return n
 
 
@@ -19628,12 +20186,16 @@ def apres_validation_operation(operation, personnel=None, commentaire=''):
     with db_transaction.atomic():
         historiser(operation, 'validation', personnel, commentaire, role=getattr(operation.accountable, 'nom', None),
                    taux_valide=Decimal(str(operation.niveau_execution_valide or 0)), montant_valide=Decimal(str(operation.montant_valide or 0)))
+        notif_meal.notifier('rapport_valide', operation, acteur=personnel, extra={'commentaire': commentaire},
+                            cle=f"rapport_valide:{operation.id}:{timezone.now():%Y%m%d%H%M%S}")
         return valider_jalons_operation(operation, personnel)
 
 
 def apres_rejet_operation(operation, personnel=None, commentaire='', action='rejet', role=None):
     with db_transaction.atomic():
         historiser(operation, action, personnel, commentaire, role=role)
+        notif_meal.notifier('rapport_renvoye' if action == 'renvoi' else 'rapport_rejete', operation, acteur=personnel,
+                            extra={'motif': commentaire or 'non précisé'}, cle=f"rapport_{action}:{operation.id}:{timezone.now():%Y%m%d%H%M%S}")
         return restaurer_jalons(operation, personnel)
 
 
@@ -19755,6 +20317,14 @@ def calculer_avancement(institution, valide=True, date_ref=None):
         dernier.setdefault(oid, taux)
     suivies = set(JalonOperation.objects.filter(operation__m_institution=institution, taux_realise__isnull=False)
                   .values_list('operation_id', flat=True))
+    # ← ajout : opérations détaillées par étapes (mêmes règles que propager_avancement, à la date voulue)
+    for oid, n in niveaux_etapes_institution(institution, valide, date_ref).items():
+        dernier[oid] = max(Decimal(str(dernier.get(oid) or 0)), n)
+    try:
+        suivies |= set(EtapeOperation.objects.filter(operation__m_institution=institution, statut__in=STATUTS_DECLARES_ETAPE)
+                       .values_list('operation_id', flat=True))
+    except Exception:
+        pass
 
     a_date = lambda d: date_ref is None or d is None or d <= date_ref
     ev, avec_histo = evenements_operations(institution, date_ref) if date_ref is not None else ({}, set())
@@ -20011,7 +20581,35 @@ def contexte_periode(request, institution, context):
         'date_reference': date_ref,
         'aujourdhui_iso': auj.isoformat(),
         'peut_recalculer': _est_admin(request, context),
+        'pouls_periode': _pouls_periode(periode, ordre, date_ref),      # ← ajout : barre du haut, « course contre le temps »
+        'periodes_diag': _diagnostic_periodes(institution, ordre),     # ← ajout : pourquoi la fenêtre des dates montre peu de périodes
     }
+
+
+def _diagnostic_periodes(institution, ordre):
+    """Explique ce qui limite les périodes proposées dans la fenêtre des dates (périodicité, dates du projet)."""
+    if institution is None:
+        return None
+    periodicite = getattr(institution, 'default_period', None)
+    total = PeriodeOk.objects.filter(periodicite=periodicite).count() if periodicite else 0
+    return {'nb': len(ordre), 'periodicite': str(periodicite) if periodicite else '',
+            'debut': _jour(institution.date_debut), 'fin': _jour(institution.date_fin),
+            'hors_projet': max(total - len([p for p in ordre if getattr(p, 'periodicite_id', None) == getattr(periodicite, 'id', -1)]), 0)}
+
+
+def _pouls_periode(periode, ordre, date_ref):
+    """Part du temps écoulé dans la période regardée (choisie, sinon en cours) à la date des chiffres."""
+    p = None
+    if periode is not None:
+        p = next((x for x in ordre if x.id == periode.id), None)
+    if p is None:
+        p = next((x for x in ordre if getattr(x, 'en_cours', False)), None)
+    if p is None or not p.debut_j or not p.fin_j or p.fin_j < p.debut_j:
+        return None
+    total = (p.fin_j - p.debut_j).days + 1
+    ecoule = min(max((date_ref - p.debut_j).days + 1, 0), total)
+    return {'libelle': p.libelle, 'du': p.debut_j, 'au': p.fin_j, 'temps_pct': round(100 * ecoule / total, 1),
+            'jours_restants': max((p.fin_j - date_ref).days, 0), 'jours_total': total}
 
 
 def resultats_periode(request, institution):
@@ -20165,6 +20763,14 @@ def _journal(jalon, auteur, nature, texte='', taux=None):
     return CommentaireJalon.objects.create(jalon=jalon, auteur=auteur, nature=nature, texte=(texte or '').strip(), taux=taux)
 
 
+def _signaler(evenement, operation=None, jalon=None, acteur=None, repli=None, **k):
+    """Notification par le moteur (réglages de l'institution). Tant que ses tables n'existent pas, l'ancien e-mail part."""
+    if notif_meal.INSTALLE:
+        notif_meal.notifier(evenement, operation, jalon=jalon, acteur=acteur, **k)
+    elif repli is not None:
+        repli()
+
+
 def _notifier(personnes, sujet, lignes):
     """Mail d'alerte, envoyé APRÈS l'enregistrement (on_commit). Une panne de mail ne bloque jamais une décision."""
     adresses = sorted({p.mail for p in personnes if p is not None and getattr(p, 'mail', None)})
@@ -20246,11 +20852,12 @@ def saisir_realise(request, id):
         historiser(jalon.operation, 'jalon_declare', personnel, commentaire or f"Jalon « {_nom_jalon(jalon)} » déclaré",
                    jalon=jalon, taux_declare=jalon.taux_realise)
         propager_avancement(jalon.operation)              # opération → tâche → niveaux → Institution.process
-        _notifier([jalon.operation.accountable], f"⏳ Jalon à valider : « {jalon.operation.nom} »", [
+        _signaler('jalon_declare', jalon.operation, jalon, personnel, extra={'commentaire': commentaire},
+                  cle=f"jalon_declare:{jalon.id}:{timezone.now():%Y%m%d%H%M%S}", repli=lambda: _notifier([jalon.operation.accountable], f"⏳ Jalon à valider : « {jalon.operation.nom} »", [
             f"{getattr(personnel, 'nom', None) or 'Un responsable'} a déclaré {jalon.taux_realise.normalize():f} % "
             f"sur le jalon « {_nom_jalon(jalon)} » (prévu {(jalon.taux_planifiee or 0).normalize():f} %).",
             f"Commentaire : {commentaire}" if commentaire else "Aucun commentaire.",
-            f"Examiner le dossier : /accountable/?examiner={jalon.operation_id}"])
+            f"Examiner le dossier : /accountable/?examiner={jalon.operation_id}"]))
     return _repondre(request, True, f"Jalon soumis : {jalon.taux_realise.normalize():f} % déclaré, il attend la validation.", retour,
                      jalon={'id': jalon.id, 'realise': float(jalon.taux_realise), 'statut': jalon.statut_validation})
 
@@ -20298,13 +20905,16 @@ def valider_jalon(request, id):
         else:
             _journal(jalon, personnel, CommentaireJalon.REJET, motif + (f"\n{commentaire}" if commentaire else ''), jalon.taux_realise)
             propager_avancement(jalon.operation)                # un rejet retire ce réalisé du déclaré
-        _notifier([jalon.saisi_par or jalon.personnel],
+        _signaler('jalon_valide' if valide else 'jalon_rejete', jalon.operation, jalon, personnel,
+                  extra={'motif': motif, 'commentaire': commentaire},
+                  personnes=[p for p in {jalon.saisi_par or jalon.personnel or jalon.operation.personnel} if p is not None and p != personnel] or None,
+                  repli=lambda: _notifier([jalon.saisi_par or jalon.personnel],
                   (f"✅ Jalon validé : « {jalon.operation.nom} »" if valide else f"↩️ Jalon à corriger : « {jalon.operation.nom} »"), [
                       f"Jalon « {_nom_jalon(jalon)} » : {jalon.taux_realise.normalize():f} % "
                       + ("validé." if valide else "rejeté."),
                       f"Motif : {motif}" if not valide else "",
                       f"Commentaire du validateur : {commentaire}" if commentaire else "",
-                      f"Voir le jalon : /detail-gantt/{jalon.operation_id}/#plan-jalons"])
+                      f"Voir le jalon : /detail-gantt/{jalon.operation_id}/#plan-jalons"]))
 
     operation = jalon.operation
     operation.refresh_from_db(fields=['niveau_execution', 'niveau_execution_valide'])
@@ -20336,9 +20946,10 @@ def commenter_jalon(request, id):
     with db_transaction.atomic():
         _journal(jalon, personnel, CommentaireJalon.COMMENTAIRE, texte)
         autres = [p for p in (jalon.saisi_par or jalon.personnel, jalon.operation.accountable) if p is not None and p != personnel]
-        _notifier(autres, f"💬 Nouveau commentaire sur un jalon de « {jalon.operation.nom} »",
+        _signaler('jalon_commentaire', jalon.operation, jalon, personnel, extra={'commentaire': texte},
+                  repli=lambda: _notifier(autres, f"💬 Nouveau commentaire sur un jalon de « {jalon.operation.nom} »",
                   [f"{getattr(personnel, 'nom', None) or 'Un administrateur'} : {texte}",
-                   f"Jalon « {_nom_jalon(jalon)} » : /detail-gantt/{jalon.operation_id}/#plan-jalons"])
+                   f"Jalon « {_nom_jalon(jalon)} » : /detail-gantt/{jalon.operation_id}/#plan-jalons"]))
     return _repondre(request, True, "Commentaire ajouté.", retour, historique=_historique([jalon.id]).get(jalon.id, []))
 
 
@@ -20520,9 +21131,33 @@ def jalons_synthese(request):
                            'prevu': float(j.taux_planifiee or 0), 'realise': float(j.taux_realise) if j.taux_realise is not None else None,
                            'statut': statut, 'verrouille': _verrouille(j), 'declare_le': j.date_saisie.isoformat() if j.date_saisie else '',
                            'motif': j.motif_rejet or '', 'fiches': fiches.get(j.id, []), 'lien': lien(j)})
+    # ← ajout : « Étapes » — opérations détaillées par étapes (IndicateurValeur), en cours, avec leur chemin
+    avec_etapes = EtapeOperation.objects.filter(operation__m_institution=institution).values('operation_id')
+    ops_etapes = Operation.objects.filter(m_institution=institution, id__in=avec_etapes).exclude(etat='2') \
+        .filter(Q(is_deleted=False) | Q(is_deleted__isnull=True))
+    if not admin:
+        ops_etapes = ops_etapes.filter(Q(personnel=personnel) | Q(accountable=personnel)) if personnel is not None else ops_etapes.none()
+    ops_etapes = list(ops_etapes.select_related('personnel')[:200])
+    plans = etapes_des_operations([o.id for o in ops_etapes], auj)
+    rang = {'retard': 0, 'rejete': 1, 'a_soumettre': 2, 'en_attente': 3, 'avenir': 4}
+    etapes_ops = []
+    for o in ops_etapes:
+        liste = plans.get(o.id)
+        if not liste:
+            continue
+        c = chemin_etapes(liste)
+        etapes_ops.append({'id': o.id, 'nom': o.nom, 'responsable': str(o.personnel or '').strip(), 'etapes': liste,
+                           'courante': c['n'] if c else None, 'total': len(liste),
+                           'validees': sum(1 for x in liste if x['etat'] == 'valide'),
+                           'mien': personnel is not None and (o.personnel_id == personnel.id),
+                           'lien': _lien_etapes(o.id),
+                           '_tri': (rang.get(c['etat'], 9) if c else 9, c['jours'] if c else 999)})
+    etapes_ops.sort(key=lambda e: e.pop('_tri'))
     return JsonResponse({'ok': True, 'aujourdhui': auj.isoformat(), 'stats': stats, 'agenda': agenda,
                          'alertes': alertes[:8], 'nb_alertes': len(alertes), 'mes_jalons': mes_jalons,
-                         'peut_soumettre': personnel is not None})
+                         'peut_soumettre': personnel is not None,
+                         'etapes_ops': etapes_ops[:15], 'nb_etapes_ops': len(etapes_ops),
+                         'etapes_retard': sum(1 for e in etapes_ops if e['courante'] and e['etapes'][e['courante'] - 1]['etat'] == 'retard')})
 
 
 def _ajouter_stats_jalons(operations):
@@ -20665,6 +21300,9 @@ def detail_gantt(request, id):
 
     context = basis(request)
     actual_institution = context['actual_institution']
+    # ← ajout : opération d'une autre institution de la personne → on bascule dessus, puis on réaffiche
+    if basculer_vers_operation(request, Operation.objects.filter(id=int(id)).first()):
+        return redirect(request.get_full_path())
     operation = get_object_or_404(Operation, id=int(id), m_institution=actual_institution)
 
     context['operation'] = operation
@@ -20791,6 +21429,10 @@ def _operation_de_l_institution(request, operation_id):
     if not str(operation_id or '').isdigit():
         return context, actual_institution, None
     operation = Operation.objects.filter(id=int(operation_id)).first()
+    # ← ajout : opération d'une autre institution de la personne → on bascule dessus (comme la page Décision)
+    if operation and operation.m_institution_id != getattr(actual_institution, 'id', None) and basculer_vers_operation(request, operation):
+        context = basis(request)
+        actual_institution = context.get('actual_institution')
     if operation and (request.user.is_superuser or operation.m_institution_id == getattr(actual_institution, 'id', None)):
         return context, actual_institution, operation
     return context, actual_institution, None

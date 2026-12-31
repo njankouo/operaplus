@@ -2052,6 +2052,13 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
         <h1 class="font-black text-lg tracking-tight"  style="color: {{request.user.personnel.color_fond}}">{{actual_institution.sigle}}</h1>
     </div>
 </a>
+<!-- ===== Vous êtes ici (ajout) : le module ouvert, lu dans la barre latérale ===== -->
+<div class="lm-ici" id="lmIci" hidden aria-live="polite">
+    <span class="lm-ici-ic" aria-hidden="true"></span>
+    <span class="lm-ici-t"><small>Vous êtes dans</small><b id="lmIciNom"></b></span>
+</div>
+<!-- ===== Fil du temps (ajout) : le bord de la barre EST la période — hachuré = temps écoulé, plein = avancement validé ===== -->
+<div class="lm-rail" id="lmRail" hidden aria-hidden="true"><i class="lm-rail-t"></i><i class="lm-rail-a"></i><i class="lm-rail-auj"></i></div>
 
 
 <!-- ===== Tampon dateur (ajout) : « où » (le workspace) et « quand » (les molettes) côte à côte.
@@ -2216,6 +2223,17 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
             <nav class="pdf-annees" id="pdfAnnees" aria-label="Années"></nav>
             <div class="pdf-grille" id="pdfGrille"></div>
         </div>
+        {# ← ajout : si peu de périodes sont proposées, on dit pourquoi et où le régler #}
+        {% if periodes_diag and periodes_diag.nb <= 1 %}
+        <div class="pdf-diag" role="note">
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+            <div><b>Pourquoi une seule période ?</b>
+                <span>La fenêtre propose les périodes {% if periodes_diag.periodicite %}« {{ periodes_diag.periodicite }} »{% else %}de la périodicité de l'institution — <em>aucune n'est choisie</em>{% endif %}
+                {% if periodes_diag.debut and periodes_diag.fin %}comprises dans les dates du projet, du {{ periodes_diag.debut|date:"d/m/Y" }} au {{ periodes_diag.fin|date:"d/m/Y" }}{% else %}— <em>les dates du projet ne sont pas renseignées</em>{% endif %}.
+                {% if periodes_diag.hors_projet %}{{ periodes_diag.hors_projet }} autre{{ periodes_diag.hors_projet|pluralize }} période{{ periodes_diag.hors_projet|pluralize }} de cette périodicité {{ periodes_diag.hors_projet|pluralize:"est,sont" }} en dehors de ces dates.{% endif %}
+                Élargissez les dates du projet ou changez la périodicité dans les paramètres de l'institution. En attendant, « Une date précise » ci-dessous permet de voir n'importe quel jour.</span></div>
+        </div>
+        {% endif %}
         <form method="get" class="pdf-date" action="">
             <label for="pdfDateChamp"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i><span><b>Une date précise</b><small>par exemple le jour d'une revue ou d'une mission</small></span></label>
             <input type="date" id="pdfDateChamp" name="date_obs" max="{{ aujourdhui_iso }}" value="{% if date_observee %}{{ date_observee|date:'Y-m-d' }}{% endif %}" required>
@@ -2230,6 +2248,8 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
 <style>
     .pdf { --d: var(--nav-bg-color, #123A37); position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; }
     .pdf[hidden] { display: none; }
+    .pdf-diag { display: flex; gap: 10px; margin: 0; padding: 12px 18px; background: #fffbeb; border-top: 1px solid #fde68a; font-size: 12.5px; color: #78350f; line-height: 1.5; }
+    .pdf-diag i { margin-top: 3px; color: #d97706; } .pdf-diag b { display: block; font-size: 13px; } .pdf-diag em { font-style: normal; font-weight: 700; }
     .pdf-voile { position: absolute; inset: 0; background: rgba(15,23,42,.45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: pdfV .2s ease both; }
     @keyframes pdfV { from { opacity: 0; } }
     .pdf-boite { position: relative; width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; border-radius: 22px; background: #fff; overflow: hidden;
@@ -2276,6 +2296,12 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     var F = document.getElementById('pdFenetre'), src = document.getElementById('pdData'); if (!F || !src) return;
     document.body.appendChild(F);                     /* hors de la barre du haut (son flou crée un cadre qui piégerait la fenêtre) */
     var P = JSON.parse(src.textContent || '[]'), T = document.getElementById('pdTampon'), choisi = T ? +T.dataset.choisi || null : null;
+    /* ← corrigé : une année « 2026 » (texte) et 2026 (nombre) sont la même ; une période sans année va avec l'année de ses dates */
+    P.forEach(function (p) {
+        var an = parseInt(p.an, 10);
+        if (isNaN(an)) { var m = String(p.du || p.au || '').match(/(\d{4})/); an = m ? +m[1] : 0; }
+        p.an = an;
+    });
     var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     var annees = P.map(function (p) { return p.an; }).filter(function (a, i, t) { return a != null && t.indexOf(a) === i; }).sort(function (a, b) { return b - a; });
     var cours = P.filter(function (p) { return p.cours; })[0], sel = (P.filter(function (p) { return p.id === choisi; })[0] || cours || P[P.length - 1] || {}).an;
@@ -2283,7 +2309,7 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     function annees_() {
         document.getElementById('pdfAnnees').innerHTML = annees.map(function (a) {
             var c = P.some(function (p) { return p.an === a && p.cours; });
-            return '<button type="button" data-an="' + a + '" class="' + (a === sel ? 'on' : '') + '">' + a + (c ? '<i aria-hidden="true"></i>' : '') + '</button>';
+            return '<button type="button" data-an="' + a + '" class="' + (a === sel ? 'on' : '') + '">' + (a || 'Sans date') + (c ? '<i aria-hidden="true"></i>' : '') + '</button>';
         }).join('');
     }
     function grille() {
@@ -2346,6 +2372,7 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
         <span class="lm-a-ligne">
             <span class="text-[9px] font-bold text-blue-600" id="accountable_operation">0</span>
             <span class="lm-a-tx" id="lmTx" hidden></span>
+            <span class="lm-a-tx lm-a-et" id="lmEt" hidden></span>{# ← ajout : étapes qui attendent l'accountable #}
         </span>
     </div>
 </a>
@@ -2362,6 +2389,8 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
                background: #dcfce7; color: #15803d; box-shadow: inset 0 0 0 1px #86efac; font-variant-numeric: tabular-nums; }
     .lm-a:hover .lm-a-tx { background: #16a34a; color: #fff; box-shadow: none; }
     @media (prefers-reduced-motion: reduce) { .lm-a-badge::after { animation: none; } }
+    .lm-a-et { background: #dbeafe; color: #1d4ed8; box-shadow: inset 0 0 0 1px #93c5fd; }      /* ← ajout : étapes */
+    .lm-a:hover .lm-a-et { background: #2563eb; color: #fff; box-shadow: none; }
     .lm-a-badge[hidden], .lm-a-tx[hidden] { display: none; }
 </style>
 <script>
@@ -2375,6 +2404,20 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     badge.hidden = false;                                                    /* point lumineux sur la tuile */
     a.href = '/jalons-a-valider/';
     a.title = 'Responsable de la validation — ' + att + ' réalisé' + (att > 1 ? 's' : '') + ' de jalon à valider';
+})();
+/* ← ajout : étapes déclarées réalisées qui attendent cette personne (accountable), toutes institutions */
+(function () {
+    var a = document.getElementById('lmA'), et = document.getElementById('lmEt'); if (!a || !et) return;
+    function poser(n) {
+        n = parseInt(n, 10) || 0;
+        et.hidden = !n; et.textContent = n ? n + ' étape' + (n > 1 ? 's' : '') : '';
+        var jal = !document.getElementById('lmTx').hidden;
+        document.getElementById('lmTxBadge').hidden = !(n || jal);
+        if (n && !jal) { a.href = '/accountable/#vqEtapes'; }
+        if (n) a.title = 'Responsable de la validation — ' + n + ' étape' + (n > 1 ? 's' : '') + ' à valider' + (jal ? ' et des réalisés de jalons' : '');
+    }
+    poser('{{ etapes_a_valider|default:0 }}');
+    window.lmPoserEtapes = poser;                 /* mis à jour par /count_accountable_operation/ et la page de validation */
 })();
 </script>
 
@@ -2393,6 +2436,17 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
                         <span class="text-[9px] font-bold text-slate-600" id="count_informed">0</span>
                     </div>
                 </a>
+                {# ← ajout : course contre le temps — part de la période écoulée face à l'avancement validé de l'institution #}
+                {% if pouls_periode %}
+                <a href="/" class="lm-pouls" id="lmPouls" data-temps="{{ pouls_periode.temps_pct|stringformat:'s' }}"
+                   data-avancement="{% if vue_passee %}{{ avancement_index|default:''|stringformat:'s' }}{% else %}{{ actual_institution.process_valid|default:''|stringformat:'s' }}{% endif %}"
+                   title="{{ pouls_periode.libelle }} : du {{ pouls_periode.du|date:'d/m/Y' }} au {{ pouls_periode.au|date:'d/m/Y' }}. La barre hachurée montre le temps écoulé, la barre pleine l'avancement validé{% if vue_passee %} à la date choisie{% endif %}.">
+                    <span class="lm-pouls-t"><b>{{ pouls_periode.libelle }}</b><small>{% if pouls_periode.jours_restants %}encore {{ pouls_periode.jours_restants }} j{% else %}dernier jour{% endif %}</small></span>
+                    <span class="lm-pouls-piste" aria-hidden="true"><i class="tps"></i><i class="real"></i><i class="auj"></i></span>
+                    <span class="lm-pouls-ch"><span><i class="pt real"></i>Réalisé <b id="lmPoulsReal">–</b></span><span><i class="pt tps"></i>Temps <b>{{ pouls_periode.temps_pct|floatformat:"0" }} %</b></span></span>
+                    <span class="lm-pouls-ecart" id="lmPoulsEcart" hidden></span>
+                </a>
+                {% endif %}
             </div>
 
             <div class="flex items-center gap-4 border-l border-slate-200 pl-6">
@@ -2411,19 +2465,45 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
     </button>
     <div class="lm-notif-panneau" id="lmNotifPanneau" role="dialog" aria-label="Notifications" hidden>
         <header><b>Notifications</b><span id="lmNotifTotal">Rien en attente</span></header>
+        <!-- ajout : dernières notifications reçues (moteur des notifications) -->
+        <div class="lm-notif-recentes" id="lmNotifRecentes" hidden>
+            <div class="lm-nr-t"><span>Reçues</span><button type="button" id="lmNotifLire">Tout marquer comme lu</button></div>
+            <div id="lmNotifRecentesListe"></div>
+            <div class="lm-nr-t"><span>À faire</span></div>
+        </div>
         <div class="lm-notif-liste">
             {% include './partials/notif_ligne.html' with lien="/tache-retards/" valeur=urgent titre="En retard" detail="Tâches dont l'échéance est dépassée" icone="fa-triangle-exclamation" teinte="var(--sbx-danger, #E35A33)" %}
             {% include './partials/notif_ligne.html' with lien="/details-retard/" valeur=jalons_delay titre="Jalons en retard" detail="Jalons dépassés sans avancement saisi" icone="fa-flag" teinte="var(--sbx-danger, #E35A33)" %}
             {% include './partials/notif_ligne.html' with lien="/jalons-a-valider/" valeur=jalons_a_valider titre="Réalisés à valider" detail="Avancements déclarés sur les jalons" icone="fa-flag-checkered" teinte="#4F7BE8" %}
+            {% include './partials/notif_ligne.html' with lien="/accountable/#vqEtapes" valeur=etapes_a_valider titre="Étapes à valider" detail="Étapes déclarées réalisées qui attendent votre décision (A)" icone="fa-stairs" teinte="#2563eb" %}
             {% include './partials/notif_ligne.html' with lien="/alert_notifs/0/0/" source=".count_to_done2" titre="À exécuter" detail="Vos tâches en tant que Responsable (R)" icone="fa-list-check" teinte="var(--sbx-warn, #E48B0C)" %}
             {% include './partials/notif_ligne.html' with lien="/accountable/" source="#accountable_operation" titre="À valider" detail="Déclarations à approuver (A)" icone="fa-circle-check" teinte="#4F7BE8" %}
             {% include './partials/notif_ligne.html' with lien="/tache_consulted/" source="#regroup_consulted" titre="Avis attendus" detail="Opérations où vous êtes consulté (C)" icone="fa-comments" teinte="var(--sbx-ok, #2A8A7D)" %}
             {% include './partials/notif_ligne.html' with lien="/tache-informed/" source="#count_informed" titre="Pour information" detail="Opérations dont vous êtes informé (I)" icone="fa-circle-info" teinte="#64748b" hors_total=True %}
         </div>
         <p class="lm-notif-vide"><i class="fa-solid fa-circle-check"></i>Tout est à jour : aucune action en attente.</p>
-        <footer><a href="/alert_notifs/0/0/">Voir toutes mes tâches <i class="fa-solid fa-arrow-right"></i></a></footer>
+        <footer><a href="/alert_notifs/0/0/">Voir toutes mes tâches <i class="fa-solid fa-arrow-right"></i></a><a href="/notifications/" class="lm-nr-tout">Toutes les notifications</a></footer>
     </div>
 </div>
+<style>
+    /* ajout : notifications reçues dans la cloche */
+    .lm-notif-recentes { border-bottom: 1px solid #eef1f4; }
+    .lm-nr-t { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px 4px; font-size: 11px; font-weight: 800; color: #667085; }
+    .lm-nr-t button { border: 0; background: none; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--nav-bg-color, #123A37); cursor: pointer; }
+    #lmNotifRecentesListe { max-height: 300px; overflow: auto; }
+    .lm-nr { display: grid; grid-template-columns: 3px 1fr; text-decoration: none; color: inherit; }
+    .lm-nr > i { background: currentColor; } .lm-nr.lue > i { opacity: .25; }
+    .lm-nr div { padding: 8px 14px 8px 11px; min-width: 0; }
+    .lm-nr b { display: block; font-size: 12.5px; color: #0b1220; line-height: 1.35; } .lm-nr.lue b { font-weight: 600; color: #475467; }
+    .lm-nr p { margin: 2px 0 0; font-size: 11.5px; color: #667085; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .lm-nr small { display: block; margin-top: 3px; font-size: 10.5px; color: #98a2b3; }
+    .lm-nr:hover { background: #fafbfc; } .lm-nr:focus-visible { outline: 2px solid var(--nav-bg-color, #123A37); outline-offset: -2px; }
+    .lm-nr.g-info { color: #4F7BE8; } .lm-nr.g-attention { color: var(--sbx-warn, #E48B0C); } .lm-nr.g-critique { color: var(--sbx-danger, #E35A33); }
+    .lm-nr-tout { margin-left: auto; }
+    .lm-notif.a-critique .lm-notif-pastille { animation: lmNrPouls 1.8s ease-out infinite; }
+    @keyframes lmNrPouls { 0% { box-shadow: 0 0 0 0 rgba(227,90,51,.55); } 100% { box-shadow: 0 0 0 9px rgba(227,90,51,0); } }
+    @media (prefers-reduced-motion: reduce) { .lm-notif.a-critique .lm-notif-pastille { animation: none; } }
+</style>
 
                 
                 <button class="w-11 h-11 flex items-center justify-center hover:bg-amber-600 text-white rounded-xl shadow-lg transition-all modalOpen" style="background: {{request.user.personnel.color_fond}};">
@@ -2480,10 +2560,307 @@ html.sbx-dark #theme-modal .sbxv-ligne .font-mono { background: #232936; }
 </div>
 </div>
 
+<!-- ===== Date des chiffres (ajout) : à l'extrémité droite de la barre, ouvre la fenêtre de choix des dates.
+     Remplace le tampon à molettes près du workspace et le cachet flottant, qui masquaient le contenu. ===== -->
+{% if date_reference %}
+<div class="lm-date{% if vue_passee %} passe{% endif %}{% if rien_a_cette_date %} vide{% endif %}" id="lmDate">
+    <a class="lm-date-btn" href="?periode_obs=tout" data-pd-fenetre aria-haspopup="dialog"
+       title="{% if vue_passee %}Vue d'archive : cliquer pour choisir une autre date{% else %}Chiffres en direct : cliquer pour choisir une autre date{% endif %}">
+        <i class="fa-regular fa-calendar-days lm-date-ic" aria-hidden="true"></i>
+        <span class="lm-date-t">
+            <span class="lm-date-etat">{% if vue_passee %}Vue d'archive{% else %}En direct{% endif %}</span>
+            <b>{% if periode_choisie %}{{ periode_choisie.nicename|default:periode_choisie.nom }}{% elif date_observee %}{{ date_observee|date:"j M Y" }}{% else %}{{ date_reference|date:"j M Y" }}{% endif %}</b>
+        </span>
+        <i class="fa-solid fa-chevron-down lm-date-ch" aria-hidden="true"></i>
+    </a>
+    {% if vue_passee %}<a class="lm-date-outil" href="?periode_obs=tout" title="Revenir au direct (aujourd'hui)" aria-label="Revenir au direct"><i class="fa-solid fa-location-crosshairs"></i></a>{% endif %}
+    {% if peut_recalculer %}
+    <form method="post" action="/recalculer-avancement/" class="lm-date-recalc">{% csrf_token %}
+        <button type="submit" class="lm-date-outil" title="Recalculer l'avancement enregistré de toute l'institution" aria-label="Recalculer l'avancement"><i class="fa-solid fa-rotate"></i></button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+
             </div>
         </div>
     </div>
 </nav>
+<style>
+    /* l'ancien tampon à molettes (près du workspace) et le cachet flottant sont retirés de l'affichage ;
+       leur code reste en place : la fenêtre de choix des dates s'en sert toujours */
+    #pdTampon, .pd-cachet { display: none !important; }
+    @media (max-width: 460px) { html:has(#pdTampon) .op-ws-txt { display: block !important; } }   /* le nom du workspace n'a plus à céder sa place */
+
+    .lm-date { --d: var(--nav-bg-color, #123A37); display: inline-flex; align-items: center; gap: 4px; padding-left: 14px; margin-left: 2px; border-left: 1px solid #e2e8f0; flex: none; }
+    .lm-date-btn { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 10px; border-radius: 13px; text-decoration: none; color: #0f172a;
+                   border: 1px solid #e2e8f0; background: #fff; transition: border-color .15s, box-shadow .15s; }
+    .lm-date-btn:hover { border-color: color-mix(in srgb, var(--d) 45%, #e2e8f0); box-shadow: 0 8px 18px -14px var(--d); }
+    .lm-date-btn:focus-visible, .lm-date-outil:focus-visible { outline: 2px solid var(--d); outline-offset: 2px; }
+    .lm-date-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 14px; color: #fff; background: var(--d); flex: none; }
+    .lm-date-t { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+    .lm-date-etat { font-size: 10.5px; font-weight: 700; color: #15803d; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .lm-date-etat::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 25%, transparent); }
+    .lm-date-t b { font-size: 13px; font-weight: 800; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .lm-date-ch { font-size: 10px; color: #94a3b8; }
+    .lm-date.passe .lm-date-btn { border-color: color-mix(in srgb, #b45309 40%, #fff); background: color-mix(in srgb, #f59e0b 8%, #fff); }
+    .lm-date.passe .lm-date-etat { color: #b45309; }
+    .lm-date.passe .lm-date-ic { background: #b45309; }
+    .lm-date.vide .lm-date-t b::after { content: " · rien de constaté"; font-weight: 600; color: #b45309; font-size: 11px; }
+    .lm-date-outil { width: 34px; height: 34px; border-radius: 10px; display: inline-grid; place-items: center; border: 1px solid #e2e8f0; background: #fff; color: #475569;
+                     font-size: 13px; cursor: pointer; text-decoration: none; }
+    .lm-date-outil:hover { color: var(--d); border-color: color-mix(in srgb, var(--d) 40%, #e2e8f0); }
+    .lm-date-recalc { margin: 0; display: inline-flex; } .lm-date-recalc button:disabled i { animation: lmDateTourne 1s linear infinite; }
+    @keyframes lmDateTourne { to { transform: rotate(360deg); } }
+    @media (max-width: 1100px) { .lm-date-t, .lm-date-ch { display: none; } .lm-date-btn { padding: 0 6px; gap: 0; } .lm-date { padding-left: 10px; } }
+    @media (max-width: 640px) { .lm-date-recalc { display: none; } .lm-date { border-left: 0; padding-left: 4px; } }
+    html.sbx-dark .lm-date-btn, html.sbx-dark .lm-date-outil { background: #0f172a; border-color: #334155; color: #e2e8f0; }
+    @media (prefers-reduced-motion: reduce) { .lm-date-recalc button:disabled i { animation: none; } }
+</style>
+<style>
+/* ===================== BARRE DU HAUT — MISE EN PAGE ERP (ajout, aucun élément retiré ni déplacé dans le code)
+   Rangée 1 : espace de travail · recherche · actions · profil · date
+   Rangée 2 : bande des responsabilités R · A · C · I, en onglets, sur toute la largeur ===================== */
+@media (min-width: 1024px) {
+    html body #page-content > nav { --erp-l: var(--lm-line, #e2e8f0); background: #fff !important; }
+    html body #page-content > nav > div { padding-left: 0 !important; padding-right: 0 !important; }
+    html body #page-content > nav > div > .h-20 {
+        display: grid !important; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 64px 46px;
+        height: auto !important; gap: 0 !important; align-items: center; }
+    /* rangée 1 */
+    html body #page-content > nav > div > .h-20 > .op-ws { grid-column: 1; grid-row: 1; padding: 0 28px 0 24px; height: 64px; border-right: 1px solid var(--erp-l); min-width: 220px; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 { grid-column: 2; grid-row: 1; height: 64px; padding: 0 24px 0 20px !important; gap: 10px !important; justify-content: flex-end; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn { margin-right: auto; width: min(460px, 100%) !important; min-width: 0 !important; height: 40px;
+        padding: 0 8px 0 14px !important; justify-content: flex-start !important; border-radius: 10px !important; background: #f8fafc; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn .lm-cherche-txt,
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn .lm-kbd { display: inline-flex !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn .lm-kbd { margin-left: auto; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 .lm-notif-btn,
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .modalOpen { border-radius: 10px !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .relative.z-\[100\] { margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--erp-l); }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 #profileDropdownBtn { border-radius: 10px !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-date { margin-left: 0; padding-left: 14px; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-date .lm-date-btn { border-radius: 10px; height: 42px; }
+
+    /* rangée 2 : la bande R · A · C · I */
+    html body #page-content > nav > div > .h-20 > .shadow-inner {
+        display: flex !important; grid-column: 1 / -1; grid-row: 2; height: 46px; align-items: stretch !important; gap: 0 !important;
+        padding: 0 24px !important; border-radius: 0 !important; border: 0 !important; border-top: 1px solid var(--erp-l) !important; background: #f8fafc !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > div:first-child { display: flex; flex-direction: row; align-items: center; gap: 6px;
+        padding: 0 20px 0 0 !important; margin-right: 8px; border-right: 1px solid var(--erp-l) !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > div:first-child span { font-size: 11px !important; letter-spacing: .02em !important; text-transform: none !important; display: inline !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > div:first-child span:first-child { color: #94a3b8 !important; font-weight: 600 !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > div:first-child span:last-child { color: #334155 !important; font-weight: 800 !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a {
+        position: relative; display: flex !important; align-items: center; gap: 10px !important; height: 100%; padding: 0 18px !important;
+        border-radius: 0 !important; background: transparent !important; transition: background-color .15s, color .15s; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:hover { background: #fff !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:hover::after,
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a[aria-current]::after { background: var(--lm-dom, #123A37); }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:focus-visible { outline: 2px solid var(--lm-acc, #E48B0C); outline-offset: -2px; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a > span:first-child { width: 24px !important; height: 24px !important; border-radius: 7px !important; font-size: 10.5px !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a > div { flex-direction: row !important; align-items: center; gap: 8px; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a > div > span:first-child { font-size: 12.5px !important; font-weight: 700 !important; color: #334155 !important; text-transform: none !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a > div > span:last-child,
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a .lm-a-ligne > span:first-child {
+        min-width: 24px; height: 20px; padding: 0 7px; border-radius: 99px; display: inline-grid; place-items: center;
+        font-size: 11.5px !important; font-weight: 800 !important; background: #e2e8f0; color: #334155 !important; }
+    /* tuile A : le compteur et ses étiquettes (jalons, étapes) côte à côte */
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a .lm-a-ligne { display: inline-flex !important; height: auto !important; min-width: 0 !important;
+        padding: 0 !important; gap: 6px; background: none !important; align-items: center; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a .lm-a-ligne > span:first-child { min-width: 24px; height: 20px; padding: 0 7px; border-radius: 99px;
+        display: inline-grid; place-items: center; background: #e2e8f0; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a .lm-a-tx { font-size: 11px; padding: 2px 8px; }
+    /* le reste de la barre ne doit plus pousser la bande */
+    html body #page-content > nav > div > .h-20 > style, html body #page-content > nav > div > .h-20 > script { display: none; }
+    html.sbx-dark body #page-content > nav { background: #0b1220 !important; }
+    html.sbx-dark body #page-content > nav > div > .h-20 > .shadow-inner { background: #111a2b !important; }
+    html.sbx-dark body #page-content > nav > div > .h-20 > .shadow-inner > a > div > span:first-child { color: #cbd5e1 !important; }
+    html.sbx-dark body #page-content > nav > div > .h-20 > .shadow-inner > a:hover { background: #0b1220 !important; }
+    html.sbx-dark body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn { background: #111a2b; }
+}
+/* ---- ajout : « Vous êtes ici » et « course contre le temps » ---- */
+.lm-ici, .lm-pouls { display: none; }
+@media (min-width: 1024px) {
+    html body #page-content > nav > div > .h-20 { grid-template-columns: auto auto minmax(0, 1fr); }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 { grid-column: 3; }
+    html body #page-content > nav > div > .h-20 > .lm-ici:not([hidden]) { display: flex; grid-column: 2; grid-row: 1; align-items: center; gap: 10px; height: 64px; padding: 0 22px; border-right: 1px solid var(--erp-l); }
+    .lm-ici-ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 14px; color: var(--lm-dom, #123A37);
+                 background: color-mix(in srgb, var(--lm-dom, #123A37) 9%, #fff); }
+    .lm-ici-ic:empty { display: none; }
+    .lm-ici-ic svg { width: 16px; height: 16px; }
+    .lm-ici-t { display: flex; flex-direction: column; line-height: 1.15; }
+    .lm-ici-t small { font-size: 10.5px; color: #94a3b8; font-weight: 600; }
+    .lm-ici-t b { font-size: 14px; font-weight: 800; color: #0f172a; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls {
+        margin-left: auto; display: flex !important; align-items: center; gap: 14px !important; padding: 0 0 0 20px !important; height: 100%;
+        border-left: 1px solid var(--erp-l); color: #0f172a; text-decoration: none; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls::after { display: none; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls > span:first-child { width: auto !important; height: auto !important; border-radius: 0 !important; font-size: inherit !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn { flex: 1 1 auto; width: auto !important; max-width: 640px; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls:hover { background: transparent !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls:hover .lm-pouls-piste { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lm-dom, #123A37) 12%, transparent); }
+    .lm-pouls { --ok: #15803d; --moyen: #b45309; --mal: #c2410c; --c: var(--lm-dom, #123A37); }
+    .lm-pouls.en-avance { --c: var(--ok); } .lm-pouls.leger { --c: var(--moyen); } .lm-pouls.retard { --c: var(--mal); }
+    .lm-pouls-t { display: flex; flex-direction: column; line-height: 1.15; text-align: right; }
+    .lm-pouls-t b { font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+    .lm-pouls-t small { font-size: 10.5px; color: #94a3b8; font-weight: 600; white-space: nowrap; }
+    .lm-pouls-piste { position: relative; width: 180px; height: 10px; border-radius: 99px; background: #e2e8f0; overflow: visible; transition: box-shadow .15s; }
+    .lm-pouls-piste .tps { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 99px;
+                           background: repeating-linear-gradient(135deg, #cbd5e1 0 4px, #e2e8f0 4px 8px); }
+    .lm-pouls-piste .real { position: absolute; left: 0; top: 2px; bottom: 2px; width: 0; border-radius: 99px; background: var(--c); transition: width .9s cubic-bezier(.2,.8,.2,1); }
+    .lm-pouls-piste .auj { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: #0f172a; left: 0; }
+    .lm-pouls-ch { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: #64748b; line-height: 1.2; white-space: nowrap; }
+    .lm-pouls-ch b { color: #0f172a; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .lm-pouls-ch .pt { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+    .lm-pouls-ch .pt.real { background: var(--c); } .lm-pouls-ch .pt.tps { background: repeating-linear-gradient(135deg, #94a3b8 0 2px, #e2e8f0 2px 4px); }
+    .lm-pouls-ecart { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 99px; white-space: nowrap; color: var(--c);
+                      background: color-mix(in srgb, var(--c) 11%, #fff); font-variant-numeric: tabular-nums; }
+    html.sbx-dark .lm-ici-t b, html.sbx-dark .lm-pouls-ch b, html.sbx-dark .lm-pouls-t b { color: #e2e8f0; }
+    html.sbx-dark .lm-pouls-piste { background: #1e293b; }
+}
+@media (min-width: 1024px) {
+    html body #page-content > nav > div > .h-20 > .shadow-inner { overflow: hidden; min-width: 0; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a.lm-pouls { flex: 0 1 auto; min-width: 0; padding-right: 2px !important; }
+}
+@media (min-width: 1024px) and (max-width: 1599px) {
+    .lm-pouls-ch { display: none !important; } .lm-pouls-piste { width: 120px; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > div:first-child { display: none !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:not(.lm-pouls) { padding: 0 13px !important; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+    .lm-pouls-piste { width: 90px; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:not(.lm-pouls) { padding: 0 9px !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a:not(.lm-pouls) > div > span:last-child { min-width: 20px; padding: 0 5px; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) { html body #page-content > nav > div > .h-20 > .lm-ici:not([hidden]) { display: none; } .lm-pouls-t small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .lm-pouls-piste .real { transition: none; } }
+@media (min-width: 1024px) and (max-width: 1279px) {
+    html body #page-content > nav > div > .h-20 > .op-ws { min-width: 0; padding: 0 18px; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn { width: 260px !important; }
+    html body #page-content > nav > div > .h-20 > .shadow-inner > a { padding: 0 12px !important; }
+}
+</style>
+<style>
+/* ===================== BARRE DU HAUT — « COCKPIT » (ajout)
+   Rangée 1 dans la couleur de l'institution, son bord inférieur devient le fil du temps de la période.
+   Rangée 2 claire : responsabilités et course contre le temps. Uniquement sur écran large ; mobile inchangé. ===================== */
+@media (min-width: 1024px) {
+    html body #page-content > nav { --ck-fond: var(--lm-dom, #123A37); --ck-encre: var(--lm-dom-ink, #fff);
+        --ck-doux: color-mix(in srgb, var(--ck-encre) 62%, transparent); --ck-verre: color-mix(in srgb, var(--ck-encre) 9%, transparent);
+        --ck-filet: color-mix(in srgb, var(--ck-encre) 14%, transparent); }
+    /* le fond sombre ne couvre que la rangée 1 */
+    html body #page-content > nav > div > .h-20 { position: relative;
+        background: linear-gradient(var(--ck-fond), var(--ck-fond)) top / 100% 64px no-repeat; }
+    html body #page-content > nav > div > .h-20::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 64px; pointer-events: none;
+        background: radial-gradient(120% 180% at 0% 0%, color-mix(in srgb, var(--ck-encre) 10%, transparent), transparent 45%),
+                    repeating-linear-gradient(90deg, transparent 0 79px, color-mix(in srgb, var(--ck-encre) 4%, transparent) 79px 80px); }
+    /* ← corrigé : seuls les éléments visibles de la barre passent au-dessus de la trame ; la fenêtre des dates (.pdf)
+       et les autres fenêtres gardent leur position fixe, sinon elles s'ouvrent « dans » la barre, invisibles */
+    html body #page-content > nav > div > .h-20 > :is(.op-ws, .lm-ici, .border-l, .shadow-inner) { position: relative; }
+    html body #page-content > nav > div > .h-20 > .lm-rail { position: relative; pointer-events: none; }   /* le fil ne capte jamais un clic */
+
+    /* espace de travail : un écusson */
+    html body #page-content > nav > div > .h-20 > .op-ws { border-right-color: var(--ck-filet) !important; }
+    html body #page-content > nav > div > .h-20 > .op-ws .op-ws-logo { box-shadow: 0 0 0 2px var(--ck-encre), 0 0 0 5px var(--ck-filet) !important; border-radius: 12px !important; }
+    html body #page-content > nav > div > .h-20 > .op-ws .op-ws-ini { background: color-mix(in srgb, var(--ck-encre) 16%, var(--ck-fond)) !important; color: var(--ck-encre) !important; }
+    html body #page-content > nav > div > .h-20 > .op-ws .op-ws-txt span { color: var(--ck-doux) !important; opacity: 1 !important; }
+    html body #page-content > nav > div > .h-20 > .op-ws .op-ws-txt h1 { color: var(--ck-encre) !important; font-size: 18px !important; letter-spacing: .02em !important; }
+
+    /* vous êtes ici */
+    html body #page-content > nav > div > .h-20 > .lm-ici { border-right-color: var(--ck-filet) !important; }
+    html body #page-content > nav .lm-ici-ic { background: var(--ck-verre) !important; color: var(--ck-encre) !important; }
+    html body #page-content > nav .lm-ici-t small { color: var(--ck-doux) !important; }
+    html body #page-content > nav .lm-ici-t b { color: var(--ck-encre) !important; }
+
+    /* recherche : une fente en verre */
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn { background: var(--ck-verre) !important; border-color: var(--ck-filet) !important; color: var(--ck-doux) !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn:hover { background: color-mix(in srgb, var(--ck-encre) 15%, transparent) !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .lm-cherche-btn .lm-kbd { background: transparent !important; border-color: var(--ck-filet) !important; color: var(--ck-doux) !important; }
+
+    /* actions, profil */
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 .lm-notif-btn,
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .modalOpen { background: transparent !important; color: var(--ck-encre) !important; border-color: transparent !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 .lm-notif-btn:hover,
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .modalOpen:hover { background: var(--ck-verre) !important; }
+    html body #page-content > nav > div > .h-20 > .border-l.pl-6 > .relative.z-\[100\] { border-left-color: var(--ck-filet) !important; }
+    html body #page-content > nav > div > .h-20 #profileDropdownBtn { background: var(--ck-verre) !important; border-color: var(--ck-filet) !important; }
+    html body #page-content > nav > div > .h-20 #profileDropdownBtn p, html body #page-content > nav > div > .h-20 #profileDropdownBtn span { color: var(--ck-encre) !important; }
+    html body #page-content > nav > div > .h-20 #profileDropdownBtn::after { border-color: var(--ck-doux) !important; }
+
+    /* date : un voyant */
+    html body #page-content > nav > div > .h-20 .lm-date { border-left-color: var(--ck-filet); }
+    html body #page-content > nav > div > .h-20 .lm-date-btn { background: var(--ck-verre); border-color: var(--ck-filet); color: var(--ck-encre); }
+    html body #page-content > nav > div > .h-20 .lm-date-btn:hover { background: color-mix(in srgb, var(--ck-encre) 15%, transparent); box-shadow: none; }
+    html body #page-content > nav > div > .h-20 .lm-date-ic { background: var(--ck-encre); color: var(--ck-fond); }
+    html body #page-content > nav > div > .h-20 .lm-date-etat { color: #86efac; }
+    html body #page-content > nav > div > .h-20 .lm-date.passe .lm-date-etat { color: #fcd34d; }
+    html body #page-content > nav > div > .h-20 .lm-date.passe .lm-date-btn { background: color-mix(in srgb, #f59e0b 22%, transparent); border-color: color-mix(in srgb, #fcd34d 50%, transparent); }
+    html body #page-content > nav > div > .h-20 .lm-date.passe .lm-date-ic { background: #fcd34d; color: #422006; }
+    html body #page-content > nav > div > .h-20 .lm-date-ch { color: var(--ck-doux); }
+    html body #page-content > nav > div > .h-20 .lm-date-outil { background: transparent; border-color: var(--ck-filet); color: var(--ck-encre); }
+
+    /* le fil du temps, posé sur le bord de la rangée 1 */
+    html body #page-content > nav > div > .h-20 > .lm-rail:not([hidden]) { display: block; grid-column: 1 / -1; grid-row: 1; align-self: end; height: 4px; z-index: 2;
+        background: color-mix(in srgb, var(--ck-encre) 12%, transparent); }
+    .lm-rail i { position: absolute; left: 0; top: 0; bottom: 0; display: block; }
+    .lm-rail-t { width: var(--rail-t, 0%); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ck-encre) 45%, transparent) 0 3px, transparent 3px 7px); }
+    .lm-rail-a { width: var(--rail-a, 0%); background: var(--rail-c, var(--lm-acc, #E48B0C)); box-shadow: 0 0 12px var(--rail-c, var(--lm-acc, #E48B0C)); transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+    .lm-rail-auj { left: var(--rail-t, 0%) !important; width: 10px; height: 10px; top: -3px !important; bottom: auto !important; margin-left: -5px; border-radius: 50%;
+        background: var(--ck-encre); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ck-encre) 25%, transparent); }
+    html.sbx-dark body #page-content > nav > div > .h-20 { background: linear-gradient(#0b1220, #0b1220) top / 100% 64px no-repeat; }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) { .lm-rail-a { transition: none; } }
+.lm-rail { display: none; }
+</style>
+<script>
+(function () {
+    var f = document.querySelector('.lm-date-recalc');
+    if (f) f.addEventListener('submit', function () { f.querySelector('button').disabled = true; });
+    /* ← ajout : « Vous êtes ici » = l'entrée active de la barre latérale */
+    var ici = document.getElementById('lmIci'), actif = document.querySelector('#iconSidebar .sbx-item.sbx-active');
+    if (ici && actif) {
+        var nom = actif.getAttribute('aria-label') || actif.getAttribute('title') || (actif.textContent || '').trim();
+        if (nom) {
+            document.getElementById('lmIciNom').textContent = nom;
+            var ic = actif.querySelector('i, svg'); if (ic) ici.querySelector('.lm-ici-ic').appendChild(ic.cloneNode(true));
+            ici.hidden = false;
+        }
+    }
+    /* ← ajout : course contre le temps */
+    var P = document.getElementById('lmPouls');
+    if (P) {
+        var t = parseFloat(P.dataset.temps), a = parseFloat(String(P.dataset.avancement).replace(',', '.'));
+        var pc = function (x) { return Math.max(0, Math.min(100, x)); };
+        P.querySelector('.tps').style.width = pc(t) + '%'; P.querySelector('.auj').style.left = pc(t) + '%';
+        if (!isNaN(a)) {
+            var e = Math.round(a - t), badge = document.getElementById('lmPoulsEcart');
+            requestAnimationFrame(function () { P.querySelector('.real').style.width = pc(a) + '%'; });
+            document.getElementById('lmPoulsReal').textContent = (Math.round(a * 10) / 10).toLocaleString('fr-FR') + ' %';
+            P.classList.add(e >= 0 ? 'en-avance' : e > -10 ? 'leger' : 'retard');
+            badge.textContent = e >= 0 ? (e ? '+' + e + ' pts d\u2019avance' : 'Dans les temps') : '\u2212' + (-e) + ' pts de retard';
+            badge.hidden = false;
+            /* ← ajout : le fil du temps sur le bord de la barre */
+            var rail = document.getElementById('lmRail');
+            if (rail) {
+                rail.style.setProperty('--rail-t', pc(t) + '%');
+                rail.style.setProperty('--rail-c', e >= 0 ? '#4ade80' : e > -10 ? '#fbbf24' : '#fb923c');
+                rail.hidden = false;
+                requestAnimationFrame(function () { rail.style.setProperty('--rail-a', pc(a) + '%'); });
+            }
+            P.setAttribute('aria-label', 'Période ' + P.querySelector('.lm-pouls-t b').textContent + ' : ' + Math.round(t) + ' % du temps écoulé, ' + Math.round(a) + ' % réalisé, ' + badge.textContent);
+        } else {
+            P.querySelector('.real').remove(); var r = document.getElementById('lmPoulsReal'); if (r) r.closest('span').remove();
+        }
+    }
+    /* onglet R · A · C · I de la page ouverte */
+    document.querySelectorAll('#page-content > nav .shadow-inner > a[href]').forEach(function (l) {
+        var h = l.getAttribute('href'); if (h && h !== '/' && location.pathname.indexOf(h.replace(/\/0\/0\/$/, '/')) === 0) l.setAttribute('aria-current', 'page');
+    });
+})();
+</script>
 <div id="navProgressBar" class="fixed top-0 left-0 w-0 h-1.5 bg-gradient-to-r from-blue-600 via-emerald-500 to-amber-500 z-[10000] transition-all duration-300 ease-out"></div>
 <!-- Popup Tâches en retard -->
 <div id="modalTaches" class="fixed inset-0 z-[100] flex items-center justify-center hidden">
@@ -5996,6 +6373,7 @@ async function getData() {
             container.innerText = result.data_accountable;
        
         }
+        if (window.lmPoserEtapes && result.data_etapes !== undefined) window.lmPoserEtapes(result.data_etapes);   // ← ajout
     } catch (error) {
         console.error("Erreur lors de la récupération :", error.message);
     }
@@ -6860,6 +7238,8 @@ document.addEventListener("DOMContentLoaded", getData);
                     l.querySelector('.nb').textContent = n; l.hidden = n === 0;
                     if (n) visibles++; if (n && !l.hasAttribute('data-lm-hors-total')) somme += n;
                 });
+                somme += (window.lmNotifNonLues || 0);           /* ajout : notifications non lues */
+                if (window.lmNotifNonLues) visibles++;
                 pastille.hidden = somme === 0; pastille.textContent = somme > 99 ? '99+' : somme;
                 btn.setAttribute('aria-label', somme ? 'Notifications : ' + somme + ' en attente' : 'Notifications');
                 total.textContent = somme ? somme + ' action' + (somme > 1 ? 's' : '') + ' en attente' : 'Rien en attente';
@@ -6869,7 +7249,35 @@ document.addEventListener("DOMContentLoaded", getData);
             var obs = new MutationObserver(calculer);
             lignes.forEach(function (l) { var src = l.dataset.lmSource && document.querySelector(l.dataset.lmSource); if (src) obs.observe(src, { childList: true, characterData: true, subtree: true }); });
             calculer();
-            function ouvrir(o) { pan.hidden = !o; btn.setAttribute('aria-expanded', o); if (o) calculer(); }
+            /* ajout : notifications reçues (moteur), rafraîchies chaque minute et à l'ouverture */
+            var recentes = document.getElementById('lmNotifRecentes'), rListe = document.getElementById('lmNotifRecentesListe');
+            function echap(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+            function chargerRecues() {
+                return fetch('/api/notifications/', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+                        if (!j) return;
+                        window.lmNotifNonLues = j.non_lues || 0;
+                        boite.classList.toggle('a-critique', !!j.critiques);
+                        var items = j.items || [];
+                        recentes.hidden = !items.length;
+                        rListe.innerHTML = items.slice(0, 6).map(function (n) {
+                            return '<a class="lm-nr g-' + echap(n.gravite) + (n.lue ? ' lue' : '') + '" href="' + echap(n.lien) + '"><i></i><div><b>' + echap(n.titre) + '</b>'
+                                + (n.message ? '<p>' + echap(n.message) + '</p>' : '') + '<small>' + echap(n.quand) + (n.institution ? ' · ' + echap(n.institution) : '') + '</small></div></a>';
+                        }).join('');
+                        calculer();
+                    }).catch(function () {});
+            }
+            var lireTout = document.getElementById('lmNotifLire');
+            if (lireTout) lireTout.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var t = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
+                fetch('/notifications/marquer/', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': t, 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ tout: 1, action: 'lue' }) }).then(chargerRecues);
+            });
+            chargerRecues();
+            setInterval(function () { if (!document.hidden) chargerRecues(); }, 60000);
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) chargerRecues(); });
+            window.ntCloche = { rafraichir: chargerRecues };
+            function ouvrir(o) { pan.hidden = !o; btn.setAttribute('aria-expanded', o); if (o) { calculer(); chargerRecues(); } }
             btn.addEventListener('click', function (e) { e.stopPropagation(); ouvrir(pan.hidden); });
             document.addEventListener('click', function (e) { if (!pan.hidden && !boite.contains(e.target)) ouvrir(false); });
             document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !pan.hidden) { ouvrir(false); btn.focus(); } });

@@ -3404,7 +3404,7 @@ class IndicateurValeur(models.Model):
     valeur_moyenne = models.IntegerField(null=True)
     
 
-    operation = models.ForeignKey(Operation, on_delete = models.SET_NULL, null=True, blank = True,related_name='transactions')
+    # ← supprimé : « operation » (anciennes transactions et étapes) — les étapes vivent dans EtapeOperation
 
     etat = models.BooleanField(default=False)
 
@@ -3416,9 +3416,7 @@ class IndicateurValeur(models.Model):
 
     etat_echeance = models.BooleanField(default=False)
 
-    etape = models.ForeignKey(Etape, on_delete = models.SET_NULL, null=True, related_name='etape')
-
-    duree = models.IntegerField(null=True)
+    # ← supprimés : « etape » et « duree » — voir EtapeOperation
 
 
 
@@ -4052,3 +4050,225 @@ class CommentaireJalon(models.Model):
 
     def __str__(self):
         return f"{self.get_nature_display()} · {self.jalon_id}"
+
+# =====================================================================================================
+#  ctn_bpf/models.py — NOTIFICATIONS DES OPÉRATIONS : à coller À LA FIN du fichier.
+#  Puis :  python manage.py makemigrations ctn_bpf  &&  python manage.py migrate
+#
+#  RegleNotification      : le réglage d'un type de notification pour une institution (actif, canaux,
+#                           destinataires RACI, délais, relances, escalade, seuils, texte du message).
+#                           Aucune ligne = réglage par défaut du catalogue (notifications_meal.CATALOGUE).
+#  Notification           : une notification reçue par une personne (cloche, centre, e-mail).
+#  PreferenceNotification : ce qu'une personne choisit pour elle-même (couper l'e-mail, le grouper en résumé…).
+# =====================================================================================================
+
+class RegleNotification(models.Model):
+    INFO, ATTENTION, CRITIQUE = 'info', 'attention', 'critique'
+    GRAVITES = [(INFO, 'Information'), (ATTENTION, 'Attention'), (CRITIQUE, 'Critique')]
+    IMMEDIAT, QUOTIDIEN = 'immediat', 'quotidien'
+    REGROUPEMENTS = [(IMMEDIAT, 'E-mail immédiat'), (QUOTIDIEN, 'Dans le résumé quotidien')]
+
+    institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name='regles_notification')
+    evenement = models.CharField(max_length=40, db_index=True)        # clé du catalogue : 'echeance_depassee'…
+    actif = models.BooleanField(default=True)
+    canal_app = models.BooleanField(default=True)                     # cloche + centre de notifications
+    canal_email = models.BooleanField(default=True)
+    regroupement = models.CharField(max_length=10, choices=REGROUPEMENTS, default=IMMEDIAT)
+    destinataires = models.JSONField(default=list, blank=True)        # ['R', 'A', 'C', 'I', 'G']
+    delai_jours = models.PositiveSmallIntegerField(default=0)         # J-x, jours d'attente, jours sans activité…
+    relance_jours = models.PositiveSmallIntegerField(default=0)       # 0 = une seule fois
+    escalade_jours = models.PositiveSmallIntegerField(default=0)      # 0 = pas d'escalade vers les gestionnaires
+    seuil = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)   # points d'écart
+    gravite = models.CharField(max_length=10, choices=GRAVITES, default=INFO)
+    sujet = models.CharField(max_length=200, blank=True, default='')
+    message = models.TextField(blank=True, default='')
+    maj_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    maj_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [('institution', 'evenement')]
+        verbose_name = "règle de notification"
+
+    def __str__(self):
+        return f"{self.institution} · {self.evenement}"
+
+
+class Notification(models.Model):
+    institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name='notifications')
+    destinataire = models.ForeignKey(Personnel, on_delete=models.CASCADE, related_name='notifications')
+    evenement = models.CharField(max_length=40, db_index=True)
+    gravite = models.CharField(max_length=10, default='info')
+    titre = models.CharField(max_length=255)
+    message = models.TextField(blank=True, default='')
+    lien = models.CharField(max_length=255, blank=True, default='')
+    operation = models.ForeignKey(Operation, on_delete=models.SET_NULL, null=True, blank=True, related_name='notifications')
+    jalon = models.ForeignKey('JalonOperation', on_delete=models.SET_NULL, null=True, blank=True, related_name='notifications')
+    acteur = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    cle = models.CharField(max_length=190, blank=True, default='', db_index=True)   # évite les doublons
+    cree_le = models.DateTimeField(auto_now_add=True, db_index=True)
+    lue_le = models.DateTimeField(null=True, blank=True)
+    archivee = models.BooleanField(default=False)
+    EMAIL_STATUTS = [('', 'Pas d\'e-mail'), ('a_envoyer', 'À envoyer'), ('resume', 'Dans le prochain résumé'),
+                     ('envoye', 'Envoyé'), ('echec', 'Échec')]
+    email_statut = models.CharField(max_length=10, choices=EMAIL_STATUTS, blank=True, default='')
+    email_envoye_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-cree_le', '-id']
+        indexes = [models.Index(fields=['destinataire', 'lue_le']),
+                   models.Index(fields=['destinataire', 'cle'])]
+
+    def __str__(self):
+        return f"{self.destinataire} · {self.titre}"
+
+
+class PreferenceNotification(models.Model):
+    REGLE, IMMEDIAT, QUOTIDIEN, JAMAIS = 'regle', 'immediat', 'quotidien', 'jamais'
+    MODES = [(REGLE, "Comme l'institution l'a réglé"), (IMMEDIAT, 'E-mail immédiat'),
+             (QUOTIDIEN, 'Résumé quotidien'), (JAMAIS, "Pas d'e-mail")]
+    personnel = models.ForeignKey(Personnel, on_delete=models.CASCADE, related_name='preferences_notification')
+    evenement = models.CharField(max_length=40)                       # clé du catalogue, ou '*' pour tout
+    app = models.BooleanField(default=True)                           # les critiques restent toujours visibles
+    email = models.CharField(max_length=10, choices=MODES, default=REGLE)
+
+    class Meta:
+        unique_together = [('personnel', 'evenement')]
+
+
+# =====================================================================================================
+#  ÉTAPES D'UNE OPÉRATION — table dédiée (une autre façon que les jalons de détailler une opération)
+#
+#  Etape            : le RÉFÉRENTIEL (paramètres de l'institution) : « Demande de cotation », durées types…
+#  EtapeOperation   : l'étape TELLE QU'ELLE EST PLANIFIÉE ET SUIVIE pour UNE opération
+#                     (prévu : ordre, progression cumulée, durée, dates ; réalisé : statut, dates réelles,
+#                      déclaration du responsable, décision de l'approbateur)
+#  EvenementEtape   : le journal de chaque étape (qui a fait quoi, quand, avec quel commentaire)
+#
+#  Le nom de l'étape est COPIÉ à la création : renommer ou supprimer une étape du référentiel
+#  ne réécrit jamais l'historique d'une opération.
+# =====================================================================================================
+
+class EtapeOperation(models.Model):
+    A_FAIRE, EN_COURS, REALISEE, VALIDEE, REJETEE = 'a_faire', 'en_cours', 'realisee', 'validee', 'rejetee'
+    STATUTS = [(A_FAIRE, 'À faire'), (EN_COURS, 'En cours'), (REALISEE, 'Réalisée, à valider'),
+               (VALIDEE, 'Validée'), (REJETEE, 'Rejetée, à reprendre')]
+    FAIBLE, MOYENNE, GRANDE = 'FAIBLE', 'MOYENNE', 'GRANDE'
+    INTENSITES = [(FAIBLE, 'Faible'), (MOYENNE, 'Moyenne'), (GRANDE, 'Grande')]
+
+    operation = models.ForeignKey(Operation, on_delete=models.CASCADE, related_name='etapes_operation')
+    etape = models.ForeignKey(Etape, on_delete=models.SET_NULL, null=True, blank=True, related_name='utilisations')
+    institution = models.ForeignKey(Institution, on_delete=models.SET_NULL, null=True, related_name='etapes_operations')
+
+    # ---- prévu ----
+    ordre = models.PositiveSmallIntegerField(default=1)
+    intitule = models.CharField(max_length=255)
+    progression_prevue = models.DecimalField(max_digits=5, decimal_places=2, validators=POURCENT)   # cumulée, en %
+    intensite = models.CharField(max_length=8, choices=INTENSITES, blank=True, default='')
+    duree_prevue = models.PositiveIntegerField(null=True, blank=True)                   # en jours
+    date_debut_prevue = models.DateField(null=True, blank=True)
+    date_fin_prevue = models.DateField()
+    responsable = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='etapes_a_realiser')
+    # l'accountable de l'étape EST celui de l'opération : recopié à chaque enregistrement et quand l'opération change
+    accountable = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='etapes_a_approuver',
+                                    editable=False)
+
+    # ---- réalisé ----
+    statut = models.CharField(max_length=10, choices=STATUTS, default=A_FAIRE, db_index=True)
+    date_debut_reelle = models.DateField(null=True, blank=True)
+    date_fin_reelle = models.DateField(null=True, blank=True)
+    commentaire = models.TextField(blank=True, default='')
+    justificatif = models.FileField(upload_to='etapes/%Y/%m/', null=True, blank=True)
+    declare_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='etapes_declarees')
+    declare_le = models.DateTimeField(null=True, blank=True)
+
+    # ---- décision de l'approbateur ----
+    valide_par = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='etapes_validees')
+    valide_le = models.DateTimeField(null=True, blank=True)
+    motif_rejet = models.TextField(blank=True, default='')
+
+    cree_le = models.DateTimeField(auto_now_add=True)
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['operation', 'ordre', 'date_fin_prevue', 'id']
+        verbose_name = "étape d'une opération"
+        verbose_name_plural = "étapes des opérations"
+        indexes = [models.Index(fields=['operation', 'ordre']),
+                   models.Index(fields=['institution', 'statut', 'date_fin_prevue'])]
+        constraints = [
+            models.UniqueConstraint(fields=['operation', 'etape'], condition=models.Q(etape__isnull=False),
+                                    name='etape_unique_par_operation'),
+        ]
+
+    def __str__(self):
+        return f"{self.operation} · {self.ordre}. {self.intitule}"
+
+    def save(self, *args, **kwargs):
+        if self.operation_id:
+            self.accountable_id = self.operation.accountable_id          # toujours le même que celui de l'opération
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = set(kwargs['update_fields']) | {'accountable'}
+        super().save(*args, **kwargs)
+
+    # ---- lecture ----
+    @property
+    def est_terminee(self):
+        return self.statut == self.VALIDEE
+
+    @property
+    def jours_de_retard(self):
+        """Jours de retard sur la fin prévue (0 si validée ou réalisée à temps, ou pas encore échue)."""
+        from django.utils import timezone
+        if self.statut in (self.VALIDEE, self.REALISEE):
+            fin = self.date_fin_reelle or self.date_fin_prevue
+            return max((fin - self.date_fin_prevue).days, 0)
+        return max((timezone.localdate() - self.date_fin_prevue).days, 0)
+
+    # ---- noms d'avant, pour les gabarits existants (details-etape.html) ----
+    @property
+    def valeur(self):
+        return self.progression_prevue
+
+    @property
+    def date_enregistrement(self):
+        return self.date_fin_prevue
+
+    @property
+    def duree(self):
+        return self.duree_prevue
+
+    @property
+    def etat(self):                      # « réalisée » (ou au-delà)
+        return self.statut in (self.REALISEE, self.VALIDEE)
+
+    @property
+    def etat_validation(self):
+        return self.statut == self.VALIDEE
+
+
+from django.db.models.signals import post_save as _post_save_etapes
+from django.dispatch import receiver as _receiver_etapes
+
+
+@_receiver_etapes(_post_save_etapes, sender=Operation, dispatch_uid='etapes_suivent_accountable_operation')
+def _etapes_suivent_accountable(sender, instance, **kwargs):
+    """L'accountable de l'opération change : ses étapes changent d'accountable avec elle."""
+    EtapeOperation.objects.filter(operation_id=instance.pk).exclude(accountable_id=instance.accountable_id) \
+        .update(accountable_id=instance.accountable_id)
+
+
+class EvenementEtape(models.Model):
+    """Journal d'une étape : création, démarrage, déclaration, validation, rejet, réouverture, commentaire."""
+    ACTIONS = [('creation', 'Planifiée'), ('demarrage', 'Démarrée'), ('realisation', 'Déclarée réalisée'),
+               ('validation', 'Validée'), ('rejet', 'Rejetée'), ('reouverture', 'Rouverte'), ('commentaire', 'Commentaire')]
+    etape_operation = models.ForeignKey(EtapeOperation, on_delete=models.CASCADE, related_name='evenements')
+    action = models.CharField(max_length=12, choices=ACTIONS)
+    auteur = models.ForeignKey(Personnel, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    statut_avant = models.CharField(max_length=10, blank=True, default='')
+    statut_apres = models.CharField(max_length=10, blank=True, default='')
+    commentaire = models.TextField(blank=True, default='')
+    cree_le = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['cree_le', 'id']
+        verbose_name = "événement d'étape"

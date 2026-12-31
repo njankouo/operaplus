@@ -24,48 +24,7 @@
     </div>
 </div>
 
-<script>
-    // 1. Fonction de calcul centrale (toujours disponible)
-    function calculerDateFin() {
-        const dateDebut = document.getElementById('date_debut');
-        const dateFin = document.getElementById('date_fin');
-        const daysInput = document.getElementById('new-total-val');
-        
-        // On vérifie que les éléments existent
-        if (dateDebut && dateFin && daysInput && dateDebut.value) {
-            let date = new Date(dateDebut.value);
-            let jours = parseInt(daysInput.value) || 0;
-            
-            date.setDate(date.getDate() + jours);
-            // Conversion en format YYYY-MM-DD pour l'input type="date"
-            dateFin.value = date.toISOString().split('T')[0];
-        }
-    }
-
-    // 2. Gestionnaire d'événements "Délégué" (Fonctionne même après un swap HTMX)
-    document.body.addEventListener('input', function(e) {
-        if (e.target.id === 'date_debut' || e.target.id === 'new-total-val') {
-            calculerDateFin();
-        }
-    });
-
-    // 3. Gestionnaire pour les boutons (Délégué)
-    document.body.addEventListener('click', function(e) {
-        const daysInput = document.getElementById('new-total-val');
-        if (!daysInput) return;
-
-        if (e.target.id === 'btn-plus') {
-            daysInput.value = parseInt(daysInput.value || 0) + 1;
-            calculerDateFin();
-        } else if (e.target.id === 'btn-minus') {
-            let val = parseInt(daysInput.value || 0);
-            if (val > 0) {
-                daysInput.value = val - 1;
-                calculerDateFin();
-            }
-        }
-    });
-</script>
+<!-- ← script d'origine déplacé et corrigé en bas du fichier (calculerDateFin inchangée de nom) -->
 
 <div class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-100/50">
     <table class="w-full text-left border-collapse">
@@ -79,7 +38,7 @@
         </thead>
         <tbody id="list-step" class="divide-y divide-slate-100">
             {% for etape in etapes %}
-            <tr class="hover:bg-slate-50 transition-colors">
+            <tr class="hover:bg-slate-50 transition-colors" data-etape-ligne="{{ etape.id }}" data-progression-defaut="{{ etape.progression|default_if_none:'' }}">
                 <td class="px-8 py-5">
                     <input type="hidden" name="etape_ids" value="{{ etape.id }}">
                     <div class="text-sm font-bold text-slate-900">{{ etape.numero_ordre }}. {{ etape.intitule }}</div>
@@ -87,7 +46,7 @@
                 </td>
                 <td class="px-6 py-5 text-center">
                     <div class="inline-flex items-center bg-slate-100 rounded-lg px-2 py-1">
-                        <input type="number" class="w-10 bg-transparent text-center text-sm font-bold text-slate-700 outline-none" value="{{ etape.progression }}" name="progression_{{ etape.id }}">
+                        <input type="number" class="w-10 bg-transparent text-center text-sm font-bold text-slate-700 outline-none" value="{{ etape.progression }}" name="progression_{{ etape.id }}" min="1" max="100" step="1" aria-label="Progression cumulée à la fin de « {{ etape.intitule }} » (%)">
                         <span class="text-slate-400 text-[10px] font-black">%</span>
                     </div>
                 </td>
@@ -105,59 +64,161 @@
 
                 </td> 
                 <td class="px-6 py-5">
-    <input type="date" class="etape-date h-9 px-3 rounded-xl border border-slate-200 text-sm text-slate-600 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all" name="date_fin_{{ etape.id }}">
+    <input type="date" class="etape-date h-9 px-3 rounded-xl border border-slate-200 text-sm text-slate-600 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all" name="date_fin_{{ etape.id }}" aria-label="Date de fin de « {{ etape.intitule }} »">
 </td>
             </tr>
+            {% empty %}
+            <tr><td colspan="4" class="px-8 py-10 text-center text-sm text-slate-500">{% comment %} ← ajout {% endcomment %}
+                Aucune étape pour cette nature{% if intensite %} et cette intensité{% endif %}. Choisissez une nature, ou définissez ses étapes dans les paramètres de l'institution.
+            </td></tr>
             {% endfor %}
         </tbody>
     </table>
+    {% comment %} ← ajout : bilan du plan et contrôles, mis à jour à chaque saisie {% endcomment %}
+    <div class="ep-bilan" id="epBilan" aria-live="polite"></div>
 </div>
+
+<style>
+  /* ← ajout : contrôle des étapes */
+  .ep-bilan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 14px 32px; border-top: 1px solid #f1f5f9; font-size: 12.5px; color: #475569; }
+  .ep-bilan:empty { display: none; }
+  .ep-bilan b { color: #0f172a; font-variant-numeric: tabular-nums; }
+  .ep-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700; }
+  .ep-chip.ok { background: #ecfdf3; color: #067647; } .ep-chip.attention { background: #fffaeb; color: #b54708; } .ep-chip.erreur { background: #fef3f2; color: #b42318; }
+  .ep-liste { flex-basis: 100%; margin: 0; padding: 0 0 0 18px; font-size: 12px; line-height: 1.55; }
+  .ep-liste li.erreur { color: #b42318; } .ep-liste li.attention { color: #b54708; }
+  tr.ep-ko { background: #fef3f2 !important; }
+  .ep-champ-ko { box-shadow: 0 0 0 2px #f04438 !important; border-radius: 8px; }
+  .ep-tete-bloc { animation: epSecoue .35s; }
+  @keyframes epSecoue { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  @media (prefers-reduced-motion: reduce) { .ep-tete-bloc { animation: none; } }
+</style>
 <script>
-    function recalculerDatesEtapes() {
-        const dateDebutInput = document.getElementById('date_debut');
-        if (!dateDebutInput || !dateDebutInput.value) return;
+/* ← corrigé et complété. Ce fragment est rechargé par HTMX à chaque changement de nature ou d'intensité :
+   les écouteurs ne sont inscrits qu'UNE fois (avant : un de plus à chaque rechargement, « + » ajoutait 2, 3… jours),
+   la date de début est conservée d'un rechargement à l'autre, et les dates sont calculées en heure locale
+   (avant : new Date('AAAA-MM-JJ') et toISOString() travaillent en UTC, d'où un jour d'écart selon le fuseau). */
+(function () {
+  function lire(v) { if (!v) return null; var p = String(v).split('-').map(Number); return p.length === 3 && p[0] ? new Date(p[0], p[1] - 1, p[2]) : null; }
+  function ecrire(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function fr(d) { return d ? String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear() : '—'; }
+  function ajouter(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  function lignes() { return Array.prototype.slice.call(document.querySelectorAll('tr[data-etape-ligne]')); }
+  function champ(tr, sel) { return tr.querySelector(sel); }
 
-        // Créer une nouvelle instance de date à chaque calcul pour éviter la mutation
-        let runningDate = new Date(dateDebutInput.value);
-        
-        const durees = document.querySelectorAll('.duree-input');
-        const datesInputs = document.querySelectorAll('.etape-date');
+  /* Échéance = début + jours de réalisation (même rôle qu'avant, appelée aussi par la page parente) */
+  window.calculerDateFin = function () {
+    var debut = lire((document.getElementById('date_debut') || {}).value), fin = document.getElementById('date_fin'), jours = document.getElementById('new-total-val');
+    if (debut && fin && jours) fin.value = ecrire(ajouter(debut, parseInt(jours.value, 10) || 0));
+  };
 
-        durees.forEach((inputDuree, index) => {
-            const joursEtape = parseInt(inputDuree.value) || 0;
-            
-            // Ajout des jours
-            runningDate.setDate(runningDate.getDate() + joursEtape);
-            
-            // Mise à jour de l'input date de fin
-            if (datesInputs[index]) {
-                // toISOString() convertit en UTC, attention au décalage horaire
-                // On utilise une approche plus sécurisée pour le format YYYY-MM-DD
-                const yyyy = runningDate.getFullYear();
-                const mm = String(runningDate.getMonth() + 1).padStart(2, '0');
-                const dd = String(runningDate.getDate()).padStart(2, '0');
-                datesInputs[index].value = `${yyyy}-${mm}-${dd}`;
-            }
-        });
-
-        // Mise à jour de l'échéance globale
-        const dateFinGlobale = document.getElementById('date_fin');
-        if (dateFinGlobale && datesInputs.length > 0) {
-            dateFinGlobale.value = datesInputs[datesInputs.length - 1].value;
-            // Mise à jour synchrone du compteur de jours global
-            const totalDaysInput = document.getElementById('new-total-val');
-            if (totalDaysInput) {
-                let total = 0;
-                durees.forEach(d => total += parseInt(d.value) || 0);
-                totalDaysInput.value = total;
-            }
-        }
-    }
-
-    // Déclencheur sur tout changement
-    document.body.addEventListener('input', function(e) {
-        if (e.target.classList.contains('duree-input') || e.target.id === 'date_debut') {
-            recalculerDatesEtapes();
-        }
+  /* Dates de fin de chaque étape = fin de l'étape précédente + sa durée ; échéance = fin de la dernière étape */
+  window.recalculerDatesEtapes = function () {
+    var debut = lire((document.getElementById('date_debut') || {}).value), total = 0, courant = debut;
+    lignes().forEach(function (tr) {
+      var j = Math.max(0, parseInt(champ(tr, '.duree-input').value, 10) || 0);
+      total += j;
+      if (courant) { courant = ajouter(courant, j); champ(tr, '.etape-date').value = ecrire(courant); }
     });
+    var t = document.getElementById('new-total-val'); if (t && lignes().length) t.value = total;
+    var fin = document.getElementById('date_fin'); if (fin && courant && lignes().length) fin.value = ecrire(courant);
+    window.verifierEtapes();
+  };
+
+  /* Date de fin d'une étape modifiée à la main : sa durée est recalculée, les étapes suivantes suivent */
+  function dateModifiee(input) {
+    var tr = input.closest('tr[data-etape-ligne]'), tous = lignes(), i = tous.indexOf(tr);
+    var precedente = i > 0 ? lire(champ(tous[i - 1], '.etape-date').value) : lire((document.getElementById('date_debut') || {}).value);
+    var d = lire(input.value);
+    if (d && precedente) {
+      var jours = Math.round((d - precedente) / 86400000);
+      if (jours >= 0) { champ(tr, '.duree-input').value = jours; window.recalculerDatesEtapes(); return; }
+    }
+    window.verifierEtapes();
+  }
+
+  /* Contrôles : progression cumulée (1 à 100, jamais en baisse), durées, dates ; renvoie true si on peut enregistrer */
+  window.verifierEtapes = function (bloquer) {
+    var bilan = document.getElementById('epBilan'); if (!bilan) return true;
+    var tous = lignes(), erreurs = [], avert = [], avant = null, total = 0;
+    var debut = lire((document.getElementById('date_debut') || {}).value);
+    tous.forEach(function (tr) {
+      tr.classList.remove('ep-ko');
+      ['input[name^="progression_"]', '.duree-input', '.etape-date'].forEach(function (s) { champ(tr, s).classList.remove('ep-champ-ko'); champ(tr, s).removeAttribute('aria-invalid'); });
+    });
+    function ko(tr, sel, msg, liste) { tr.classList.add('ep-ko'); var c = champ(tr, sel); c.classList.add('ep-champ-ko'); c.setAttribute('aria-invalid', 'true'); (liste || erreurs).push(msg); }
+    var finPrec = debut;
+    tous.forEach(function (tr) {
+      var nom = (tr.querySelector('.text-sm.font-bold') || {}).textContent || 'Étape';
+      nom = nom.trim();
+      var pIn = champ(tr, 'input[name^="progression_"]'), p = parseFloat(String(pIn.value).replace(',', '.'));
+      if (pIn.value === '' || isNaN(p) || p <= 0 || p > 100) ko(tr, 'input[name^="progression_"]', '« ' + nom + ' » : progression entre 1 et 100 %.');
+      else if (avant !== null && p < avant) ko(tr, 'input[name^="progression_"]', '« ' + nom + ' » : ' + p + ' % après ' + avant + ' %. La progression est cumulée, elle ne peut pas baisser.');
+      else if (avant !== null && p === avant) avert.push('« ' + nom + ' » ne fait pas avancer le plan (' + p + ' % comme l\'étape précédente).');
+      if (!isNaN(p)) avant = p;
+      var dIn = champ(tr, '.duree-input'), dj = parseInt(dIn.value, 10);
+      if (dIn.value !== '' && (isNaN(dj) || dj < 0)) ko(tr, '.duree-input', '« ' + nom + ' » : durée négative ou invalide.');
+      total += Math.max(0, dj || 0);
+      var f = lire(champ(tr, '.etape-date').value);
+      if (!f) ko(tr, '.etape-date', '« ' + nom + ' » : date de fin manquante.');
+      else if (finPrec && f < finPrec) ko(tr, '.etape-date', '« ' + nom + ' » : finit le ' + fr(f) + ', avant ' + (finPrec === debut ? 'le début' : 'l\'étape précédente') + ' (' + fr(finPrec) + ').');
+      if (f) finPrec = f;
+    });
+    if (tous.length && avant !== null && avant < 100 && !erreurs.length) avert.push('Le plan s\'arrête à ' + avant + ' % : la dernière étape devrait atteindre 100 %.');
+    var finOp = lire((document.getElementById('date_fin') || {}).value);
+    if (finOp && finPrec && finPrec !== debut && finOp < finPrec) avert.push('L\'échéance (' + fr(finOp) + ') est avant la fin de la dernière étape (' + fr(finPrec) + ').');
+    if (!tous.length) { bilan.innerHTML = ''; return true; }
+    var etat = erreurs.length ? '<span class="ep-chip erreur">' + erreurs.length + ' point' + (erreurs.length > 1 ? 's' : '') + ' à corriger</span>'
+             : avert.length ? '<span class="ep-chip attention">À vérifier</span>' : '<span class="ep-chip ok">Plan prêt</span>';
+    var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    bilan.innerHTML = etat + '<span><b>' + tous.length + '</b> étape' + (tous.length > 1 ? 's' : '') + '</span><span><b>' + total + '</b> jour' + (total > 1 ? 's' : '') + '</span>'
+      + (debut ? '<span>du <b>' + fr(debut) + '</b> au <b>' + fr(finPrec) + '</b></span>' : '<span>Choisissez la date de début pour calculer les dates de fin.</span>')
+      + (avant !== null ? '<span>plan cumulé à <b>' + avant + ' %</b></span>' : '')
+      + (erreurs.length || avert.length ? '<ul class="ep-liste">' + erreurs.map(function (m) { return '<li class="erreur">' + esc(m) + '</li>'; }).join('') + avert.map(function (m) { return '<li class="attention">' + esc(m) + '</li>'; }).join('') + '</ul>' : '');
+    if (bloquer && erreurs.length) {
+      bilan.classList.remove('ep-tete-bloc'); void bilan.offsetWidth; bilan.classList.add('ep-tete-bloc');
+      bilan.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var premier = document.querySelector('.ep-champ-ko'); if (premier) setTimeout(function () { premier.focus({ preventScroll: true }); }, 350);
+    }
+    return !erreurs.length;
+  };
+
+  if (!window.__etapesPlanifInit) {                     /* écouteurs : une seule fois pour toute la page */
+    window.__etapesPlanifInit = true;
+    document.body.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.id === 'date_debut') { if (lignes().length) window.recalculerDatesEtapes(); else window.calculerDateFin(); }
+      else if (t.id === 'new-total-val') { window.calculerDateFin(); window.verifierEtapes(); }
+      else if (t.classList && t.classList.contains('duree-input')) window.recalculerDatesEtapes();
+      else if (t.name && t.name.indexOf('progression_') === 0) window.verifierEtapes();
+      else if (t.id === 'date_fin') window.verifierEtapes();
+    });
+    document.body.addEventListener('change', function (e) {
+      if (e.target.classList && e.target.classList.contains('etape-date')) dateModifiee(e.target);
+    });
+    document.body.addEventListener('click', function (e) {
+      var plus = e.target.closest && e.target.closest('#btn-plus'), moins = e.target.closest && e.target.closest('#btn-minus');
+      var jours = document.getElementById('new-total-val'); if (!jours || (!plus && !moins)) return;
+      var v = parseInt(jours.value, 10) || 0;
+      jours.value = plus ? v + 1 : Math.max(0, v - 1);
+      window.calculerDateFin(); window.verifierEtapes();
+    });
+    /* Enregistrement : bloqué tant qu'une étape est invalide (avant le gestionnaire du bouton) */
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('#saveOperation') && !window.verifierEtapes(true)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    /* Changement de nature / intensité : on garde la date de début et on recalcule */
+    var gardee = '';
+    document.body.addEventListener('htmx:beforeSwap', function (e) {
+      if (e.detail.target && e.detail.target.id === 'list-step') gardee = (document.getElementById('date_debut') || {}).value || '';
+    });
+    document.body.addEventListener('htmx:afterSwap', function (e) {
+      if (!e.detail.target || e.detail.target.id !== 'list-step') return;
+      var d = document.getElementById('date_debut'); if (d && gardee && !d.value) d.value = gardee;
+      if (lignes().length) window.recalculerDatesEtapes(); else { window.calculerDateFin(); window.verifierEtapes(); }
+    });
+  }
+  /* Premier affichage (et chaque rechargement du fragment) */
+  if (lignes().length) window.recalculerDatesEtapes(); else window.verifierEtapes();
+})();
 </script>

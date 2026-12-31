@@ -1,0 +1,444 @@
+{%extends '../index.html'%}
+{%block main%}
+<style>
+  .nt, .nt-tiroir, .nt-bulle { --ink:#0b1220; --mut:#667085; --line:#e4e8ee; --bg:#f6f7f9; --acc:var(--nav-bg-color,#123A37);
+        --info:#4F7BE8; --attention:var(--sbx-warn,#E48B0C); --critique:var(--sbx-danger,#E35A33);
+}
+  .nt { color:var(--ink); padding:24px clamp(14px,3vw,32px) 60px; max-width:1240px; margin:0 auto; }
+  .nt *,.nt-tiroir *{box-sizing:border-box}
+  .nt-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  .nt-head h1{margin:0;font-size:clamp(22px,2.4vw,29px);font-weight:800;letter-spacing:-.02em}
+  .nt-head p{margin:6px 0 0;color:var(--mut);font-size:13.5px;max-width:62ch;line-height:1.5}
+  .nt-chiffres{display:flex;gap:22px}
+  .nt-chiffres div{display:flex;flex-direction:column;align-items:flex-end}
+  .nt-chiffres b{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  .nt-chiffres span{font-size:11.5px;color:var(--mut);margin-top:4px}
+  .nt-alerte{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;margin-bottom:18px;
+             background:color-mix(in srgb,var(--attention) 9%,#fff);border:1px solid color-mix(in srgb,var(--attention) 30%,#fff);font-size:13px;line-height:1.5}
+  .nt-alerte code{background:#fff;padding:1px 6px;border-radius:5px;border:1px solid var(--line);font-size:12px}
+
+  /* ---- Ligne de vie ---- */
+  .nt-vie{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 22px 14px;margin-bottom:22px}
+  .nt-vie-t{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  .nt-vie-t h2{margin:0;font-size:15px;font-weight:800}
+  .nt-vie-t p{margin:0;font-size:12.5px;color:var(--mut)}
+  .nt-leg{display:flex;gap:14px;font-size:11.5px;color:var(--mut)}
+  .nt-leg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  .nt-piste{display:grid;grid-template-columns:150px 1fr;align-items:center;min-height:54px;border-top:1px dashed var(--line)}
+  .nt-piste:first-of-type{border-top:0}
+  .nt-piste > b{font-size:12.5px;font-weight:700;padding-right:12px}
+  .nt-piste > b small{display:block;font-weight:500;color:var(--mut);font-size:11px;margin-top:2px}
+  .nt-axe{position:relative;height:54px}
+  .nt-axe::before{content:"";position:absolute;left:0;right:0;top:27px;height:2px;background:linear-gradient(90deg,#dfe4ea,#dfe4ea)}
+  .nt-axe .nt-zero{position:absolute;top:8px;bottom:8px;width:2px;background:var(--ink);border-radius:2px}
+  .nt-axe .nt-zero span{position:absolute;top:-2px;left:6px;font-size:10.5px;font-weight:800;white-space:nowrap}
+  .nt-pt{position:absolute;top:27px;transform:translate(-50%,-50%);width:14px;height:14px;border-radius:50%;border:2.5px solid #fff;
+         box-shadow:0 0 0 1.5px currentColor;background:currentColor;cursor:pointer;padding:0;transition:transform .15s}
+  .nt-pt:hover,.nt-pt:focus-visible{transform:translate(-50%,-50%) scale(1.35);outline:none}
+  .nt-pt.is-relance{width:9px;height:9px;border-width:2px;opacity:.75}
+  .nt-pt.is-escalade{border-radius:3px;transform:translate(-50%,-50%) rotate(45deg)}
+  .nt-pt.is-escalade:hover{transform:translate(-50%,-50%) rotate(45deg) scale(1.3)}
+  .g-info{color:var(--info)} .g-attention{color:var(--attention)} .g-critique{color:var(--critique)}
+  .nt-graduations{display:grid;grid-template-columns:150px 1fr;margin-top:2px}
+  .nt-graduations div{position:relative;height:16px}
+  #ntGrad span{position:absolute;top:0;transform:translateX(-50%);font-size:10.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+  .nt-bulle{position:fixed;z-index:9999;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;line-height:1.45;padding:8px 10px;
+            border-radius:9px;max-width:260px;box-shadow:0 10px 24px -10px rgba(0,0,0,.5);opacity:0;transition:opacity .12s}
+  .nt-bulle.on{opacity:1}
+
+  /* ---- Réglages généraux ---- */
+  .nt-gen{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center;padding:14px 18px;border-radius:14px;background:var(--bg);margin-bottom:26px;font-size:13px}
+  .nt-gen label{display:inline-flex;align-items:center;gap:9px;font-weight:600}
+  .nt-gen input[type=time]{height:32px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:inherit;background:#fff}
+  .nt-gen small{color:var(--mut)}
+
+  /* ---- Familles et règles ---- */
+  .nt-fam{margin-bottom:26px}
+  .nt-fam > header{display:flex;align-items:baseline;gap:12px;margin:0 0 8px}
+  .nt-fam > header h2{margin:0;font-size:16px;font-weight:800}
+  .nt-fam > header span{font-size:12.5px;color:var(--mut)}
+  .nt-liste{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .nt-r{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line)}
+  .nt-r:first-child{border-top:0}
+  .nt-r.is-off .nt-r-txt,.nt-r.is-off .nt-r-meta{opacity:.45}
+  .nt-r-txt b{display:flex;align-items:center;gap:8px;font-size:14px}
+  .nt-r-txt b i{width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}
+  .nt-r-txt p{margin:3px 0 0;font-size:12.5px;color:var(--mut);line-height:1.45}
+  .nt-r-res{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px}
+  .nt-r-res span{font-size:11.5px;font-weight:600;color:#344054;background:var(--bg);border-radius:6px;padding:2px 7px}
+  .nt-r-meta{font-size:11.5px;color:var(--mut);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .nt-btn{height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:12.5px;font-weight:700;color:#344054;cursor:pointer}
+  .nt-btn:hover{border-color:var(--acc)}
+  .nt-btn.prim{background:var(--acc);border-color:var(--acc);color:#fff}
+  .nt-btn:focus-visible,.nt-sw input:focus-visible + span{outline:2px solid var(--acc);outline-offset:2px}
+  .nt-sw{position:relative;display:inline-block;width:38px;height:22px;flex-shrink:0}
+  .nt-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .nt-sw span{position:absolute;inset:0;border-radius:99px;background:#d0d5dd;transition:background .15s;pointer-events:none}
+  .nt-sw span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .nt-sw input:checked + span{background:var(--acc)}
+  .nt-sw input:checked + span::after{transform:translateX(16px)}
+
+  /* ---- Tiroir d'édition ---- */
+  .nt-voile{position:fixed;inset:0;background:rgba(11,18,32,.35);z-index:9990;opacity:0;pointer-events:none;transition:opacity .2s}
+  .nt-voile.on{opacity:1;pointer-events:auto}
+  .nt-tiroir{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:#fff;z-index:9991;transform:translateX(100%);
+             transition:transform .25s cubic-bezier(.2,.8,.2,1),visibility 0s .25s;visibility:hidden;display:flex;flex-direction:column;color:#0b1220}
+  .nt-tiroir.on{transform:none;visibility:visible;transition:transform .25s cubic-bezier(.2,.8,.2,1);box-shadow:-20px 0 40px -20px rgba(0,0,0,.25)}
+  .nt-tiroir header{padding:20px 22px 14px;border-bottom:1px solid #e4e8ee}
+  .nt-tiroir header h3{margin:0;font-size:18px;font-weight:800}
+  .nt-tiroir header p{margin:4px 0 0;font-size:12.5px;color:#667085;line-height:1.45}
+  .nt-tiroir .corps{flex:1;overflow:auto;padding:4px 22px 24px}
+  .nt-tiroir footer{padding:14px 22px;border-top:1px solid #e4e8ee;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .nt-tiroir footer .msg{flex:1;font-size:12.5px;min-width:140px}
+  .nt-sec{padding:16px 0;border-bottom:1px solid #eef1f4}
+  .nt-sec:last-child{border-bottom:0}
+  .nt-sec > h4{margin:0 0 10px;font-size:12.5px;font-weight:800;color:#0b1220}
+  .nt-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .nt-role{position:relative;display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1px solid #e4e8ee;border-radius:11px;cursor:pointer;font-size:12.5px}
+  .nt-role input{position:absolute;opacity:0}
+  .nt-role em{font-style:normal;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-weight:800;font-size:12px;background:#f2f4f7;color:#344054;flex-shrink:0}
+  .nt-role b{display:block;font-size:12.5px}
+  .nt-role small{display:block;color:#667085;font-size:11px;line-height:1.35}
+  .nt-role:has(input:checked){border-color:var(--nav-bg-color,#123A37);background:color-mix(in srgb,var(--nav-bg-color,#123A37) 5%,#fff)}
+  .nt-role:has(input:checked) em{background:var(--nav-bg-color,#123A37);color:#fff}
+  .nt-role:has(input:focus-visible){outline:2px solid var(--nav-bg-color,#123A37);outline-offset:2px}
+  .nt-ligne{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;font-size:13px}
+  .nt-ligne small{display:block;color:#667085;font-size:11.5px}
+  .nt-seg{display:inline-flex;border:1px solid #e4e8ee;border-radius:10px;padding:2px;gap:2px}
+  .nt-seg label{position:relative}
+  .nt-seg input{position:absolute;opacity:0}
+  .nt-seg span{display:block;padding:6px 11px;border-radius:8px;font-size:12px;font-weight:700;color:#475467;cursor:pointer}
+  .nt-seg input:checked + span{background:#0b1220;color:#fff}
+  .nt-seg input:focus-visible + span{outline:2px solid var(--nav-bg-color,#123A37)}
+  .nt-seg .g-info input:checked + span{background:var(--info)} .nt-seg .g-attention input:checked + span{background:var(--attention)}
+  .nt-seg .g-critique input:checked + span{background:var(--critique)}
+  .nt-num{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0}
+  .nt-num input{width:72px;height:34px;border:1px solid #e4e8ee;border-radius:9px;padding:0 10px;font:inherit;font-variant-numeric:tabular-nums}
+  .nt-champ{display:block;margin-bottom:10px}
+  .nt-champ > span{display:block;font-size:12px;font-weight:700;margin-bottom:5px}
+  .nt-champ input,.nt-champ textarea{width:100%;border:1px solid #e4e8ee;border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;resize:vertical}
+  .nt-champ input:focus,.nt-champ textarea:focus,.nt-num input:focus,.nt-gen input:focus{outline:2px solid var(--nav-bg-color,#123A37);outline-offset:-1px;border-color:transparent}
+  .nt-vars{display:flex;flex-wrap:wrap;gap:5px}
+  .nt-vars button{border:1px dashed #cfd6de;background:#fff;border-radius:7px;padding:3px 7px;font-size:11.5px;color:#344054;cursor:pointer;font-family:inherit}
+  .nt-vars button:hover{border-style:solid;border-color:var(--nav-bg-color,#123A37)}
+  .nt-note{font-size:12px;color:#667085;background:#f6f7f9;border-radius:9px;padding:8px 10px;margin-top:8px;line-height:1.45}
+  .nt-apercu{display:grid;gap:10px}
+  .nt-ap-cloche{display:grid;grid-template-columns:4px 1fr;border:1px solid #e4e8ee;border-radius:12px;overflow:hidden}
+  .nt-ap-cloche > i{background:currentColor}
+  .nt-ap-cloche div{padding:10px 12px}
+  .nt-ap-cloche b{display:block;font-size:13px;color:#0b1220}
+  .nt-ap-cloche p{margin:3px 0 0;font-size:12.5px;color:#475467;line-height:1.45}
+  .nt-ap-cloche small{display:block;margin-top:5px;font-size:11px;color:#98a2b3}
+  .nt-ap-mail{border:1px solid #e4e8ee;border-radius:12px;font-size:12.5px;overflow:hidden}
+  .nt-ap-mail .en{display:grid;grid-template-columns:52px 1fr;gap:2px 8px;padding:9px 12px;background:#f9fafb;border-bottom:1px solid #eef1f4;color:#667085}
+  .nt-ap-mail .en b{color:#0b1220;font-weight:600}
+  .nt-ap-mail .co{padding:12px;color:#344054;line-height:1.5}
+  .nt-ap-mail .co a{display:inline-block;margin-top:8px;background:var(--nav-bg-color,#123A37);color:#fff;border-radius:8px;padding:6px 12px;font-weight:700;text-decoration:none;font-size:12px}
+  .nt-ok{color:#067647}.nt-ko{color:var(--critique,#E35A33)}
+  @media (max-width:760px){
+    .nt-r{grid-template-columns:44px 1fr;}
+    .nt-r-meta{grid-column:2;text-align:left}
+    .nt-r .nt-btn{grid-column:2;justify-self:start}
+    .nt-piste,.nt-graduations{grid-template-columns:86px 1fr}
+    .nt-chiffres{gap:14px}
+  }
+  @media (prefers-reduced-motion:reduce){.nt-tiroir,.nt-voile,.nt-pt{transition:none}}
+</style>
+
+<div class="nt" id="ntRoot">
+  {% csrf_token %}
+  <div class="nt-head">
+    <div>
+      <h1>Notifications des opérations</h1>
+      <p>Qui est prévenu, de quoi, quand et par quel canal. Chaque réglage vaut pour toute l'institution ; chacun peut ensuite couper l'e-mail pour lui-même dans son centre de notifications.</p>
+    </div>
+    <div class="nt-chiffres">
+      <div><b>{{ total_actifs }}<small style="font-size:13px;color:var(--mut)">/{{ total_types }}</small></b><span>types actifs</span></div>
+      <div><b>{{ total_envois }}</b><span>envoyées sur 30 jours</span></div>
+    </div>
+  </div>
+
+  {% if not installe %}
+  <div class="nt-alerte" role="status">
+    <i class="fa-solid fa-triangle-exclamation" style="color:var(--attention);margin-top:2px"></i>
+    <div>Les réglages s'affichent avec leurs valeurs par défaut, mais rien n'est encore enregistré ni envoyé : ajoutez les modèles de <code>modele_notifications.py</code> à <code>models.py</code>, puis lancez <code>makemigrations</code> et <code>migrate</code>.</div>
+  </div>
+  {% endif %}
+
+  <!-- ===== Ligne de vie : quand chaque alerte part ===== -->
+  <section class="nt-vie" aria-labelledby="ntVieT">
+    <div class="nt-vie-t">
+      <div><h2 id="ntVieT">Quand les alertes partent</h2><p>Chaque point est une notification. Cliquez dessus pour la régler.</p></div>
+      <div class="nt-leg"><span><i style="background:var(--info)"></i>Information</span><span><i style="background:var(--attention)"></i>Attention</span><span><i style="background:var(--critique)"></i>Critique</span><span><i style="background:#98a2b3;border-radius:2px;transform:rotate(45deg)"></i>Escalade</span></div>
+    </div>
+    <div id="ntPistes"></div>
+    <div class="nt-graduations"><i></i><div id="ntGrad"></div></div>
+  </section>
+
+  <!-- ===== Résumés (champs de l'institution) ===== -->
+  <div class="nt-gen" id="ntGen">
+    <label><span class="nt-sw"><input type="checkbox" name="daily_digest_active" {% if resume_actif %}checked{% endif %}><span></span></span>Résumé quotidien à</label>
+    <input type="time" name="daily_digest_hour" value="{{ heure_resume }}" aria-label="Heure du résumé quotidien">
+    <label><span class="nt-sw"><input type="checkbox" name="report_hebdo_active" {% if hebdo_actif %}checked{% endif %}><span></span></span>Synthèse du lundi pour les gestionnaires</label>
+    <small id="ntGenMsg" aria-live="polite"></small>
+  </div>
+
+  {% for f in familles %}
+  <section class="nt-fam" aria-labelledby="fam-{{ f.cle }}">
+    <header><h2 id="fam-{{ f.cle }}">{{ f.nom }}</h2><span>{{ f.description }}</span></header>
+    <div class="nt-liste">
+      {% for e in f.evenements %}
+      <div class="nt-r{% if not e.regle.actif %} is-off{% endif %}" data-ev="{{ e.cle }}">
+        <label class="nt-sw" title="Activer ou couper"><input type="checkbox" class="nt-actif" {% if e.regle.actif %}checked{% endif %} aria-label="Activer « {{ e.libelle }} »"><span></span></label>
+        <div class="nt-r-txt">
+          <b class="g-{{ e.regle.gravite }}"><i></i><span style="color:var(--ink)">{{ e.libelle }}</span></b>
+          <p>{{ e.description }}</p>
+          <div class="nt-r-res" data-resume></div>
+        </div>
+        <div class="nt-r-meta">{% if e.envois %}{{ e.envois }} envoi{{ e.envois|pluralize }}<br>sur 30 j{% else %}aucun envoi<br>sur 30 j{% endif %}</div>
+        <button type="button" class="nt-btn nt-regler" data-ev="{{ e.cle }}">Régler</button>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+<!-- ===== Tiroir d'édition (déplacé dans <body> par le script) ===== -->
+<div class="nt-voile" id="ntVoile"></div>
+<aside class="nt-tiroir" id="ntTiroir" role="dialog" aria-modal="true" aria-labelledby="ntTitre" aria-hidden="true">
+  <header><h3 id="ntTitre"></h3><p id="ntDesc"></p></header>
+  <form class="corps" id="ntForm" autocomplete="off">
+    <div class="nt-sec" id="ntSecQuand"><h4>Quand</h4><div id="ntParams"></div></div>
+    <div class="nt-sec" id="ntSecQui"><h4>Qui est prévenu</h4>
+      <div class="nt-roles">
+        {% for code, r in roles.items %}
+        <label class="nt-role"><input type="checkbox" name="destinataires" value="{{ code }}"><em>{{ code }}</em><span><b>{{ r.0 }}</b><small>{{ r.1 }}</small></span></label>
+        {% endfor %}
+      </div>
+      <p class="nt-note">L'auteur de l'action n'est jamais prévenu de sa propre action.</p>
+    </div>
+    <div class="nt-sec" id="ntSecComment"><h4>Comment</h4>
+      <div class="nt-ligne"><span>Cloche et centre de notifications</span><label class="nt-sw"><input type="checkbox" name="canal_app"><span></span></label></div>
+      <div class="nt-ligne"><span>E-mail<small id="ntNoteMail"></small></span><label class="nt-sw"><input type="checkbox" name="canal_email"><span></span></label></div>
+      <div class="nt-ligne" id="ntRegroup"><span>Envoi de l'e-mail</span>
+        <span class="nt-seg"><label><input type="radio" name="regroupement" value="immediat"><span>Tout de suite</span></label><label><input type="radio" name="regroupement" value="quotidien"><span>Dans le résumé du jour</span></label></span></div>
+      <div class="nt-ligne"><span>Gravité<small>Une notification critique reste toujours visible dans la cloche.</small></span>
+        <span class="nt-seg"><label class="g-info"><input type="radio" name="gravite" value="info"><span>Info</span></label><label class="g-attention"><input type="radio" name="gravite" value="attention"><span>Attention</span></label><label class="g-critique"><input type="radio" name="gravite" value="critique"><span>Critique</span></label></span></div>
+    </div>
+    <div class="nt-sec" id="ntSecTexte"><h4>Message</h4>
+      <label class="nt-champ"><span>Objet</span><input type="text" name="sujet" maxlength="200"></label>
+      <label class="nt-champ"><span>Texte</span><textarea name="message" rows="3" maxlength="2000"></textarea></label>
+      <div class="nt-vars" aria-label="Insérer une donnée">
+        {% for v, lib in variables %}<button type="button" data-var="{{ v }}" title="{{ lib }}">{{ lib }}</button>{% endfor %}
+      </div>
+    </div>
+    <div class="nt-sec"><h4>Aperçu</h4>
+      <div class="nt-apercu">
+        <div class="nt-ap-cloche" id="ntApCloche"><i></i><div><b></b><p></p><small>à l'instant · {{ actual_institution }}</small></div></div>
+        <div class="nt-ap-mail" id="ntApMail"><div class="en"><span>Objet</span><b></b><span>À</span><span id="ntApA"></span></div><div class="co"><p></p><a href="#" tabindex="-1">Ouvrir dans OperaPlus</a></div></div>
+      </div>
+    </div>
+  </form>
+  <footer>
+    <button type="button" class="nt-btn prim" id="ntEnreg">Enregistrer</button>
+    <button type="button" class="nt-btn" id="ntTest">M'envoyer un test</button>
+    <button type="button" class="nt-btn" id="ntReinit">Valeurs par défaut</button>
+    <span class="msg" id="ntMsg" aria-live="polite"></span>
+    <button type="button" class="nt-btn" id="ntFermer" aria-label="Fermer">Fermer</button>
+  </footer>
+</aside>
+<div class="nt-bulle" id="ntBulle" role="tooltip"></div>
+
+{{ regles_json|json_script:"ntRegles" }}
+{{ catalogue_json|json_script:"ntCatalogue" }}
+{{ exemple_json|json_script:"ntExemple" }}
+{{ roles_json|json_script:"ntRoles" }}
+<script>
+(function () {
+  const R = JSON.parse(document.getElementById('ntRegles').textContent);
+  const C = JSON.parse(document.getElementById('ntCatalogue').textContent);
+  const EX = JSON.parse(document.getElementById('ntExemple').textContent);
+  const ROLES = JSON.parse(document.getElementById('ntRoles').textContent);
+  const csrf = (document.querySelector('#ntRoot [name=csrfmiddlewaretoken]') || {}).value || '';
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const tiroir = $('#ntTiroir'), voile = $('#ntVoile'), bulle = $('#ntBulle'), form = $('#ntForm');
+  [tiroir, voile, bulle].forEach(el => document.body.appendChild(el));   // hors de la nav (backdrop-filter)
+
+  async function poster(url, data) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(data || {}) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    return Object.assign({ ok: r.ok }, j);
+  }
+  const remplir = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+  const jours = n => n + ' j';
+
+  /* ---------- Résumé d'une règle (ligne de la liste) ---------- */
+  function resume(ev) {
+    const r = R[ev], c = C[ev], out = [];
+    if (c.quand !== 'resume') out.push(r.destinataires.length ? r.destinataires.map(x => ROLES[x]).join(', ') : 'Personne');
+    const canaux = [r.canal_app ? 'cloche' : null, r.canal_email ? (r.regroupement === 'quotidien' ? 'e-mail groupé' : 'e-mail') : null].filter(Boolean);
+    if (c.quand !== 'resume') out.push(canaux.join(' + ') || 'aucun canal');
+    (c.parametres || []).forEach(([p]) => {
+      if (p === 'delai' && r.delai_jours) out.push(ev.includes('attente') ? `après ${jours(r.delai_jours)}` : ev === 'sans_activite' ? `${jours(r.delai_jours)} sans mise à jour` : `${jours(r.delai_jours)} avant`);
+      if (p === 'relance') out.push(r.relance_jours ? `relance tous les ${jours(r.relance_jours)}` : 'sans relance');
+      if (p === 'escalade' && r.escalade_jours) out.push(`escalade à ${jours(r.escalade_jours)}`);
+      if (p === 'seuil' && r.seuil != null) out.push(`seuil ${r.seuil} pts`);
+    });
+    if (c.quand === 'instant') out.unshift('dès l\'action');
+    return out;
+  }
+  function majLigne(ev) {
+    const row = $(`.nt-r[data-ev="${ev}"]`); if (!row) return;
+    row.classList.toggle('is-off', !R[ev].actif);
+    $('.nt-actif', row).checked = !!R[ev].actif;
+    const b = $('.nt-r-txt > b', row); b.className = 'g-' + R[ev].gravite;
+    $('[data-resume]', row).innerHTML = resume(ev).map(t => `<span>${t.replace(/</g, '&lt;')}</span>`).join('');
+  }
+  Object.keys(R).forEach(majLigne);
+
+  /* ---------- Ligne de vie ---------- */
+  const MIN = -10, MAX = 16, pos = d => ((Math.max(MIN, Math.min(MAX, d)) - MIN) / (MAX - MIN) * 100);
+  const PISTES = [
+    { titre: 'Échéance de l\'opération', sous: 'J = date d\'échéance', zero: 'Échéance', evs: ['echeance_proche', 'echeance_depassee'] },
+    { titre: 'Date d\'un jalon', sous: 'J = jour du jalon', zero: 'Jalon', evs: ['formulaire_a_remplir', 'jalon_proche', 'jalon_depasse'] },
+    { titre: 'Rapport soumis', sous: 'J = jour de la soumission', zero: 'Soumission', evs: ['rapport_soumis', 'attente_validation'] },
+  ];
+  function points(ev) {
+    const r = R[ev], c = C[ev], pts = [];
+    if (!r.actif) return pts;
+    const lib = c.libelle;
+    if (ev === 'echeance_proche' || ev === 'jalon_proche' || ev === 'formulaire_a_remplir') { if (r.delai_jours) pts.push({ j: -r.delai_jours, t: `${lib} : ${r.delai_jours} j avant` }); }
+    else if (ev === 'rapport_soumis') pts.push({ j: 0, t: `${lib} : dès la soumission` });
+    else if (ev === 'echeance_depassee' || ev === 'jalon_depasse' || ev === 'attente_validation') {
+      const debut = ev === 'attente_validation' ? Math.max(r.delai_jours, 1) : 1;
+      pts.push({ j: debut, t: `${lib} : J+${debut}` });
+      if (r.relance_jours) for (let k = debut + r.relance_jours; k <= MAX; k += r.relance_jours) pts.push({ j: k, t: `Relance : J+${k}`, rel: 1 });
+      if (r.escalade_jours) pts.push({ j: r.escalade_jours, t: `Escalade aux gestionnaires : J+${r.escalade_jours}`, esc: 1 });
+    }
+    return pts.map(p => Object.assign(p, { ev, g: p.esc ? 'critique' : r.gravite }));
+  }
+  function dessiner() {
+    $('#ntPistes').innerHTML = PISTES.map(p => {
+      const pts = p.evs.flatMap(points);
+      return `<div class="nt-piste"><b>${p.titre}<small>${p.sous}</small></b><div class="nt-axe">
+        <div class="nt-zero" style="left:${pos(0)}%"><span>${p.zero}</span></div>
+        ${pts.map(x => `<button type="button" class="nt-pt g-${x.g}${x.rel ? ' is-relance' : ''}${x.esc ? ' is-escalade' : ''}" style="left:${pos(x.j)}%" data-ev="${x.ev}" data-t="${x.t.replace(/"/g, '&quot;')}" aria-label="${x.t.replace(/"/g, '&quot;')}"></button>`).join('')}
+      </div></div>`;
+    }).join('');
+    const g = [], pas = window.innerWidth < 640 ? 5 : 2; for (let d = MIN; d <= MAX; d += pas) g.push(`<span style="left:${pos(d)}%">${d === 0 ? 'J' : (d > 0 ? 'J+' + d : 'J' + d)}</span>`);
+    $('#ntGrad').innerHTML = g.join('');
+  }
+  dessiner();
+  window.addEventListener('resize', dessiner);
+  document.addEventListener('mouseover', e => {
+    const p = e.target.closest('.nt-pt'); if (!p) { bulle.classList.remove('on'); return; }
+    const b = p.getBoundingClientRect(); bulle.textContent = p.dataset.t;
+    bulle.style.left = Math.min(window.innerWidth - 270, Math.max(8, b.left - 20)) + 'px'; bulle.style.top = (b.top - 44) + 'px'; bulle.classList.add('on');
+  });
+
+  /* ---------- Interrupteur rapide ---------- */
+  $$('.nt-actif').forEach(cb => cb.addEventListener('change', async () => {
+    const ev = cb.closest('.nt-r').dataset.ev, avant = R[ev].actif;
+    R[ev].actif = cb.checked; majLigne(ev); dessiner();
+    const j = await poster(`/notifications/reglages/${ev}/`, { actif: cb.checked });
+    if (!j.ok) { R[ev].actif = avant; majLigne(ev); dessiner(); alert((j.erreurs || ['Enregistrement impossible.']).join('\n')); }
+  }));
+
+  /* ---------- Tiroir ---------- */
+  let courant = null, dernierFocus = null;
+  const LIB_PARAM = { delai: 'delai_jours', relance: 'relance_jours', escalade: 'escalade_jours', seuil: 'seuil' };
+  function ouvrir(ev) {
+    courant = ev; dernierFocus = document.activeElement;
+    const r = R[ev], c = C[ev];
+    $('#ntTitre').textContent = c.libelle;
+    $('#ntDesc').textContent = $(`.nt-r[data-ev="${ev}"] .nt-r-txt p`).textContent;
+    const params = c.parametres || [];
+    $('#ntParams').innerHTML = params.length ? params.map(([p, lib]) => {
+      const champ = LIB_PARAM[p], val = r[champ] == null ? '' : r[champ];
+      const [avant, apres] = lib.includes('…') ? lib.split('…') : ['', ' ' + lib];
+      return `<label class="nt-num">${avant}<input type="number" min="0" max="${p === 'seuil' ? 100 : 365}" step="${p === 'seuil' ? '0.5' : '1'}" name="${champ}" value="${val}">${apres}</label>`;
+    }).join('') + (params.some(p => p[0] === 'relance') ? '<p class="nt-note">0 = une seule fois, sans relance. L\'escalade prévient en plus les gestionnaires, une fois.</p>' : '')
+      : `<p class="nt-note" style="margin:0">${c.quand === 'instant' ? 'Envoyée au moment de l\'action, sans délai.' : 'Envoyée à l\'heure du résumé de l\'institution.'}</p>`;
+    $$('input[name=destinataires]', form).forEach(i => i.checked = r.destinataires.includes(i.value));
+    $('#ntSecQui').hidden = c.quand === 'resume' && ev === 'resume_quotidien';
+    form.canal_app.checked = !!r.canal_app; form.canal_email.checked = !!r.canal_email;
+    $$('input[name=regroupement]', form).forEach(i => i.checked = i.value === (r.regroupement || 'immediat'));
+    $('#ntRegroup').hidden = c.quand === 'resume';
+    $$('input[name=gravite]', form).forEach(i => i.checked = i.value === r.gravite);
+    $('#ntNoteMail').textContent = c.note_email || '';
+    form.sujet.value = r.sujet || ''; form.message.value = r.message || '';
+    $('#ntSecTexte').hidden = ev === 'resume_quotidien';
+    $('#ntMsg').textContent = ''; $('#ntMsg').className = 'msg';
+    apercu();
+    tiroir.classList.add('on'); voile.classList.add('on'); tiroir.setAttribute('aria-hidden', 'false');
+    setTimeout(() => (form.querySelector('input,textarea') || $('#ntFermer')).focus(), 60);
+  }
+  function fermer() {
+    tiroir.classList.remove('on'); voile.classList.remove('on'); tiroir.setAttribute('aria-hidden', 'true');
+    if (dernierFocus) dernierFocus.focus();
+  }
+  function lire() {
+    const d = { destinataires: $$('input[name=destinataires]:checked', form).map(i => i.value),
+      canal_app: form.canal_app.checked, canal_email: form.canal_email.checked,
+      regroupement: (form.querySelector('input[name=regroupement]:checked') || {}).value,
+      gravite: (form.querySelector('input[name=gravite]:checked') || {}).value, sujet: form.sujet.value, message: form.message.value };
+    $$('#ntParams input', form).forEach(i => d[i.name] = i.value);
+    return d;
+  }
+  function apercu() {
+    if (!courant) return;
+    const d = lire(), g = d.gravite || 'info';
+    const titre = remplir(d.sujet, EX) || C[courant].libelle, texte = remplir(d.message, EX);
+    const cl = $('#ntApCloche'); cl.className = 'nt-ap-cloche g-' + g; cl.hidden = !d.canal_app;
+    $('b', cl).textContent = titre; $('p', cl).textContent = texte;
+    const m = $('#ntApMail'); m.hidden = !d.canal_email;
+    $('.en b', m).textContent = titre; $('.co p', m).textContent = texte;
+    $('#ntApA').textContent = d.destinataires.length ? d.destinataires.map(x => ROLES[x]).join(', ') : (courant === 'resume_quotidien' ? 'Chaque personne qui a des notifications groupées' : 'Personne');
+    // la ligne de vie suit la saisie
+    const tmp = Object.assign({}, R[courant]);
+    ['delai_jours', 'relance_jours', 'escalade_jours'].forEach(k => { if (k in d) tmp[k] = parseInt(d[k] || 0, 10) || 0; });
+    tmp.gravite = g; const sauve = R[courant]; R[courant] = tmp; dessiner(); R[courant] = sauve;
+  }
+  form.addEventListener('input', apercu);
+  form.addEventListener('change', apercu);
+  $$('.nt-vars button', form).forEach(b => b.addEventListener('click', () => {
+    const cible = champCible, v = '{' + b.dataset.var + '}';
+    const s = cible.selectionStart ?? cible.value.length, e = cible.selectionEnd ?? s;
+    cible.value = cible.value.slice(0, s) + v + cible.value.slice(e); cible.focus(); cible.setSelectionRange(s + v.length, s + v.length); apercu();
+  }));
+  let champCible = form.message;
+  [form.sujet, form.message].forEach(c => c.addEventListener('focus', () => { champCible = c; }));
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.nt-regler, .nt-pt'); if (b) ouvrir(b.dataset.ev);
+  });
+  voile.addEventListener('click', fermer); $('#ntFermer').addEventListener('click', fermer);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && tiroir.classList.contains('on')) fermer(); });
+  const msg = (t, ok) => { const m = $('#ntMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'nt-ok' : 'nt-ko'); };
+
+  $('#ntEnreg').addEventListener('click', async () => {
+    const j = await poster(`/notifications/reglages/${courant}/`, lire());
+    if (j.ok) { R[courant] = j.regle; majLigne(courant); dessiner(); msg('Enregistré.', true); }
+    else msg((j.erreurs || ['Enregistrement impossible.']).join(' '), false);
+  });
+  $('#ntReinit').addEventListener('click', async () => {
+    const j = await poster(`/notifications/reglages/${courant}/defaut/`);
+    if (j.ok) { R[courant] = j.regle; majLigne(courant); ouvrir(courant); msg('Valeurs par défaut rétablies.', true); }
+  });
+  $('#ntTest').addEventListener('click', async () => {
+    const j = await poster(`/notifications/reglages/${courant}/test/`);
+    msg(j.message || (j.ok ? 'Test envoyé.' : 'Test impossible.'), j.ok);
+    if (j.ok && window.ntCloche) window.ntCloche.rafraichir();
+  });
+
+  /* ---------- Réglages généraux ---------- */
+  $$('#ntGen input').forEach(i => i.addEventListener('change', async () => {
+    const d = {}; d[i.name] = i.type === 'checkbox' ? i.checked : i.value;
+    const j = await poster('/notifications/reglages/generaux/', d), m = $('#ntGenMsg');
+    m.textContent = j.ok ? 'Enregistré.' : ((j.erreurs || ['Enregistrement impossible.']).join(' '));
+    m.className = j.ok ? 'nt-ok' : 'nt-ko';
+    if (j.ok && i.type === 'checkbox') { const ev = i.name === 'daily_digest_active' ? 'resume_quotidien' : 'synthese_hebdo'; R[ev].actif = i.checked; majLigne(ev); }
+  }));
+})();
+</script>
+{%endblock%}
